@@ -97,8 +97,47 @@ class TestSwipeDayRenderer(unittest.TestCase):
         self.assertIn("card-E1", ctx)
         self.assertEqual(len(ctx["card-E1"]["steps"]), 3)
         self.assertIn("\\lim_{x \\to 1^-}", ctx["card-E1"]["steps"][0]["action"])
+        self.assertIn("bubbles", ctx["card-U1-concept-1"])
+        self.assertGreaterEqual(len(ctx["card-U1-concept-1"]["bubbles"]), 2)
 
         check_inline_js(out)
+
+    def test_v2_whiteboard_chat_split_and_subtle_peeking(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+
+        # Subtle peeking geometry
+        self.assertIn("max-width: 1480px", out)
+        self.assertIn("calc(min(100vw, 1480px) - 88px)", out)
+
+        # Two-pane Whiteboard + Conversational Tutor structure
+        for marker in [
+            "card-split",
+            "board-pane",
+            "chat-pane",
+            "chat-msg",
+            "board-block",
+            'data-board-step="1"',
+            'data-beat-idx="1"',
+            "bubble-stuck-btn",
+            "chat-next-btn",
+            "board-step-item",
+            "exercise-work-pane",
+        ]:
+            self.assertIn(marker, out, f"Missing v2 split marker: {marker}")
+
+        # Exercise split retains all required controls
+        self.assertIn('class="exercise-card card-split"', out)
+        self.assertIn("scratch-preview", out)
+        self.assertIn("image-answer-placeholder", out)
+        self.assertIn("eval-btn", out)
+
+        # Context contains per-bubble raw text for rescue drawer
+        m = CTX_DATA_RE.search(out)
+        self.assertIsNotNone(m)
+        ctx = json.loads(m.group(1).replace("<\\/", "</"))
+        self.assertIn("boardStep", ctx["card-U1-concept-1"]["bubbles"][0])
+        self.assertEqual(ctx["card-U1-concept-1"]["bubbles"][0]["boardStep"], 1)
 
     def test_legacy_daily_json_backward_compatibility(self) -> None:
         legacy = {

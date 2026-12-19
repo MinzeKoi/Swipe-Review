@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Swipe-Review Niri-style peeking horizontal card-deck renderer for daily lessons.
+"""Swipe-Review v2 card-deck renderer: subtle peeking edges + Whiteboard/Chat split.
 
 Builds a self-contained single-file HTML page that keeps the active card centered
-while peeking portions of the previous and next cards on the left and right edges.
-Supports:
-- 8 card types: intro, concept (atomic + ==cloze==), pitfall, quick_check, widget,
-  step-by-step worked example (with per-step "? 这步没懂"), full interactive
-  exercise (100% reusing render_study_html.render_exercise_card), and review/submit.
-- Backward compatibility with legacy daily JSON (plain string lists for explanation
-  and pitfalls, no quick_checks/plain/cloze).
-- Two-tier "没听懂" rescue drawer: Tier 1 offline plain/analogy view + Tier 2
-  context-rich AI prompt generator backed by embedded pristine raw LaTeX/Markdown.
-- Toggleable Overview / Expand-All mode for full-page screenshots and scanning.
+with subtle tactile peeking strips of the previous/next cards at the edges.
+Desktop cards use a two-pane split layout:
+- Left pane (白板): dot-grid drafting board for crisp formulas, diagrams/widgets,
+  pitfall contrasts, pinned problem statements, and synced board derivations.
+- Right pane (老师讲解 / 你的作答与自评): conversational teacher chat stream revealing
+  one beat at a time (synced with left board blocks), per-bubble/per-step rescue
+  triggers, instant quick checks, or the full preserved exercise workspace.
 """
 
 from __future__ import annotations
@@ -35,24 +32,30 @@ BOLD_PREFIX_RE = re.compile(r"^\*\*([^*]{2,42})\*\*\s*[：:]\s*")
 SWIPE_CSS = r"""
 :root {
   --topbar-h: 58px;
-  --segbar-h: 22px;
-  --dock-h: 66px;
-  --card-w: min(820px, 68vw);
-  --card-gap: 22px;
+  --segbar-h: 20px;
+  --dock-h: 64px;
+  --board-bg: #FCFBF8;
+  --board-dot: rgba(47, 82, 65, 0.11);
+  --card-w: calc(min(100vw, 1480px) - 88px);
+  --card-gap: 16px;
   --stage-h: calc(100dvh - var(--topbar-h) - var(--segbar-h) - var(--dock-h));
 }
-@media (max-width: 1023px) {
+:root[data-theme="dark"] {
+  --board-bg: #171D1A;
+  --board-dot: rgba(140, 198, 165, 0.12);
+}
+@media (max-width: 1024px) {
   :root {
-    --card-w: min(680px, 82vw);
-    --card-gap: 14px;
+    --card-w: calc(100vw - 64px);
+    --card-gap: 12px;
   }
 }
 @media (max-width: 640px) {
   :root {
     --topbar-h: 54px;
-    --dock-h: 64px;
-    --card-w: calc(100vw - 36px);
-    --card-gap: 10px;
+    --dock-h: 62px;
+    --card-w: calc(100vw - 32px);
+    --card-gap: 8px;
   }
 }
 
@@ -201,12 +204,14 @@ body.swipe-deck-mode.overview-mode {
 }
 .deck-seg.is-current.is-stuck { background: var(--amber); }
 
-/* Stage & Niri-style peeking track */
+/* Stage & subtle peeking track */
 .deck-viewport {
   position: fixed;
   top: calc(var(--topbar-h) + var(--segbar-h));
   left: 0;
   right: 0;
+  max-width: 1480px;
+  margin: 0 auto;
   height: var(--stage-h);
   overflow: hidden;
   overflow: clip;
@@ -217,7 +222,7 @@ body.swipe-deck-mode.overview-mode {
   align-items: stretch;
   gap: var(--card-gap);
   height: 100%;
-  padding: 12px 0 16px;
+  padding: 10px 0 14px;
   transform: translate3d(0, 0, 0);
   transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
@@ -253,50 +258,40 @@ body.swipe-deck-mode.overview-mode {
   border-color: var(--amber);
 }
 .swipe-card.is-inactive {
-  opacity: 0.52;
-  transform: scale(0.966);
+  opacity: 0.42;
+  transform: scale(0.98);
   cursor: pointer;
 }
 .swipe-card.is-inactive:hover {
-  opacity: 0.78;
+  opacity: 0.76;
 }
-.swipe-card.is-inactive .swipe-card-inner {
+.swipe-card.is-inactive .swipe-card-shell {
   pointer-events: none;
   user-select: none;
 }
 .swipe-card.is-far {
-  opacity: 0.35;
+  opacity: 0.24;
 }
 
-.swipe-card-inner {
-  flex: 1;
+.swipe-card-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   min-height: 0;
-  overflow-y: auto;
-  padding: 22px 26px 28px;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-.swipe-card-inner::-webkit-scrollbar { width: 6px; }
-.swipe-card-inner::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
-
-@media (max-width: 640px) {
-  .swipe-card { border-radius: 16px; }
-  .swipe-card-inner { padding: 16px 16px 24px; }
-  .topbar-brand { display: none; }
-  .hide-sm { display: none !important; }
+  overflow: hidden;
 }
 
 /* Card Header */
 .sc-head {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--surface-soft);
+  padding: 11px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 .sc-meta {
   display: flex;
@@ -352,118 +347,421 @@ body.swipe-deck-mode.overview-mode {
   cursor: pointer;
   font-family: inherit;
   transition: all 0.15s ease;
+  white-space: nowrap;
 }
 .sc-mini-btn:hover { border-color: var(--accent); color: var(--accent); }
-.sc-title {
-  margin: 0 0 14px;
-  font-size: 1.28rem;
-  line-height: 1.4;
-}
-.sc-body {
-  font-size: 1rem;
-  line-height: 1.85;
-}
-.sc-body p { margin: 0 0 12px; }
-.sc-body p:last-child { margin-bottom: 0; }
 
-/* Intro card */
-.intro-hero {
+/* Two-pane Whiteboard + Conversational Tutor split */
+.card-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  overflow: hidden;
+}
+.board-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px 26px;
+  background-color: var(--board-bg);
+  background-image: radial-gradient(var(--board-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+  border-right: 1px solid var(--border);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.chat-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 26px;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
+.board-pane::-webkit-scrollbar,
+.chat-pane::-webkit-scrollbar { width: 6px; }
+.board-pane::-webkit-scrollbar-thumb,
+.chat-pane::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+
+@media (max-width: 900px) {
+  .card-split {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .board-pane,
+  .chat-pane {
+    overflow: visible;
+    flex: none;
+    padding: 16px 16px 20px;
+  }
+  .board-pane {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+@media (max-width: 640px) {
+  .swipe-card { border-radius: 16px; }
+  .sc-head { padding: 10px 14px; }
+  .topbar-brand { display: none; }
+  .hide-sm { display: none !important; }
+}
+
+.pane-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border);
+}
+.pane-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.pane-label::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.pane-label-chat { color: var(--muted); }
+.pane-label-chat::before { background: var(--amber); }
+
+.sc-title {
+  margin: 0 0 12px;
+  font-size: 1.2rem;
+  line-height: 1.42;
+}
+.sc-body {
+  font-size: 0.96rem;
+  line-height: 1.8;
+}
+.sc-body p { margin: 0 0 10px; }
+.sc-body p:last-child { margin-bottom: 0; }
+
+/* Board blocks & synced reveal animation */
+.board-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.board-block {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(34, 43, 38, 0.04);
+  line-height: 1.78;
+}
+.board-block-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--accent);
+  margin-bottom: 6px;
+  letter-spacing: 0.02em;
+}
+.board-block.is-accent {
+  border-left: 4px solid var(--accent);
+}
+@keyframes boardRevealGlow {
+  0% {
+    opacity: 0.2;
+    transform: translateY(6px);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 32%, transparent);
+    border-color: var(--accent);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(0);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: var(--accent);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    box-shadow: 0 1px 4px rgba(34, 43, 38, 0.04);
+  }
+}
+.is-just-revealed {
+  animation: boardRevealGlow 0.9s ease-out;
+}
+.board-wait-hint {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.88rem;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+
+/* Chat bubbles */
+.chat-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chat-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.chat-msg.is-student {
+  flex-direction: row-reverse;
+}
+.chat-avatar {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 800;
+  background: var(--accent);
+  color: #fff;
+  margin-top: 2px;
+}
+:root[data-theme="dark"] .chat-avatar { color: #102018; }
+.chat-msg.is-student .chat-avatar {
+  background: var(--surface-soft);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.chat-msg.is-tip .chat-avatar {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.chat-msg.is-warn .chat-avatar {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.chat-bubble-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+.chat-msg.is-student .chat-bubble-wrap {
+  align-items: flex-end;
+}
+.chat-bubble {
+  max-width: 100%;
+  padding: 11px 14px;
+  border-radius: 4px 16px 16px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  font-size: 0.94rem;
+  line-height: 1.72;
+}
+.chat-bubble p { margin: 0 0 7px; }
+.chat-bubble p:last-child { margin-bottom: 0; }
+.chat-msg.is-student .chat-bubble {
+  border-radius: 16px 4px 16px 16px;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+.chat-msg.is-tip .chat-bubble {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+.chat-msg.is-warn .chat-bubble {
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--border));
+}
+.chat-bubble-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 2px;
+}
+.bubble-step-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+.bubble-stuck-btn,
+.step-stuck-btn {
+  border: 1px solid color-mix(in srgb, var(--amber) 42%, var(--border));
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+.bubble-stuck-btn:hover,
+.step-stuck-btn:hover {
+  background: var(--amber);
+  color: #fff;
+}
+:root[data-theme="dark"] .bubble-stuck-btn:hover,
+:root[data-theme="dark"] .step-stuck-btn:hover { color: #1F1507; }
+
+.chat-controls {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chat-next-btn,
+.intro-start-btn {
+  border: 1.5px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.16s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+:root[data-theme="dark"] .chat-next-btn,
+:root[data-theme="dark"] .intro-start-btn { color: #102018; }
+.chat-next-btn:hover,
+.intro-start-btn:hover {
+  background: var(--accent-strong);
+  transform: translateY(-1px);
+}
+.chat-done-hint {
+  border: 1px dashed var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.chat-done-hint:hover {
+  background: var(--accent);
+  color: #fff;
+}
+:root[data-theme="dark"] .chat-done-hint:hover { color: #102018; }
+
+/* Intro card */
 .intro-title {
-  margin: 4px 0 6px;
-  font-size: 1.62rem;
+  margin: 4px 0 10px;
+  font-size: 1.5rem;
   line-height: 1.32;
 }
 .intro-meta-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
+  margin-bottom: 10px;
 }
 .intro-goals {
-  background: var(--surface-inset);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent);
   border-radius: 12px;
-  padding: 14px 16px;
+  padding: 12px 15px;
+  margin-top: 10px;
 }
 .intro-goals h3 {
-  margin: 0 0 8px;
-  font-size: 0.96rem;
+  margin: 0 0 6px;
+  font-size: 0.94rem;
   color: var(--accent);
 }
 .intro-tips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 0.82rem;
+  gap: 6px 10px;
+  font-size: 0.8rem;
   color: var(--muted);
-  padding: 10px 14px;
+  padding: 9px 12px;
   border-radius: 10px;
-  background: var(--surface-soft);
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 .intro-tips kbd {
   font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 0.78rem;
-  padding: 1px 6px;
+  font-size: 0.74rem;
+  padding: 1px 5px;
   border-radius: 5px;
-  background: var(--surface-elevated);
+  background: var(--surface-soft);
   border: 1px solid var(--border);
   color: var(--text);
 }
 
-/* Concept card extras */
+/* Concept extras */
 .concept-panel {
-  padding: 18px 20px;
-  border-radius: 14px;
-  background: var(--surface-inset);
+  padding: 15px 17px;
+  border-radius: 13px;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent);
 }
 .takeaway-bar {
-  margin-top: 14px;
+  margin-top: 12px;
   padding: 11px 14px;
   border-radius: 11px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.94rem;
-  font-weight: 600;
+  font-size: 0.92rem;
+  font-weight: 700;
 }
 .plain-fold {
-  margin-top: 14px;
+  margin-top: 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--surface-card);
+  background: var(--surface);
   overflow: hidden;
 }
 .plain-fold summary {
-  padding: 10px 14px;
+  padding: 9px 13px;
   cursor: pointer;
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
   color: var(--accent);
   list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .plain-fold summary::-webkit-details-marker { display: none; }
 .plain-fold-body {
-  padding: 2px 14px 14px;
-  font-size: 0.95rem;
-  line-height: 1.78;
-  color: var(--text);
+  padding: 2px 13px 12px;
+  font-size: 0.92rem;
+  line-height: 1.72;
   border-top: 1px solid var(--surface-soft);
 }
 .analogy-line {
   margin-top: 8px;
-  padding: 8px 12px;
+  padding: 8px 11px;
   border-radius: 9px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 0.92rem;
+  font-size: 0.9rem;
 }
 
 /* Pitfall card */
@@ -476,7 +774,7 @@ body.swipe-deck-mode.overview-mode {
   padding: 14px 16px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  line-height: 1.8;
+  line-height: 1.78;
 }
 .pitfall-trap {
   background: var(--callout-warn-bg);
@@ -495,7 +793,6 @@ body.swipe-deck-mode.overview-mode {
   font-size: 0.78rem;
   font-weight: 800;
   margin-bottom: 5px;
-  letter-spacing: 0.02em;
 }
 .pitfall-trap .pitfall-label { color: var(--warn); }
 .pitfall-fix .pitfall-label { color: var(--accent); }
@@ -505,24 +802,23 @@ body.swipe-deck-mode.overview-mode {
 .qc-options {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 16px;
+  gap: 9px;
 }
 .qc-option {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
   text-align: left;
-  padding: 13px 16px;
+  padding: 11px 14px;
   border-radius: 12px;
   border: 1.5px solid var(--border);
-  background: var(--surface-card);
+  background: var(--surface);
   color: var(--text);
   cursor: pointer;
   font-family: inherit;
-  font-size: 0.96rem;
-  line-height: 1.6;
+  font-size: 0.94rem;
+  line-height: 1.58;
   transition: all 0.16s ease;
 }
 .qc-option:hover:not(:disabled) {
@@ -530,13 +826,13 @@ body.swipe-deck-mode.overview-mode {
   background: var(--accent-soft);
 }
 .qc-letter {
-  flex: 0 0 26px;
-  height: 26px;
+  flex: 0 0 25px;
+  height: 25px;
   border-radius: 8px;
   background: var(--surface-soft);
   color: var(--muted);
   font-family: ui-monospace, monospace;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -547,32 +843,25 @@ body.swipe-deck-mode.overview-mode {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
-.qc-option.is-correct .qc-letter {
-  background: var(--accent);
-  color: #fff;
-}
+.qc-option.is-correct .qc-letter { background: var(--accent); color: #fff; }
 :root[data-theme="dark"] .qc-option.is-correct .qc-letter { color: #102018; }
 .qc-option.is-wrong {
   border-color: var(--warn);
   background: var(--warn-soft);
 }
-.qc-option.is-wrong .qc-letter {
-  background: var(--warn);
-  color: #fff;
-}
+.qc-option.is-wrong .qc-letter { background: var(--warn); color: #fff; }
 .qc-feedback {
-  margin-top: 14px;
-  padding: 13px 16px;
-  border-radius: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
   border: 1px solid var(--border);
-  background: var(--surface-inset);
-  line-height: 1.75;
+  background: var(--surface);
+  line-height: 1.72;
 }
 .qc-feedback.is-correct { border-left: 4px solid var(--accent); }
 .qc-feedback.is-wrong { border-left: 4px solid var(--warn); }
 .qc-feedback-head {
   font-weight: 800;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -582,72 +871,86 @@ body.swipe-deck-mode.overview-mode {
 .qc-feedback.is-correct .qc-feedback-head { color: var(--accent); }
 .qc-feedback.is-wrong .qc-feedback-head { color: var(--warn); }
 
-/* Example card */
-.ex-flat {
-  border: none;
-  background: transparent;
-  padding: 0;
-  margin: 0;
-}
+/* Example card split */
 .ex-prompt-pinned {
-  padding: 14px 16px;
+  padding: 13px 15px;
   border-radius: 12px;
-  background: var(--surface-inset);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent);
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
-.step-row-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.step-row-body {
+.board-steps {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-width: 0;
+  gap: 10px;
 }
-.step-stuck-btn {
-  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
-  background: var(--amber-soft);
-  color: var(--amber);
-  border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 0.74rem;
-  font-weight: 700;
-  cursor: pointer;
-  font-family: inherit;
-  flex-shrink: 0;
-  transition: all 0.15s ease;
-}
-.step-stuck-btn:hover {
-  background: var(--amber);
-  color: #fff;
-}
-:root[data-theme="dark"] .step-stuck-btn:hover { color: #1F1507; }
-
-/* Exercise card inside deck */
-.swipe-card .exercise-card {
-  background: var(--surface-inset);
+.board-step-item {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 16px 18px;
+  line-height: 1.76;
+}
+.board-step-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  margin-bottom: 5px;
+}
+
+/* Exercise split */
+.swipe-card .exercise-card {
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.swipe-card .exercise-card.card-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  overflow: hidden;
+}
+@media (max-width: 900px) {
+  .swipe-card .exercise-card.card-split {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+}
+.exercise-work-pane .eval-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+.exercise-work-pane .scratch-wrap {
+  margin-top: 4px;
+}
+.exercise-work-pane .scratch-input {
+  min-height: 180px;
+  font-size: 0.94rem;
 }
 
 /* Review card */
 .review-stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin: 14px 0;
+  margin: 12px 0;
 }
 .stat-tile {
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--surface-inset);
+  background: var(--surface);
   border: 1px solid var(--border);
 }
 .stat-num {
@@ -659,8 +962,7 @@ body.swipe-deck-mode.overview-mode {
 .stat-tile.is-amber .stat-num { color: var(--amber); }
 .stat-label { font-size: 0.8rem; color: var(--muted); }
 .review-stuck-box {
-  margin-top: 14px;
-  padding: 14px 16px;
+  padding: 13px 15px;
   border-radius: 12px;
   background: var(--amber-soft);
   border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
@@ -668,25 +970,24 @@ body.swipe-deck-mode.overview-mode {
 .review-stuck-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 7px;
+  margin-top: 8px;
 }
 .review-stuck-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 8px 11px;
   border-radius: 9px;
   background: var(--surface);
   border: 1px solid var(--border);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 .review-actions {
-  margin-top: 16px;
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 9px;
 }
 
 /* Bottom fixed dock */
@@ -707,14 +1008,14 @@ body.swipe-deck-mode.overview-mode {
   border-top: 1px solid var(--border);
 }
 .dock-btn {
-  height: 42px;
+  height: 40px;
   padding: 0 18px;
   border-radius: 999px;
   border: 1.5px solid var(--border);
   background: var(--surface-elevated);
   color: var(--text);
   font-family: inherit;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
@@ -727,15 +1028,12 @@ body.swipe-deck-mode.overview-mode {
   border-color: var(--accent);
   transform: translateY(-1px);
 }
-.dock-btn:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
+.dock-btn:disabled { opacity: 0.42; cursor: not-allowed; }
 .dock-btn-next {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-  min-width: 128px;
+  min-width: 126px;
   justify-content: center;
 }
 :root[data-theme="dark"] .dock-btn-next { color: #102018; }
@@ -750,8 +1048,8 @@ body.swipe-deck-mode.overview-mode {
 }
 :root[data-theme="dark"] .dock-btn-stuck.is-marked { color: #1F1507; }
 @media (max-width: 480px) {
-  .dock-btn { padding: 0 13px; font-size: 0.85rem; height: 40px; }
-  .dock-btn-next { min-width: 102px; }
+  .dock-btn { padding: 0 13px; font-size: 0.84rem; height: 38px; }
+  .dock-btn-next { min-width: 100px; }
 }
 
 /* Drawers & Backdrop */
@@ -796,7 +1094,7 @@ body.swipe-deck-mode.overview-mode {
   padding: 16px 20px;
   border-bottom: 1px solid var(--border);
 }
-.drawer-head h3 { margin: 0; font-size: 1.06rem; }
+.drawer-head h3 { margin: 0; font-size: 1.04rem; }
 .drawer-body {
   padding: 16px 20px 20px;
   overflow-y: auto;
@@ -804,12 +1102,7 @@ body.swipe-deck-mode.overview-mode {
   flex-direction: column;
   gap: 14px;
 }
-.drawer-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
+.drawer-filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .toc-unit-title {
   font-size: 0.78rem;
   font-weight: 800;
@@ -857,11 +1150,7 @@ body.swipe-deck-mode.overview-mode {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.toc-item-kind {
-  font-size: 0.72rem;
-  color: var(--muted);
-  flex-shrink: 0;
-}
+.toc-item-kind { font-size: 0.72rem; color: var(--muted); flex-shrink: 0; }
 
 /* Rescue drawer tiers */
 .rescue-tier {
@@ -886,12 +1175,7 @@ body.swipe-deck-mode.overview-mode {
   background: var(--amber-soft);
   color: var(--amber);
 }
-.rescue-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 8px;
-}
+.rescue-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
 .rescue-chip {
   border: 1px solid var(--border);
   background: var(--surface-elevated);
@@ -932,13 +1216,14 @@ body.swipe-deck-mode.overview-mode {
   justify-content: flex-end;
 }
 
-/* Overview / Expand-All mode (for full-page screenshots & scanning) */
+/* Overview / Screenshot Mode: expand every pane & every progressive beat */
 body.overview-mode .deck-viewport {
   position: static;
   top: auto;
+  max-width: none;
   height: auto;
   overflow: visible;
-  margin-top: calc(var(--topbar-h) + var(--segbar-h));
+  margin-top: var(--topbar-h);
 }
 body.overview-mode .deck-track {
   flex-direction: column;
@@ -946,35 +1231,61 @@ body.overview-mode .deck-track {
   transform: none !important;
   height: auto;
   padding: 20px 16px 64px;
-  gap: 18px;
+  gap: 20px;
 }
 body.overview-mode .swipe-card {
-  width: min(880px, 100%);
+  width: min(1160px, 100%);
   flex: none;
   height: auto;
   opacity: 1 !important;
   transform: none !important;
   cursor: default !important;
 }
-body.overview-mode .swipe-card-inner {
+body.overview-mode .swipe-card-shell {
+  height: auto;
   overflow: visible;
   pointer-events: auto !important;
   user-select: text !important;
 }
-body.overview-mode .swipe-dock {
+body.overview-mode .card-split,
+body.overview-mode .swipe-card .exercise-card.card-split {
+  overflow: visible;
+  height: auto;
+}
+body.overview-mode .board-pane,
+body.overview-mode .chat-pane {
+  overflow: visible;
+}
+body.overview-mode [data-beat-idx],
+body.overview-mode [data-board-step],
+body.overview-mode .step-row,
+body.overview-mode .board-step-item,
+body.overview-mode .ex-after-steps {
+  display: block !important;
+}
+body.overview-mode .chat-msg[data-beat-idx],
+body.overview-mode .step-row.chat-msg {
+  display: flex !important;
+}
+body.overview-mode .board-wait-hint,
+body.overview-mode .chat-next-btn,
+body.overview-mode .chat-done-hint,
+body.overview-mode .chat-expand-all-btn,
+body.overview-mode .step-next-btn,
+body.overview-mode .step-all-btn,
+body.overview-mode .steps-hint {
   display: none !important;
 }
+body.overview-mode .swipe-dock,
 body.overview-mode .deck-segbar {
   display: none !important;
-}
-body.overview-mode .deck-viewport {
-  margin-top: var(--topbar-h);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner {
     transition: none !important;
   }
+  .is-just-revealed { animation: none !important; }
 }
 """
 
@@ -998,6 +1309,66 @@ def _to_plain_text(value: Any) -> str:
 
 def _has_cloze(text: str) -> bool:
     return bool(re.search(r"==[^=\n](?:[^\n]*?[^=\n])?==", text))
+
+
+def _normalize_role(role: str | None) -> tuple[str, str]:
+    r = (role or "teacher").strip().lower()
+    if r == "student":
+        return "student", "我"
+    if r == "tip":
+        return "tip", "💡"
+    if r == "warn":
+        return "warn", "⚠"
+    return "teacher", "师"
+
+
+def _normalize_dialogue(raw: Any) -> list[dict[str, Any]]:
+    """Normalize dialogue entries into dicts with role/text/cta/board_step/plain."""
+    out: list[dict[str, Any]] = []
+    if not raw:
+        return out
+    items = raw if isinstance(raw, list) else [raw]
+    for item in items:
+        if isinstance(item, dict):
+            txt = _to_plain_text(item.get("text") or item.get("body") or item.get("content"))
+            if not txt:
+                continue
+            out.append({
+                "role": str(item.get("role") or "teacher"),
+                "text": txt,
+                "cta": str(item.get("cta") or "").strip(),
+                "board_step": int(item["board_step"]) if item.get("board_step") is not None else None,
+                "plain": _to_plain_text(item.get("plain")),
+            })
+        else:
+            txt = str(item).strip()
+            if txt:
+                out.append({"role": "teacher", "text": txt, "cta": "", "board_step": None, "plain": ""})
+    return out
+
+
+def _normalize_board_blocks(raw: Any) -> list[dict[str, Any]]:
+    """Normalize board entries into dicts with label/content/step."""
+    out: list[dict[str, Any]] = []
+    if not raw:
+        return out
+    items = raw if isinstance(raw, list) else [raw]
+    for item in items:
+        if isinstance(item, dict):
+            content = _to_plain_text(item.get("content") or item.get("body") or item.get("text"))
+            if not content:
+                continue
+            out.append({
+                "label": str(item.get("label") or "").strip(),
+                "content": content,
+                "step": int(item["step"]) if item.get("step") is not None else None,
+                "accent": bool(item.get("accent", False)),
+            })
+        else:
+            content = str(item).strip()
+            if content:
+                out.append({"label": "", "content": content, "step": None, "accent": False})
+    return out
 
 
 def _render_card_head(
@@ -1046,14 +1417,194 @@ def _render_plain_fold(plain: str, analogy: str = "") -> str:
         parts.append(f'<div class="analogy-line"><strong>直觉类比：</strong>{base.render_inline(analogy)}</div>')
     return (
         '<details class="plain-fold">'
-        '<summary>💡 先看大白话 / 直觉解释</summary>'
+        '<summary>💡 再看一遍大白话 / 直觉解释</summary>'
         f'<div class="plain-fold-body">{"".join(parts)}</div>'
         '</details>'
     )
 
 
+def _render_board_blocks_html(blocks: list[dict[str, Any]], *, has_sync_steps: bool = False) -> str:
+    parts = []
+    if has_sync_steps:
+        parts.append('<div class="board-wait-hint">板书会跟着右边老师的讲解一步步写出来，先点右侧按钮开讲吧 →</div>')
+    for idx, b in enumerate(blocks, start=1):
+        cls = "board-block"
+        if b.get("accent") or (idx == 1 and not b.get("step")):
+            cls += " is-accent"
+        step_attr = f' data-board-step="{b["step"]}"' if b.get("step") is not None else ""
+        label_html = f'<div class="board-block-label">{html.escape(b["label"])}</div>' if b.get("label") else ""
+        parts.append(
+            f'<div class="{cls}"{step_attr}>'
+            f'{label_html}'
+            f'<div class="sc-body">{base.render_rich_block(b["content"])}</div>'
+            f'</div>'
+        )
+    return f'<div class="board-stack">{"".join(parts)}</div>'
+
+
+def _render_dialogue_pane(
+    card_id: str,
+    bubbles: list[dict[str, Any]],
+    *,
+    pane_title: str = "老师讲解",
+    progressive: bool = True,
+    initial_shown: int = 1,
+    show_stuck_btn: bool = True,
+    extra_footer: str = "",
+) -> tuple[str, list[dict[str, Any]]]:
+    """Render the right chat pane and return (html, serialized_bubbles_ctx)."""
+    total_b = len(bubbles)
+    is_prog = progressive and total_b > 1
+    expand_btn = (
+        '<button type="button" class="sc-mini-btn chat-expand-all-btn">展开本页全部</button>'
+        if is_prog
+        else ""
+    )
+    msg_parts = []
+    ctx_bubbles: list[dict[str, Any]] = []
+    for idx, b in enumerate(bubbles, start=1):
+        role_cls, avatar = _normalize_role(b.get("role"))
+        txt = b["text"]
+        b_step = b.get("board_step")
+        b_cta = b.get("cta", "")
+        b_plain = b.get("plain", "")
+        ctx_bubbles.append({
+            "num": idx,
+            "role": role_cls,
+            "text": txt,
+            "plain": b_plain,
+            "boardStep": b_step,
+        })
+        beat_attr = f' data-beat-idx="{idx}"' if is_prog else ""
+        step_attr = f' data-sync-step="{b_step}"' if b_step is not None else ""
+        cta_attr = f' data-cta="{base.esc_attr(b_cta)}"' if b_cta else ""
+        foot_tools = []
+        if b_step is not None:
+            foot_tools.append(f'<span class="bubble-step-tag">对应白板 · 第 {b_step} 块</span>')
+        if show_stuck_btn and role_cls != "student":
+            foot_tools.append(
+                f'<button type="button" class="bubble-stuck-btn" '
+                f'data-card-id="{base.esc_attr(card_id)}" data-bubble-idx="{idx}">? 没懂这句</button>'
+            )
+        foot_html = f'<div class="chat-bubble-foot">{"".join(foot_tools)}</div>' if foot_tools else ""
+        msg_parts.append(
+            f'<div class="chat-msg is-{role_cls}"{beat_attr}{step_attr}{cta_attr}>'
+            f'<div class="chat-avatar" aria-hidden="true">{avatar}</div>'
+            f'<div class="chat-bubble-wrap">'
+            f'<div class="chat-bubble">{base.render_rich_block(txt)}</div>'
+            f'{foot_html}'
+            f'</div></div>'
+        )
+
+    controls_html = ""
+    if is_prog:
+        controls_html = (
+            f'<div class="chat-controls">'
+            f'<button type="button" class="chat-next-btn" data-total="{total_b}" data-initial="{initial_shown}">继续听讲 ({initial_shown}/{total_b}) ↓</button>'
+            f'<button type="button" class="chat-done-hint" hidden>本页讲完啦，切下一张 →</button>'
+            f'</div>'
+        )
+
+    pane_html = (
+        f'<div class="chat-pane" data-progressive="{"true" if is_prog else "false"}" data-initial-shown="{initial_shown}">'
+        f'<div class="pane-bar"><span class="pane-label pane-label-chat">{html.escape(pane_title)}</span>{expand_btn}</div>'
+        f'<div class="chat-stream">{"".join(msg_parts)}</div>'
+        f'{controls_html}'
+        f'{extra_footer}'
+        f'</div>'
+    )
+    return pane_html, ctx_bubbles
+
+
+def _render_split(board_label: str, board_inner: str, chat_html: str) -> str:
+    return (
+        '<div class="card-split">'
+        '<div class="board-pane">'
+        f'<div class="pane-bar"><span class="pane-label">{html.escape(board_label)}</span></div>'
+        f'{board_inner}'
+        '</div>'
+        f'{chat_html}'
+        '</div>'
+    )
+
+
+def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
+    """Two-pane exercise card preserving 100% of render_exercise_card semantics."""
+    ex_id = str(ex.get("id", prefix))
+    ex_type = str(ex.get("type", "练习"))
+    ex_src = str(ex.get("source", ""))
+    hints = ex.get("hints", [])
+    if isinstance(hints, str):
+        hints = [hints]
+
+    hint_blocks = [
+        f'<details class="fold-sub"><summary>提示 {idx}</summary>'
+        f'<div class="fold-body">{base.render_rich_block(h)}</div></details>'
+        for idx, h in enumerate(hints, start=1)
+    ]
+    sol_html = base.render_rich_block(ex.get("solution"))
+    comp_html = (
+        f'<div class="ex-compare"><strong>变式对照：</strong>{base.render_inline(str(ex["comparison"]))}</div>'
+        if ex.get("comparison")
+        else ""
+    )
+    eval_btns = "".join(
+        f'<button type="button" class="eval-btn" data-eval="{base.esc_attr(lbl)}">{html.escape(lbl)}</button>'
+        for lbl in ["独立做对", "看提示做对", "卡壳/做错"]
+    )
+    src_pill = f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else ""
+    sol_fold = (
+        f'<details class="fold-sub solution-fold"><summary>展开逐步解析与答案</summary>'
+        f'<div class="fold-body">{sol_html}</div></details>'
+        if sol_html
+        else ""
+    )
+
+    return f"""
+<article class="exercise-card card-split" data-ex-id="{base.esc_attr(ex_id)}">
+  <div class="board-pane">
+    <div class="pane-bar"><span class="pane-label">白板 · 实战原题与提示</span></div>
+    <div class="ex-title-wrap" style="margin-bottom:10px;">
+      <span class="badge-id">{html.escape(ex_id)}</span>
+      <span class="pill">{html.escape(ex_type)}</span>
+      {src_pill}
+    </div>
+    <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
+    {comp_html}
+    <div class="ex-folds" style="margin-top:12px;">
+      {"".join(hint_blocks)}
+      {sol_fold}
+    </div>
+  </div>
+  <div class="chat-pane exercise-work-pane">
+    <div class="pane-bar"><span class="pane-label pane-label-chat">你的作答与自评</span></div>
+    <div class="eval-group" role="group" aria-label="作答自评">{eval_btns}</div>
+    <div class="scratch-wrap">
+      <div class="answer-mode-bar" role="group" aria-label="作答方式">
+        <span class="answer-mode-label">作答方式：</span>
+        <button type="button" class="mode-btn active" data-mode="typst">Typst 输入</button>
+        <button type="button" class="mode-btn" data-mode="image">答案在图片上</button>
+      </div>
+      <div class="typst-pane">
+        <textarea class="scratch-input" rows="8" placeholder="在这里写下作答与步骤（自动本地保存；输入 $$...$$ 或 $...$ 可直接写 Typst 公式并在下方实时预览）…"></textarea>
+        <div class="scratch-preview" hidden>
+          <div class="scratch-preview-label">Typst 公式预览</div>
+          <div class="scratch-preview-body"></div>
+        </div>
+      </div>
+      <div class="image-answer-placeholder" hidden>
+        <div class="image-placeholder-badge">答案在图片上 · {html.escape(ex_id)}</div>
+        <div class="image-placeholder-hint">本题已留空占位，完成后请随 HTML 截图一并发送本题的手写 / 图片答案。</div>
+      </div>
+    </div>
+    <p class="muted" style="margin:6px 0 0;font-size:0.82rem;">先在草稿纸或右边写完，实在卡住了再去左边点开「提示」逐条看；写完记得点上面的自评标签。</p>
+  </div>
+</article>
+"""
+
+
 def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Compile daily lesson JSON (new atomic or legacy) into ordered swipe cards."""
+    """Compile daily lesson JSON (v2 Whiteboard+Chat or legacy) into ordered swipe cards."""
     cards: list[dict[str, Any]] = []
     context_map: dict[str, dict[str, Any]] = {}
     lesson_title = str(data.get("title", "每日课程"))
@@ -1063,7 +1614,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         kind: str,
         kind_label: str,
         title: str,
-        body_html: str,
+        split_html: str,
         *,
         unit_id: str = "INTRO",
         unit_title: str = "课程导览",
@@ -1073,6 +1624,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         analogy: str = "",
         has_clozes: bool = False,
         steps_ctx: list[dict[str, Any]] | None = None,
+        bubbles_ctx: list[dict[str, Any]] | None = None,
         quiz_answer: int | None = None,
         quiz_title: str = "",
     ) -> None:
@@ -1086,7 +1638,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             "kind": kind,
             "kind_label": kind_label,
             "title": title,
-            "html": body_html,
+            "html": split_html,
             "unit_id": unit_id,
             "unit_title": unit_title,
             "unit_short": unit_short,
@@ -1107,12 +1659,14 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         }
         if steps_ctx is not None:
             ctx["steps"] = steps_ctx
+        if bubbles_ctx:
+            ctx["bubbles"] = bubbles_ctx
         if quiz_answer is not None:
             ctx["quizAnswer"] = quiz_answer
             ctx["quizTitle"] = quiz_title or title
         context_map[card_id] = ctx
 
-    # 1. Intro / Map card
+    # 1. Intro card
     pills = []
     for key, cls in [("date", "pill"), ("mode", "pill pill-accent"), ("duration", "pill")]:
         if data.get(key):
@@ -1129,55 +1683,93 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             f'<div class="path-detail">{base.render_inline(str(s.get("detail", "")))}</div></div>'
             for i, s in enumerate(map_cfg["steps"])
         )
-        map_title = html.escape(str(map_cfg.get("title", "今日学习路径")))
-        map_html = f'<div><h3 style="margin:6px 0 4px;">{map_title}</h3><div class="path-grid">{steps_nodes}</div></div>'
+        map_title = html.escape(str(map_cfg.get("title", "今天怎么一步步学")))
+        map_html = f'<div style="margin-top:12px;"><h3 style="margin:0 0 6px;font-size:0.96rem;">{map_title}</h3><div class="path-grid">{steps_nodes}</div></div>'
 
-    intro_html = (
-        '<div class="intro-hero">'
+    intro_board = (
         f'<div class="intro-meta-row">{"".join(pills)}</div>'
         f'<h1 class="intro-title">{base.render_inline(lesson_title)}</h1>'
-        + (f'<div class="intro-goals"><h3>今日目标</h3><ul>{goals_li}</ul></div>' if goals_li else "")
-        + (f'<div class="tag-row"><span class="k">前置知识：</span>{prereq_tags}</div>' if prereq_tags else "")
-        + (f'<div class="callout"><strong>完成标准：</strong>{base.render_inline(str(data["completion_criteria"]))}</div>' if data.get("completion_criteria") else "")
+        + (f'<div class="intro-goals"><h3>今天搞定这几件事</h3><ul>{goals_li}</ul></div>' if goals_li else "")
         + map_html
-        + '<div class="intro-tips">'
-        '<span>🖱️ 点击左右露边卡切卡</span>'
-        '<span>👆 触控左右滑卡</span>'
+        + (f'<div class="tag-row" style="margin-top:12px;"><span class="k">提前备好：</span>{prereq_tags}</div>' if prereq_tags else "")
+        + (f'<div class="callout" style="margin-top:12px;"><strong>完成标志：</strong>{base.render_inline(str(data["completion_criteria"]))}</div>' if data.get("completion_criteria") else "")
+    )
+    intro_bubbles = _normalize_dialogue(data.get("intro_dialogue"))
+    if not intro_bubbles:
+        intro_bubbles = [
+            {"role": "teacher", "text": f"嗨，今天咱们一块儿把《{lesson_title}》刷顺！左边白板放板书和原题，右边我就用聊天的方式一步步带你过。", "cta": "", "board_step": None, "plain": ""},
+        ]
+        if goals:
+            intro_bubbles.append({
+                "role": "teacher",
+                "text": "不用一口气看一大段：每张卡只搞定一个小点。哪里卡住了直接点「? 没懂这句」或者底部「没听懂」，我会给你大白话解释，或者帮你一键打包问题去追问。",
+                "cta": "",
+                "board_step": None,
+                "plain": "",
+            })
+    intro_tips = (
+        '<div class="intro-tips">'
+        '<span>点击左右细边切卡</span>'
         '<span><kbd>←</kbd><kbd>→</kbd> 翻页</span>'
-        '<span><kbd>Space</kbd> 揭晓挖空/下一步</span>'
+        '<span><kbd>Space</kbd> 继续听讲 / 揭晓挖空</span>'
         '<span><kbd>U</kbd> 没听懂</span>'
         '</div>'
-        '</div>'
+        '<div style="margin-top:4px;"><button type="button" class="intro-start-btn" id="intro-start-btn">准备好了，开始第一张 →</button></div>'
+    )
+    intro_chat, intro_bctx = _render_dialogue_pane(
+        "card-intro",
+        intro_bubbles,
+        pane_title="老师开场",
+        progressive=False,
+        initial_shown=len(intro_bubbles),
+        show_stuck_btn=False,
+        extra_footer=intro_tips,
     )
     register(
         "card-intro",
         "intro",
         "今日导览",
         lesson_title,
-        intro_html,
+        _render_split("白板 · 今日路线", intro_board, intro_chat),
         unit_id="INTRO",
         unit_title="课程导览",
         unit_short="导览",
         raw_text=_to_plain_text(goals),
+        bubbles_ctx=intro_bctx,
     )
 
     for w_idx, w in enumerate(data.get("widgets") or [], start=1):
         w_title = str(w.get("title", f"交互实验 {w_idx}")) if isinstance(w, dict) else f"交互实验 {w_idx}"
         w_cap = str(w.get("caption", "")) if isinstance(w, dict) else ""
-        w_plain = str(w.get("plain", "")) if isinstance(w, dict) else ""
+        w_plain = _to_plain_text(w.get("plain")) if isinstance(w, dict) else ""
+        w_dialogue = _normalize_dialogue(w.get("dialogue")) if isinstance(w, dict) else []
+        if not w_dialogue:
+            if w_cap:
+                w_dialogue.append({"role": "teacher", "text": f"先动手试试左边的滑块！{w_cap}", "cta": "", "board_step": None, "plain": ""})
+            if w_plain:
+                w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": ""})
+            if not w_dialogue:
+                w_dialogue.append({"role": "teacher", "text": "拖动左边白板上的控件，看看图像和数字是怎么跟着变化的。", "cta": "", "board_step": None, "plain": ""})
+        w_chat, w_bctx = _render_dialogue_pane(
+            f"card-top-widget-{w_idx}",
+            w_dialogue,
+            pane_title="老师带你玩图",
+            progressive=len(w_dialogue) > 1,
+            initial_shown=1,
+        )
+        w_board = f'<h2 class="sc-title">{base.render_inline(w_title)}</h2>' + base.render_widgets([w])
         register(
             f"card-top-widget-{w_idx}",
             "widget",
             "交互实验",
             w_title,
-            f'<h2 class="sc-title">{base.render_inline(w_title)}</h2>'
-            + base.render_widgets([w])
-            + _render_plain_fold(w_plain),
+            _render_split("白板 · 动手实验", w_board, w_chat),
             unit_id="INTRO",
             unit_title="课程导览",
             unit_short="实验",
             raw_text=f"{w_title}\n{w_cap}",
             plain=w_plain,
+            bubbles_ctx=w_bctx,
         )
 
     # 2. Units
@@ -1186,7 +1778,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         utitle = str(u.get("title", f"单元 {u_idx}"))
         ushort = f"单元 {u_idx}"
 
-        # Atomic concept cards
+        # Concept cards
         raw_exp = u.get("explanation")
         exp_items: list[Any]
         if isinstance(raw_exp, list):
@@ -1197,56 +1789,125 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             exp_items = []
 
         for e_idx, item in enumerate(exp_items, start=1):
+            card_id = f"card-{uid}-concept-{e_idx}"
             if isinstance(item, dict):
                 c_title = str(item.get("title") or f"{ushort} · 核心概念 {e_idx}")
-                c_body_raw = _to_plain_text(item.get("body") or item.get("content") or item.get("text"))
                 c_plain = _to_plain_text(item.get("plain"))
                 c_analogy = _to_plain_text(item.get("analogy"))
                 c_takeaway = _to_plain_text(item.get("takeaway"))
+                board_blocks = _normalize_board_blocks(item.get("board"))
+                if not board_blocks:
+                    body_fallback = _to_plain_text(item.get("body") or item.get("content") or item.get("text"))
+                    if body_fallback:
+                        board_blocks = [{"label": "白板要点", "content": body_fallback, "step": None, "accent": True}]
+                dialogue_list = _normalize_dialogue(item.get("dialogue"))
+                if not dialogue_list:
+                    if c_plain:
+                        dialogue_list.append({"role": "teacher", "text": c_plain, "cta": "", "board_step": None, "plain": ""})
+                    if c_analogy:
+                        dialogue_list.append({"role": "tip", "text": f"打个比方：{c_analogy}", "cta": "", "board_step": None, "plain": ""})
+                    if c_takeaway:
+                        dialogue_list.append({"role": "tip", "text": f"一句话记牢：{c_takeaway}", "cta": "", "board_step": None, "plain": ""})
+                    if not dialogue_list:
+                        dialogue_list.append({
+                            "role": "teacher",
+                            "text": "先看左边白板上的核心结论；哪一步觉得跳跃了，直接点下面的「没懂这句」告诉我。",
+                            "cta": "",
+                            "board_step": None,
+                            "plain": "",
+                        })
+                raw_board_text = "\n".join(b["content"] for b in board_blocks)
+                raw_dlg_text = "\n".join(d["text"] for d in dialogue_list)
+                has_c = _has_cloze(raw_board_text) or _has_cloze(raw_dlg_text) or _has_cloze(c_takeaway)
+                has_sync = any(b.get("step") is not None for b in board_blocks)
+                board_inner = (
+                    f'<h2 class="sc-title">{base.render_inline(c_title)}</h2>'
+                    + _render_board_blocks_html(board_blocks, has_sync_steps=has_sync)
+                    + (f'<div class="takeaway-bar">一句话记住：{base.render_inline(c_takeaway)}</div>' if c_takeaway else "")
+                )
+                extra_fold = _render_plain_fold(c_plain, c_analogy) if item.get("dialogue") else ""
+                chat_html, b_ctx = _render_dialogue_pane(
+                    card_id,
+                    dialogue_list,
+                    pane_title="老师讲解",
+                    progressive=len(dialogue_list) > 1,
+                    initial_shown=1,
+                    extra_footer=extra_fold,
+                )
+                raw_ctx = raw_board_text + (f"\n一句话记住：{c_takeaway}" if c_takeaway else "")
             else:
                 c_body_raw = str(item).strip()
                 c_title = _extract_legacy_title(c_body_raw, f"{ushort} · 核心要点 {e_idx}")
                 c_plain = ""
                 c_analogy = ""
-                c_takeaway = ""
+                has_c = _has_cloze(c_body_raw)
+                board_inner = (
+                    f'<h2 class="sc-title">{base.render_inline(c_title)}</h2>'
+                    f'<div class="board-block is-accent sc-body">{base.render_rich_block(c_body_raw)}</div>'
+                )
+                legacy_bubbles = [
+                    {
+                        "role": "teacher",
+                        "text": "这张是旧版讲义自动切出来的板书卡～左边保留了完整公式和条件。如果有哪句话太书面、没看懂，直接点下方「? 没懂这句」，我给你换大白话重讲。",
+                        "cta": "",
+                        "board_step": None,
+                        "plain": "",
+                    }
+                ]
+                chat_html, b_ctx = _render_dialogue_pane(
+                    card_id,
+                    legacy_bubbles,
+                    pane_title="老师提示",
+                    progressive=False,
+                    initial_shown=1,
+                )
+                raw_ctx = c_body_raw
 
-            has_c = _has_cloze(c_body_raw) or _has_cloze(c_takeaway)
-            card_html = (
-                f'<h2 class="sc-title">{base.render_inline(c_title)}</h2>'
-                f'<div class="concept-panel sc-body">{base.render_rich_block(c_body_raw)}</div>'
-                + (f'<div class="takeaway-bar">一句话记住：{base.render_inline(c_takeaway)}</div>' if c_takeaway else "")
-                + _render_plain_fold(c_plain, c_analogy)
-            )
             register(
-                f"card-{uid}-concept-{e_idx}",
+                card_id,
                 "concept",
                 "核心概念",
                 c_title,
-                card_html,
+                _render_split("白板 · 核心板书", board_inner, chat_html),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
-                raw_text=c_body_raw + (f"\n一句话记住：{c_takeaway}" if c_takeaway else ""),
+                raw_text=raw_ctx,
                 plain=c_plain,
                 analogy=c_analogy,
                 has_clozes=has_c,
+                bubbles_ctx=b_ctx,
             )
 
         # Pitfall cards
         for p_idx, pit in enumerate(u.get("pitfalls") or [], start=1):
+            card_id = f"card-{uid}-pitfall-{p_idx}"
             if isinstance(pit, dict):
                 p_title = str(pit.get("title") or f"{ushort} · 高频避坑 {p_idx}")
                 p_trap = _to_plain_text(pit.get("trap") or pit.get("mistake") or pit.get("body"))
                 p_fix = _to_plain_text(pit.get("fix") or pit.get("rule"))
                 p_plain = _to_plain_text(pit.get("plain"))
+                p_dialogue = _normalize_dialogue(pit.get("dialogue"))
+                if not p_dialogue:
+                    p_dialogue.append({"role": "warn", "text": "这里考试最容易丢分！先瞄一眼左边红色框里的常见踩坑写法。", "cta": "", "board_step": None, "plain": ""})
+                    if p_plain:
+                        p_dialogue.append({"role": "teacher", "text": p_plain, "cta": "", "board_step": None, "plain": ""})
+                    elif p_fix:
+                        p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套左边绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": ""})
                 has_c = _has_cloze(p_trap) or _has_cloze(p_fix)
-                p_html = (
+                board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(p_title)}</h2>'
                     '<div class="pitfall-grid">'
-                    + (f'<div class="pitfall-box pitfall-trap"><div class="pitfall-label">⚠ 常见误区</div><div class="sc-body">{base.render_rich_block(p_trap)}</div></div>' if p_trap else "")
-                    + (f'<div class="pitfall-box pitfall-fix"><div class="pitfall-label">✓ 正确铁律</div><div class="sc-body">{base.render_rich_block(p_fix)}</div></div>' if p_fix else "")
+                    + (f'<div class="pitfall-box pitfall-trap"><div class="pitfall-label">❌ 常见踩坑</div><div class="sc-body">{base.render_rich_block(p_trap)}</div></div>' if p_trap else "")
+                    + (f'<div class="pitfall-box pitfall-fix"><div class="pitfall-label">✅ 正确铁律</div><div class="sc-body">{base.render_rich_block(p_fix)}</div></div>' if p_fix else "")
                     + '</div>'
-                    + _render_plain_fold(p_plain)
+                )
+                chat_html, b_ctx = _render_dialogue_pane(
+                    card_id,
+                    p_dialogue,
+                    pane_title="老师提醒",
+                    progressive=len(p_dialogue) > 1,
+                    initial_shown=1,
                 )
                 raw_p = f"常见误区：{p_trap}\n正确铁律：{p_fix}"
             else:
@@ -1254,25 +1915,33 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 p_title = _extract_legacy_title(p_body, f"{ushort} · 易错避坑 {p_idx}")
                 p_plain = ""
                 has_c = _has_cloze(p_body)
-                p_html = (
+                board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(p_title)}</h2>'
                     f'<div class="pitfall-box pitfall-amber"><div class="pitfall-label">⚠ 适用条件与易错提醒</div>'
                     f'<div class="sc-body">{base.render_rich_block(p_body)}</div></div>'
                 )
+                chat_html, b_ctx = _render_dialogue_pane(
+                    card_id,
+                    [{"role": "warn", "text": "做题时最容易忽略这个条件！记不清原因就点下面「? 没懂这句」，我举个反例给你看。", "cta": "", "board_step": None, "plain": ""}],
+                    pane_title="老师提醒",
+                    progressive=False,
+                    initial_shown=1,
+                )
                 raw_p = p_body
 
             register(
-                f"card-{uid}-pitfall-{p_idx}",
+                card_id,
                 "pitfall",
                 "易错避坑",
                 p_title,
-                p_html,
+                _render_split("白板 · 避坑对照", board_inner, chat_html),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
                 raw_text=raw_p,
                 plain=p_plain,
                 has_clozes=has_c,
+                bubbles_ctx=b_ctx,
             )
 
         # 3-second Quick-Check cards
@@ -1285,6 +1954,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             qc_ans = int(qc.get("answer", 0))
             qc_exp = _to_plain_text(qc.get("explanation"))
             qc_plain = _to_plain_text(qc.get("plain"))
+            qc_lead = str(qc.get("lead") or "来个 3 秒快检！瞄一眼左边白板上的问题，凭第一直觉你选哪个？")
 
             opts_html = "".join(
                 f'<button type="button" class="qc-option" data-qc-id="{base.esc_attr(card_id)}" data-opt-idx="{o_idx}">'
@@ -1293,10 +1963,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'</button>'
                 for o_idx, opt in enumerate(qc_opts)
             )
-            qc_html = (
-                f'<div class="quick-check-box" data-qc-id="{base.esc_attr(card_id)}" data-answer="{qc_ans}">'
+            board_inner = (
                 f'<h2 class="sc-title">{base.render_inline(qc_title)}</h2>'
-                f'<div class="concept-panel sc-body">{base.render_rich_block(qc_prompt)}</div>'
+                f'<div class="board-block is-accent sc-body">{base.render_rich_block(qc_prompt)}</div>'
+            )
+            chat_inner = (
+                f'<div class="chat-pane quick-check-box" data-qc-id="{base.esc_attr(card_id)}" data-answer="{qc_ans}">'
+                f'<div class="pane-bar"><span class="pane-label pane-label-chat">3 秒快问快答</span></div>'
+                f'<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">师</div>'
+                f'<div class="chat-bubble-wrap"><div class="chat-bubble">{base.render_rich_block(qc_lead)}</div></div></div>'
                 f'<div class="qc-options">{opts_html}</div>'
                 f'<div class="qc-feedback" hidden>'
                 f'<div class="qc-feedback-head"><span class="qc-verdict"></span>'
@@ -1304,8 +1979,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'</div>'
                 f'<div class="qc-exp">{base.render_rich_block(qc_exp)}</div>'
                 + _render_plain_fold(qc_plain)
-                + '</div>'
-                '</div>'
+                + '</div></div>'
             )
             raw_qc = (
                 f"题目：{qc_prompt}\n选项：\n"
@@ -1317,7 +1991,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 "quick_check",
                 "3 秒快检",
                 qc_title,
-                qc_html,
+                _render_split("白板 · 快检题面", board_inner, chat_inner),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -1329,86 +2003,139 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
 
         # Interactive widget cards
         for w_idx, w in enumerate(u.get("widgets") or [], start=1):
+            card_id = f"card-{uid}-widget-{w_idx}"
             w_title = str(w.get("title", f"交互实验 {w_idx}")) if isinstance(w, dict) else f"交互实验 {w_idx}"
             w_cap = str(w.get("caption", "")) if isinstance(w, dict) else ""
-            w_plain = str(w.get("plain", "")) if isinstance(w, dict) else ""
+            w_plain = _to_plain_text(w.get("plain")) if isinstance(w, dict) else ""
+            w_dialogue = _normalize_dialogue(w.get("dialogue")) if isinstance(w, dict) else []
+            if not w_dialogue:
+                if w_cap:
+                    w_dialogue.append({"role": "teacher", "text": f"先动手拖一拖左边的滑块！{w_cap}", "cta": "", "board_step": None, "plain": ""})
+                if w_plain:
+                    w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": ""})
+                if not w_dialogue:
+                    w_dialogue.append({"role": "teacher", "text": "边拖左边白板上的控件边看变化，很多公式一眼就明白啦。", "cta": "", "board_step": None, "plain": ""})
+            w_chat, w_bctx = _render_dialogue_pane(
+                card_id,
+                w_dialogue,
+                pane_title="老师带你玩图",
+                progressive=len(w_dialogue) > 1,
+                initial_shown=1,
+            )
+            w_board = f'<h2 class="sc-title">{base.render_inline(w_title)}</h2>' + base.render_widgets([w])
             register(
-                f"card-{uid}-widget-{w_idx}",
+                card_id,
                 "widget",
                 "交互实验",
                 w_title,
-                f'<h2 class="sc-title">{base.render_inline(w_title)}</h2>'
-                + base.render_widgets([w])
-                + _render_plain_fold(w_plain),
+                _render_split("白板 · 动手实验", w_board, w_chat),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
                 raw_text=f"{w_title}\n{w_cap}",
                 plain=w_plain,
+                bubbles_ctx=w_bctx,
             )
 
-        # Worked example cards (progressive steps + per-step "? 这步没懂")
+        # Worked example cards (Left whiteboard: pinned prompt + synced derivation; Right chat: step-by-step tutor)
         for ex_idx, ex in enumerate(u.get("examples") or [], start=1):
             ex_id = str(ex.get("id") or f"{uid}-E{ex_idx}")
             card_id = f"card-{ex_id}"
             ex_title = str(ex.get("title") or f"例题 {ex_idx}")
             ex_src = str(ex.get("source") or "")
             ex_prompt = _to_plain_text(ex.get("prompt"))
+            ex_opening = str(ex.get("opening") or "先别急着动笔，瞄一眼左边原题，想想第一步应该干嘛？想好了就点下面跟我一步步走。")
             ex_steps = ex.get("steps") or []
 
-            steps_dom = []
+            board_steps_dom = []
+            chat_steps_dom = []
             steps_ctx: list[dict[str, Any]] = []
             for s_idx, step in enumerate(ex_steps, start=1):
                 if isinstance(step, dict):
                     act_raw = _to_plain_text(step.get("action"))
+                    board_raw = _to_plain_text(step.get("board")) or act_raw
                     rsn_raw = _to_plain_text(step.get("reason"))
+                    talk_raw = _to_plain_text(step.get("talk"))
                     stp_plain = _to_plain_text(step.get("plain"))
-                    act_html = base.render_rich_block(act_raw)
-                    rsn_html = base.render_rich_block(rsn_raw)
+                    if not talk_raw:
+                        if rsn_raw and act_raw != board_raw:
+                            talk_raw = f"{rsn_raw}\n\n{act_raw}"
+                        elif rsn_raw:
+                            talk_raw = f"这一步咱们这样想：{rsn_raw}（规范写法我已经写在左边白板第 {s_idx} 步啦。）"
+                        else:
+                            talk_raw = act_raw
                 else:
                     act_raw = _to_plain_text(step)
+                    board_raw = act_raw
                     rsn_raw = ""
+                    talk_raw = act_raw
                     stp_plain = ""
-                    act_html = base.render_rich_block(act_raw)
-                    rsn_html = ""
-                steps_ctx.append({"num": s_idx, "action": act_raw, "reason": rsn_raw, "plain": stp_plain})
-                steps_dom.append(
-                    f'<div class="step-row" data-step-idx="{s_idx}">'
-                    f'<div class="step-row-body">'
-                    f'<div class="step-row-head">'
-                    f'<span class="step-badge">第 {s_idx} 步</span>'
-                    f'<button type="button" class="step-stuck-btn" data-card-id="{base.esc_attr(card_id)}" data-step-num="{s_idx}">? 这步没懂</button>'
+
+                steps_ctx.append({
+                    "num": s_idx,
+                    "action": act_raw,
+                    "board": board_raw,
+                    "talk": talk_raw,
+                    "reason": rsn_raw,
+                    "plain": stp_plain,
+                })
+                board_steps_dom.append(
+                    f'<div class="board-step-item" data-step-idx="{s_idx}" hidden>'
+                    f'<span class="board-step-badge">第 {s_idx} 步板书</span>'
+                    f'<div class="sc-body">{base.render_rich_block(board_raw)}</div>'
                     f'</div>'
-                    f'<div class="step-action">{act_html}</div>'
-                    + (f'<div class="step-reason"><strong>理由：</strong>{rsn_html}</div>' if rsn_html else "")
-                    + '</div></div>'
+                )
+                chat_steps_dom.append(
+                    f'<div class="chat-msg is-teacher step-row" data-step-idx="{s_idx}" hidden>'
+                    f'<div class="chat-avatar" aria-hidden="true">师</div>'
+                    f'<div class="chat-bubble-wrap">'
+                    f'<div class="chat-bubble">{base.render_rich_block(talk_raw)}</div>'
+                    f'<div class="chat-bubble-foot">'
+                    f'<span class="bubble-step-tag">第 {s_idx} 步 · 已同步到白板</span>'
+                    f'<button type="button" class="step-stuck-btn" data-card-id="{base.esc_attr(card_id)}" data-step-num="{s_idx}">? 这步没懂</button>'
+                    f'</div></div></div>'
                 )
 
-            ex_html = (
-                f'<div class="example-box ex-flat">'
-                f'<div class="ex-head">'
-                f'<div class="ex-title-wrap"><span class="pill pill-accent">分步例题</span>'
+            after_notes = []
+            if ex.get("check"):
+                after_notes.append(f'<div class="callout" style="margin-top:10px;"><strong>结果检验：</strong>{base.render_inline(str(ex["check"]))}</div>')
+            if ex.get("boundaries"):
+                after_notes.append(f'<div class="callout warn" style="margin-top:8px;"><strong>换个问法会怎样：</strong>{base.render_inline(str(ex["boundaries"]))}</div>')
+            after_html = f'<div class="ex-after-steps" hidden>{"".join(after_notes)}</div>' if after_notes else ""
+
+            board_inner = (
+                f'<div class="ex-title-wrap" style="margin-bottom:8px;">'
+                f'<span class="pill pill-accent">分步例题</span>'
                 + (f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else "")
                 + '</div>'
-                '<div class="step-controls">'
-                '<button type="button" class="btn-ghost step-next-btn">逐步显示</button>'
-                '<button type="button" class="btn-ghost step-all-btn">展开全部</button>'
-                '</div></div>'
-                f'<h2 class="sc-title" style="margin-top:10px;">{base.render_inline(ex_title)}</h2>'
+                f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
                 f'<div class="ex-prompt-pinned sc-body">{base.render_rich_block(ex_prompt)}</div>'
-                f'<div class="steps-container" data-visible-steps="{len(ex_steps)}">'
-                '<div class="steps-hint">先自己想一想第一步怎么起手，再按 <kbd>Space</kbd> 或点右上角「显示第 1 步」推进；哪步卡住了直接点该步右上角「? 这步没懂」。</div>'
-                f'{"".join(steps_dom)}</div>'
-                + (f'<div class="callout" style="margin-top:12px;"><strong>结果检验：</strong>{base.render_inline(str(ex["check"]))}</div>' if ex.get("check") else "")
-                + (f'<div class="callout warn" style="margin-top:10px;"><strong>适用边界：</strong>{base.render_inline(str(ex["boundaries"]))}</div>' if ex.get("boundaries") else "")
-                + '</div>'
+                f'<div class="board-steps">'
+                f'<div class="steps-hint board-wait-hint">跟着右边老师一步步走，规范板书会同步写在这里。</div>'
+                f'{"".join(board_steps_dom)}'
+                f'</div>'
+                f'{after_html}'
+            )
+            chat_inner = (
+                f'<div class="chat-pane example-box">'
+                f'<div class="pane-bar"><span class="pane-label pane-label-chat">老师带你一步步做</span>'
+                f'<button type="button" class="sc-mini-btn step-all-btn">展开全部步骤</button></div>'
+                f'<div class="chat-stream">'
+                f'<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">师</div>'
+                f'<div class="chat-bubble-wrap"><div class="chat-bubble">{base.render_rich_block(ex_opening)}</div></div></div>'
+                f'{"".join(chat_steps_dom)}'
+                f'</div>'
+                f'<div class="chat-controls">'
+                f'<button type="button" class="chat-next-btn step-next-btn">听老师讲第 1 步 (0/{len(ex_steps)}) →</button>'
+                f'<button type="button" class="chat-done-hint step-done-hint" hidden>这道例题过啦，切下一张练手 →</button>'
+                f'</div></div>'
             )
             register(
                 card_id,
                 "example",
                 "分步例题",
                 ex_title,
-                ex_html,
+                _render_split("白板 · 原题与板书", board_inner, chat_inner),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -1416,21 +2143,17 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 steps_ctx=steps_ctx,
             )
 
-        # Exercise cards (100% reuse render_exercise_card)
+        # Exercise cards (split: Left prompt/hints/solution; Right Typst/Image/Self-eval)
         for q_idx, ex in enumerate(u.get("exercises") or [], start=1):
             ex_id = str(ex.get("id") or f"{uid}-Q{q_idx}")
             ex_type = str(ex.get("type") or "练习")
             ex_title = f"{ex_id}｜{ex_type}"
-            ex_card_html = (
-                f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
-                + base.render_exercise_card(ex, f"{uid}-Q{q_idx}")
-            )
             register(
                 f"card-{ex_id}",
                 "exercise",
                 "实战练习",
                 ex_title,
-                ex_card_html,
+                _render_exercise_split(ex, f"{uid}-Q{q_idx}"),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -1442,16 +2165,12 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         ex_id = str(ex.get("id") or f"M{m_idx}")
         ex_type = str(ex.get("type") or "跨单元混合题")
         ex_title = f"{ex_id}｜{ex_type}"
-        ex_card_html = (
-            f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
-            + base.render_exercise_card(ex, f"M{m_idx}")
-        )
         register(
             f"card-{ex_id}",
             "exercise",
             "跨单元综合",
             ex_title,
-            ex_card_html,
+            _render_exercise_split(ex, f"M{m_idx}"),
             unit_id="MIXED",
             unit_title="跨单元综合",
             unit_short="综合",
@@ -1461,20 +2180,28 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
     # 4. Review & Submit card
     review_pts = data.get("review_points") or []
     pts_html = "".join(
-        f'<div class="concept-panel" style="padding:12px 15px;margin-bottom:8px;">'
+        f'<div class="board-block" style="padding:11px 14px;">'
         f'<strong>{i:02d}</strong> · {base.render_inline(str(pt))}</div>'
         for i, pt in enumerate(review_pts, start=1)
     )
-    review_html = (
-        '<h2 class="sc-title">今日复盘与反馈提交</h2>'
+    review_board = (
+        '<h2 class="sc-title">今日复盘看板</h2>'
         '<div class="review-stats-grid">'
         '<div class="stat-tile"><div class="stat-num" id="stat-visited">0</div><div class="stat-label">已刷卡片</div></div>'
         '<div class="stat-tile"><div class="stat-num" id="stat-qc">-</div><div class="stat-label">快检答对</div></div>'
         '<div class="stat-tile"><div class="stat-num" id="stat-ex">0</div><div class="stat-label">已自评练习</div></div>'
         '<div class="stat-tile is-amber"><div class="stat-num" id="stat-stuck">0</div><div class="stat-label">没听懂 / 待追问</div></div>'
         '</div>'
-        + (f'<div><h3 style="margin:12px 0 8px;">核心要点速记</h3>{pts_html}</div>' if pts_html else "")
-        + '<div class="review-stuck-box" id="review-stuck-box" hidden>'
+        + (f'<div style="margin-top:12px;"><h3 style="margin:0 0 8px;font-size:0.96rem;">临走前再瞟一眼</h3><div class="board-stack">{pts_html}</div></div>' if pts_html else "")
+    )
+    review_chat = (
+        '<div class="chat-pane">'
+        '<div class="pane-bar"><span class="pane-label pane-label-chat">收尾与反馈</span></div>'
+        '<div class="chat-stream">'
+        '<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">师</div>'
+        '<div class="chat-bubble-wrap"><div class="chat-bubble">辛苦啦，今天就到这儿！点下面的按钮可以把全部练习、快检错题和「没听懂」清单打包复制，发给我就能马上帮你批改和答疑。</div></div></div>'
+        '</div>'
+        '<div class="review-stuck-box" id="review-stuck-box" hidden>'
         '<strong>🤔 本节标记「没听懂 / 待追问」的卡片</strong>'
         '<div class="review-stuck-list" id="review-stuck-list"></div>'
         '</div>'
@@ -1482,14 +2209,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         '<button type="button" class="btn-primary day-copy-trigger">复制今日完整学习反馈</button>'
         '<button type="button" class="btn-ghost" id="review-overview-btn">展开全部（便于截图）</button>'
         '</div>'
-        '<p class="muted" style="margin-top:10px;font-size:0.86rem;">复制结果会保留全部 Typst 公式、图片作答占位标注、快检错题以及「没听懂」卡片清单，直接粘贴给 AI 即可继续答疑或批改。</p>'
+        '<p class="muted" style="margin:4px 0 0;font-size:0.84rem;">复制内容保留全部 Typst 公式与图片作答占位标注；如果手写拍照，搭配「展开全部」截图一起发最省心。</p>'
+        '</div>'
     )
     register(
         "card-review",
         "review",
         "收尾复盘",
         "今日复盘与反馈提交",
-        review_html,
+        _render_split("白板 · 今日小结", review_board, review_chat),
         unit_id="REVIEW",
         unit_title="收尾复盘",
         unit_short="复盘",
@@ -1513,7 +2241,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         cards_dom.append(
             f'<article class="swipe-card" data-card-idx="{idx}" data-card-id="{base.esc_attr(card["id"])}" '
             f'data-card-kind="{base.esc_attr(card["kind"])}" id="{base.esc_attr(card["id"])}">'
-            f'<div class="swipe-card-inner">'
+            f'<div class="swipe-card-shell">'
             f'{_render_card_head(idx + 1, total, card, has_clozes=card["has_clozes"])}'
             f'{card["html"]}'
             f'</div></article>'
@@ -1597,7 +2325,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   <div class="drawer-body">
     <div id="rescue-step-banner" hidden></div>
     <div class="rescue-tier" id="rescue-tier-1" hidden>
-      <div class="rescue-tier-label">第 1 层 · 先看大白话 / 直觉解释（离线秒懂）</div>
+      <div class="rescue-tier-label">第 1 层 · 先听老师换个大白话讲一遍</div>
       <div id="rescue-plain-content"></div>
       <div class="rescue-actions" style="margin-top:12px;">
         <button type="button" class="btn-primary" id="rescue-got-it-btn">哦懂了，继续</button>
@@ -1606,7 +2334,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     </div>
     <div class="rescue-tier" id="rescue-tier-2">
       <div class="rescue-tier-label">第 2 层 · 一键复制带完整上下文的 AI 追问提示词</div>
-      <div class="muted" style="font-size:0.84rem;">选择你卡住的点（可多选），自动打包原文 LaTeX 公式与前后文：</div>
+      <div class="muted" style="font-size:0.84rem;">点选你卡住的点（可多选），自动打包白板原文 LaTeX 公式与这句讲解：</div>
       <div class="rescue-chips" id="rescue-chips">
         <button type="button" class="rescue-chip" data-chip="换个更通俗的大白话和生活类比再讲一遍">大白话/类比</button>
         <button type="button" class="rescue-chip" data-chip="补全每一步的中间推导细节，不要跳步">补全中间推导</button>
@@ -1660,7 +2388,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   let currentIdx = Math.min(Math.max(parseInt(state.currentIdx || 0, 10) || 0, 0), Math.max(total - 1, 0));
   let isOverview = state.viewMode === 'overview';
   let tocOnlyStuck = false;
-  let activeRescue = { cardId: null, stepNum: null, chips: [] };
+  let activeRescue = { cardId: null, stepNum: null, bubbleIdx: null, chips: [] };
 
   const counterEl = document.getElementById('topbar-counter');
   const prevBtn = document.getElementById('dock-prev-btn');
@@ -1693,6 +2421,13 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       ],
       throwOnError: false,
     });
+  }
+
+  function flashReveal(el) {
+    if (!el) return;
+    el.classList.remove('is-just-revealed');
+    void el.offsetWidth;
+    el.classList.add('is-just-revealed');
   }
 
   function centerCard(idx, animate = true) {
@@ -1773,13 +2508,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
     if (prevBtn) prevBtn.disabled = currentIdx === 0;
     if (nextBtn) {
-      if (currentIdx === 0 && total > 1) {
-        nextBtn.textContent = '开始刷卡 →';
-      } else if (currentIdx >= total - 1) {
-        nextBtn.textContent = '复制今日反馈';
-      } else {
-        nextBtn.textContent = '下一张 →';
-      }
+      if (currentIdx === 0 && total > 1) nextBtn.textContent = '开始刷卡 →';
+      else if (currentIdx >= total - 1) nextBtn.textContent = '复制今日反馈';
+      else nextBtn.textContent = '下一张 →';
     }
     const curId = cards[currentIdx] ? cards[currentIdx].dataset.cardId : '';
     const curKind = cards[currentIdx] ? cards[currentIdx].dataset.cardKind : '';
@@ -1818,11 +2549,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         const info = CTX[id];
         if (!info) return;
         const meta = state.stuck[id] || {};
-        const stepTag = meta.stepNum ? `（第 ${meta.stepNum} 步）` : '';
+        const locTag = meta.stepNum ? `（第 ${meta.stepNum} 步）` : (meta.bubbleIdx ? `（第 ${meta.bubbleIdx} 句）` : '');
         const row = document.createElement('div');
         row.className = 'review-stuck-item';
         const span = document.createElement('span');
-        span.textContent = `${info.unitTitle} · ${info.title}${stepTag}`;
+        span.textContent = `${info.unitTitle} · ${info.title}${locTag}`;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sc-mini-btn';
@@ -1845,12 +2576,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     state.visited[cards[currentIdx].dataset.cardId] = true;
     saveState(state);
     refreshIndicators();
-    if (isOverview) {
-      cards[currentIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
-      centerCard(currentIdx, animate);
-    }
+    if (isOverview) cards[currentIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else centerCard(currentIdx, animate);
   }
+
+  const dialogueControllers = new Map();
 
   function setOverviewMode(enabled) {
     isOverview = Boolean(enabled);
@@ -1861,12 +2591,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       overviewBtn.classList.toggle('active', isOverview);
       overviewBtn.textContent = isOverview ? '返回滑卡流' : '展开全部';
     }
-    if (!isOverview) {
-      requestAnimationFrame(() => centerCard(currentIdx, false));
-    }
+    dialogueControllers.forEach(ctrl => { if (ctrl.syncView) ctrl.syncView(); });
+    if (!isOverview) requestAnimationFrame(() => centerCard(currentIdx, false));
   }
 
-  // Click peeking inactive card to center it (ignore clicks right after a drag)
+  // Click peeking strip to switch card (ignore clicks right after drag)
   let justDragged = false;
   cards.forEach((card, idx) => {
     card.addEventListener('click', () => {
@@ -1875,12 +2604,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     });
   });
 
-  segs.forEach(seg => {
-    seg.addEventListener('click', () => {
-      goToCard(parseInt(seg.dataset.segIdx, 10));
-    });
-  });
-
+  segs.forEach(seg => seg.addEventListener('click', () => goToCard(parseInt(seg.dataset.segIdx, 10))));
   tocItems.forEach(item => {
     item.addEventListener('click', () => {
       const idx = parseInt(item.dataset.tocIdx, 10);
@@ -1905,13 +2629,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   if (prevBtn) prevBtn.addEventListener('click', () => goToCard(currentIdx - 1));
   if (nextBtn) {
     nextBtn.addEventListener('click', () => {
-      if (currentIdx >= total - 1) {
-        copyFullFeedback(nextBtn);
-      } else {
-        goToCard(currentIdx + 1);
-      }
+      if (currentIdx >= total - 1) copyFullFeedback(nextBtn);
+      else goToCard(currentIdx + 1);
     });
   }
+  const introStartBtn = document.getElementById('intro-start-btn');
+  if (introStartBtn) introStartBtn.addEventListener('click', () => goToCard(1));
   if (overviewBtn) overviewBtn.addEventListener('click', () => setOverviewMode(!isOverview));
   const reviewOvBtn = document.getElementById('review-overview-btn');
   if (reviewOvBtn) reviewOvBtn.addEventListener('click', () => setOverviewMode(!isOverview));
@@ -1923,9 +2646,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (rescueDrawer) rescueDrawer.hidden = true;
   }
   if (backdrop) backdrop.addEventListener('click', closeAllDrawers);
-  document.querySelectorAll('[data-close-drawer]').forEach(btn => {
-    btn.addEventListener('click', closeAllDrawers);
-  });
+  document.querySelectorAll('[data-close-drawer]').forEach(btn => btn.addEventListener('click', closeAllDrawers));
   document.getElementById('open-toc-btn').addEventListener('click', () => {
     closeAllDrawers();
     backdrop.hidden = false;
@@ -1933,12 +2654,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     refreshIndicators();
   });
 
-  // Two-tier Rescue Drawer
+  // Two-tier Rescue Drawer (supports per-card, per-step, and per-chat-bubble)
   function buildRescuePrompt() {
     const info = CTX[activeRescue.cardId];
     if (!info) return '';
     const lines = [
-      `我在复习《${info.lessonTitle}》时这一处没太懂，请用循序渐进、容易理解的方式帮我拆解：`,
+      `我在复习《${info.lessonTitle}》时这一处没太懂，请像真人老师一样口语化、一步一步帮我讲明白：`,
       '',
       `- 所属单元：${info.unitTitle}`,
       `- 卡片类型：${info.kindLabel}`,
@@ -1947,12 +2668,17 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (activeRescue.stepNum && Array.isArray(info.steps)) {
       const stepObj = info.steps.find(s => s.num === activeRescue.stepNum);
       if (stepObj) {
-        lines.push('', `【例题题干】`, info.rawText);
-        lines.push('', `【我卡住的具体步骤：第 ${stepObj.num} 步】`, stepObj.action);
-        if (stepObj.reason) lines.push(`原解析给出的理由：${stepObj.reason}`);
+        lines.push('', '【例题题干】', info.rawText);
+        lines.push('', `【我卡住的具体步骤：第 ${stepObj.num} 步】`, stepObj.board || stepObj.action);
+        if (stepObj.talk) lines.push(`老师当时的讲解：${stepObj.talk}`);
+        else if (stepObj.reason) lines.push(`原解析给出的理由：${stepObj.reason}`);
       }
+    } else if (activeRescue.bubbleIdx && Array.isArray(info.bubbles)) {
+      const bObj = info.bubbles.find(b => b.num === activeRescue.bubbleIdx);
+      if (info.rawText) lines.push('', '【左边白板内容】', info.rawText);
+      if (bObj) lines.push('', `【我卡住的那句讲解（第 ${bObj.num} 句）】`, bObj.text);
     } else if (info.rawText) {
-      lines.push('', '【当前卡片原文】', info.rawText);
+      lines.push('', '【当前卡片白板原文】', info.rawText);
     }
     if (info.prevTitle && info.prevSummary) {
       lines.push('', `【上一张卡摘要（供衔接参考）】${info.prevTitle}：${info.prevSummary}`);
@@ -1962,32 +2688,33 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       activeRescue.chips.forEach(c => lines.push(`- ${c}`));
     }
     const note = (rescueCustomNote.value || '').trim();
-    if (note) {
-      lines.push('', `【我的补充困惑】${note}`);
-    }
-    lines.push('', '请先一句话点破最关键的直觉，再分小步解释，最后出一道超小的判断问题帮我确认是否真的懂了。');
+    if (note) lines.push('', `【我的补充困惑】${note}`);
+    lines.push('', '请先用一句大白话点破“为什么要这样想”，再分小步解释，最后出一道超小的判断问题帮我确认是不是真懂了。');
     return lines.join('\n');
   }
 
-  function openRescueDrawer(cardId, stepNum = null) {
+  function openRescueDrawer(cardId, stepNum = null, bubbleIdx = null) {
     const info = CTX[cardId];
     if (!info) return;
     const saved = state.stuck[cardId] || {};
     activeRescue = {
       cardId,
-      stepNum: stepNum || saved.stepNum || null,
+      stepNum: stepNum || (bubbleIdx ? null : (saved.stepNum || null)),
+      bubbleIdx: bubbleIdx || (stepNum ? null : (saved.bubbleIdx || null)),
       chips: Array.isArray(saved.chips) ? [...saved.chips] : ['换个更通俗的大白话和生活类比再讲一遍'],
     };
     rescueCustomNote.value = saved.note || '';
 
-    rescueHeading.textContent = activeRescue.stepNum
-      ? `🤔 例题第 ${activeRescue.stepNum} 步没听懂`
-      : `🤔 「${info.title}」没听懂`;
-
     if (activeRescue.stepNum) {
+      rescueHeading.textContent = `🤔 例题第 ${activeRescue.stepNum} 步没听懂`;
       rescueStepBanner.hidden = false;
       rescueStepBanner.innerHTML = `<span class="rescue-step-badge">已精准锁定：第 ${activeRescue.stepNum} 步</span>`;
+    } else if (activeRescue.bubbleIdx) {
+      rescueHeading.textContent = `🤔 这句讲解没听懂`;
+      rescueStepBanner.hidden = false;
+      rescueStepBanner.innerHTML = `<span class="rescue-step-badge">已精准锁定：老师第 ${activeRescue.bubbleIdx} 句</span>`;
     } else {
+      rescueHeading.textContent = `🤔 「${info.title}」没听懂`;
       rescueStepBanner.hidden = true;
       rescueStepBanner.innerHTML = '';
     }
@@ -1997,6 +2724,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (activeRescue.stepNum && Array.isArray(info.steps)) {
       const sObj = info.steps.find(s => s.num === activeRescue.stepNum);
       if (sObj && sObj.plain) plainText = sObj.plain;
+    } else if (activeRescue.bubbleIdx && Array.isArray(info.bubbles)) {
+      const bObj = info.bubbles.find(b => b.num === activeRescue.bubbleIdx);
+      if (bObj && bObj.plain) plainText = bObj.plain;
     }
 
     const hasTier1 = Boolean(plainText || analogyText);
@@ -2024,9 +2754,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     rescueDrawer.hidden = false;
   }
 
-  document.getElementById('rescue-got-it-btn').addEventListener('click', () => {
-    closeAllDrawers();
-  });
+  document.getElementById('rescue-got-it-btn').addEventListener('click', closeAllDrawers);
   document.getElementById('rescue-show-tier2-btn').addEventListener('click', () => {
     rescueTier2.hidden = false;
     rescuePromptPreview.value = buildRescuePrompt();
@@ -2042,15 +2770,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       rescuePromptPreview.value = buildRescuePrompt();
     });
   });
-  rescueCustomNote.addEventListener('input', () => {
-    rescuePromptPreview.value = buildRescuePrompt();
-  });
+  rescueCustomNote.addEventListener('input', () => { rescuePromptPreview.value = buildRescuePrompt(); });
   rescueCopyBtn.addEventListener('click', () => {
     if (!activeRescue.cardId) return;
     const text = buildRescuePrompt();
     rescuePromptPreview.value = text;
     state.stuck[activeRescue.cardId] = {
       stepNum: activeRescue.stepNum,
+      bubbleIdx: activeRescue.bubbleIdx,
       chips: [...activeRescue.chips],
       note: (rescueCustomNote.value || '').trim(),
       at: new Date().toISOString(),
@@ -2071,23 +2798,29 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   if (stuckBtn) {
     stuckBtn.addEventListener('click', () => {
       const curCard = cards[currentIdx];
-      if (curCard) openRescueDrawer(curCard.dataset.cardId, null);
+      if (curCard) openRescueDrawer(curCard.dataset.cardId, null, null);
     });
   }
   document.querySelectorAll('.card-stuck-inline').forEach(btn => {
     btn.addEventListener('click', ev => {
       ev.stopPropagation();
-      openRescueDrawer(btn.dataset.cardId, null);
+      openRescueDrawer(btn.dataset.cardId, null, null);
     });
   });
   document.querySelectorAll('.step-stuck-btn').forEach(btn => {
     btn.addEventListener('click', ev => {
       ev.stopPropagation();
-      openRescueDrawer(btn.dataset.cardId, parseInt(btn.dataset.stepNum, 10));
+      openRescueDrawer(btn.dataset.cardId, parseInt(btn.dataset.stepNum, 10), null);
+    });
+  });
+  document.querySelectorAll('.bubble-stuck-btn').forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      openRescueDrawer(btn.dataset.cardId, null, parseInt(btn.dataset.bubbleIdx, 10));
     });
   });
   document.querySelectorAll('.qc-stuck-btn').forEach(btn => {
-    btn.addEventListener('click', () => openRescueDrawer(btn.dataset.cardId, null));
+    btn.addEventListener('click', () => openRescueDrawer(btn.dataset.cardId, null, null));
   });
 
   // Per-card cloze reveal-all toggle
@@ -2101,6 +2834,160 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       chips.forEach(ch => { ch.dataset.revealed = revealAll ? 'true' : 'false'; });
       btn.dataset.revealedAll = revealAll ? 'true' : 'false';
       btn.textContent = revealAll ? '重新遮罩挖空' : '揭晓全部挖空';
+    });
+  });
+
+  // Unified progressive dialogue & synced whiteboard controllers
+  cards.forEach(card => {
+    const cardId = card.dataset.cardId;
+    const chatPane = card.querySelector('.chat-pane[data-progressive="true"]');
+    if (!chatPane) return;
+    const beats = [...chatPane.querySelectorAll('.chat-msg[data-beat-idx]')];
+    if (beats.length <= 1) return;
+    const boardBlocks = [...card.querySelectorAll('.board-block[data-board-step]')];
+    const waitHint = card.querySelector('.board-pane .board-wait-hint');
+    const nextBeatBtn = chatPane.querySelector('.chat-next-btn');
+    const doneHintBtn = chatPane.querySelector('.chat-done-hint');
+    const expandBtn = chatPane.querySelector('.chat-expand-all-btn');
+    const initial = Math.max(1, parseInt(chatPane.dataset.initialShown || '1', 10) || 1);
+    let shown = Math.min(initial, beats.length);
+
+    function syncDialogue(justRevealed = false) {
+      const unlockedSteps = new Set();
+      beats.forEach((b, i) => {
+        const visible = isOverview || i < shown;
+        b.hidden = !visible;
+        if (visible && b.dataset.syncStep) unlockedSteps.add(b.dataset.syncStep);
+      });
+
+      const newestStep = justRevealed && beats[shown - 1] ? beats[shown - 1].dataset.syncStep : null;
+      let anyBoardVisible = false;
+      boardBlocks.forEach(blk => {
+        const vis = isOverview || unlockedSteps.has(blk.dataset.boardStep);
+        blk.hidden = !vis;
+        if (vis) anyBoardVisible = true;
+        if (justRevealed && newestStep && blk.dataset.boardStep === newestStep) {
+          flashReveal(blk);
+          blk.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+      if (waitHint) waitHint.hidden = anyBoardVisible;
+      if (justRevealed && beats[shown - 1]) {
+        flashReveal(beats[shown - 1]);
+        beats[shown - 1].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      const hasMore = shown < beats.length;
+      if (nextBeatBtn) {
+        nextBeatBtn.hidden = !hasMore;
+        if (hasMore) {
+          const upcoming = beats[shown];
+          const customCta = upcoming && upcoming.dataset.cta ? upcoming.dataset.cta : '';
+          nextBeatBtn.textContent = customCta
+            ? `${customCta} (${shown}/${beats.length})`
+            : `继续听讲 (${shown}/${beats.length}) ↓`;
+        }
+      }
+      if (doneHintBtn) doneHintBtn.hidden = hasMore;
+      if (expandBtn) expandBtn.textContent = hasMore ? '展开本页全部' : '收起重新听';
+    }
+
+    syncDialogue(false);
+    if (nextBeatBtn) {
+      nextBeatBtn.addEventListener('click', () => {
+        if (shown < beats.length) {
+          shown += 1;
+          syncDialogue(true);
+        }
+      });
+    }
+    if (doneHintBtn) {
+      doneHintBtn.addEventListener('click', () => goToCard(currentIdx + 1));
+    }
+    if (expandBtn) {
+      expandBtn.addEventListener('click', () => {
+        shown = shown < beats.length ? beats.length : initial;
+        syncDialogue(false);
+      });
+    }
+    dialogueControllers.set(cardId, {
+      hasMore: () => shown < beats.length,
+      syncView: () => syncDialogue(false),
+      advance: () => {
+        if (shown < beats.length) {
+          shown += 1;
+          syncDialogue(true);
+          return true;
+        }
+        return false;
+      },
+    });
+  });
+
+  // Worked examples: synced Left Whiteboard derivation + Right Chat step bubbles
+  cards.forEach(card => {
+    const box = card.querySelector('.example-box');
+    if (!box) return;
+    const chatRows = [...box.querySelectorAll('.step-row')];
+    const boardRows = [...card.querySelectorAll('.board-step-item')];
+    if (!chatRows.length) return;
+    const hint = card.querySelector('.steps-hint');
+    const afterNotes = card.querySelector('.ex-after-steps');
+    const nextB = box.querySelector('.step-next-btn');
+    const doneB = box.querySelector('.step-done-hint');
+    const allB = box.querySelector('.step-all-btn');
+    let shown = 0;
+
+    function renderSteps(justRevealed = false) {
+      chatRows.forEach((r, idx) => { r.hidden = !isOverview && idx >= shown; });
+      boardRows.forEach((r, idx) => { r.hidden = !isOverview && idx >= shown; });
+      if (hint) hint.hidden = isOverview || shown > 0;
+      if (afterNotes) afterNotes.hidden = !isOverview && shown < chatRows.length;
+
+      if (justRevealed && shown > 0) {
+        const cEl = chatRows[shown - 1];
+        const bEl = boardRows[shown - 1];
+        if (cEl) { flashReveal(cEl); cEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+        if (bEl) { flashReveal(bEl); bEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+      }
+
+      const hasMore = shown < chatRows.length;
+      if (nextB) {
+        nextB.hidden = !hasMore;
+        if (shown === 0) nextB.textContent = `听老师讲第 1 步 (0/${chatRows.length}) →`;
+        else if (hasMore) nextB.textContent = `继续第 ${shown + 1} 步 (${shown}/${chatRows.length}) →`;
+      }
+      if (doneB) doneB.hidden = hasMore;
+      if (allB) allB.textContent = hasMore ? '展开全部步骤' : '收起重新看';
+    }
+
+    renderSteps(false);
+    if (nextB) {
+      nextB.addEventListener('click', () => {
+        if (shown < chatRows.length) {
+          shown += 1;
+          renderSteps(true);
+        }
+      });
+    }
+    if (doneB) doneB.addEventListener('click', () => goToCard(currentIdx + 1));
+    if (allB) {
+      allB.addEventListener('click', () => {
+        shown = shown < chatRows.length ? chatRows.length : 0;
+        renderSteps(false);
+      });
+    }
+    dialogueControllers.set(card.dataset.cardId, {
+      hasMore: () => shown < chatRows.length,
+      syncView: () => renderSteps(false),
+      advance: () => {
+        if (shown < chatRows.length) {
+          shown += 1;
+          renderSteps(true);
+          return true;
+        }
+        return false;
+      },
     });
   });
 
@@ -2123,8 +3010,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       fb.hidden = false;
       fb.classList.toggle('is-correct', ok);
       fb.classList.toggle('is-wrong', !ok);
-      if (verdict) verdict.textContent = ok ? '✓ 秒答正确！' : `✗ 再瞄一眼，正确答案是 ${String.fromCharCode(65 + ansIdx)}`;
+      if (verdict) verdict.textContent = ok ? '✓ 秒答正确！' : `✗ 差一点，正确答案是 ${String.fromCharCode(65 + ansIdx)}`;
       if (stuckShortcut) stuckShortcut.hidden = ok;
+      fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     state.quizAnswers[qcId] = selectedIdx;
     saveState(state);
@@ -2132,66 +3020,13 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   }
   document.querySelectorAll('.quick-check-box').forEach(box => {
     const qcId = box.dataset.qcId;
-    if (qcId in state.quizAnswers) {
-      applyQuickCheck(box, state.quizAnswers[qcId]);
-    }
+    if (qcId in state.quizAnswers) applyQuickCheck(box, state.quizAnswers[qcId]);
     box.querySelectorAll('.qc-option').forEach(opt => {
-      opt.addEventListener('click', () => {
-        applyQuickCheck(box, parseInt(opt.dataset.optIdx, 10));
-      });
+      opt.addEventListener('click', () => applyQuickCheck(box, parseInt(opt.dataset.optIdx, 10)));
     });
   });
 
-  // Worked examples progressive steps (preserved)
-  const exampleControllers = new Map();
-  document.querySelectorAll('.example-box').forEach(box => {
-    const rows = [...box.querySelectorAll('.step-row')];
-    if (!rows.length) return;
-    const hint = box.querySelector('.steps-hint');
-    const nextB = box.querySelector('.step-next-btn');
-    const allB = box.querySelector('.step-all-btn');
-    let shown = 0;
-    function renderSteps() {
-      rows.forEach((r, idx) => { r.hidden = idx >= shown; });
-      if (hint) hint.hidden = shown > 0;
-      if (nextB) {
-        if (shown === 0) nextB.textContent = `显示第 1 步 (0/${rows.length})`;
-        else if (shown < rows.length) nextB.textContent = `显示第 ${shown + 1} 步 (${shown}/${rows.length})`;
-        else nextB.textContent = `重看第 1 步 (${rows.length}/${rows.length})`;
-      }
-      if (allB) allB.textContent = shown === rows.length ? '收起全部' : '展开全部';
-    }
-    renderSteps();
-    if (nextB) {
-      nextB.addEventListener('click', () => {
-        shown = shown < rows.length ? shown + 1 : 1;
-        renderSteps();
-      });
-    }
-    if (allB) {
-      allB.addEventListener('click', () => {
-        shown = shown === rows.length ? 0 : rows.length;
-        renderSteps();
-      });
-    }
-    const parentCard = box.closest('.swipe-card');
-    if (parentCard) {
-      exampleControllers.set(parentCard.dataset.cardId, {
-        hasMore: () => shown < rows.length,
-        advance: () => {
-          if (shown < rows.length) {
-            shown += 1;
-            renderSteps();
-            rows[shown - 1].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            return true;
-          }
-          return false;
-        },
-      });
-    }
-  });
-
-  // Exercise cards wiring (100% parity with existing Typst + Image + Self-eval workflow)
+  // Exercise cards wiring (100% parity with Typst + Image + Self-eval workflow)
   exCards.forEach(card => {
     const id = card.dataset.exId;
     const savedEval = state.evals[id] || '';
@@ -2273,7 +3108,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         const info = CTX[id];
         if (!info) return;
         const meta = state.stuck[id] || {};
-        const stepPart = meta.stepNum ? ` · 第 ${meta.stepNum} 步` : '';
+        const stepPart = meta.stepNum ? ` · 第 ${meta.stepNum} 步` : (meta.bubbleIdx ? ` · 第 ${meta.bubbleIdx} 句` : '');
         const notePart = meta.note ? ` | 备注：${meta.note}` : '';
         lines.push(`- ${info.unitTitle}｜${info.title}${stepPart}${notePart}`);
       });
@@ -2286,13 +3121,13 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   });
 
   // Touch & pointer horizontal swipe with drag-follow & interactive-target guard
-  const DRAG_IGNORE_SELECTOR = 'textarea, input, select, button, summary, label, a, .cloze-chip, .custom-widget, svg, .table-wrap, .math-block';
+  const DRAG_IGNORE_SELECTOR = 'textarea, input, select, button, summary, label, a, .cloze-chip, .custom-widget, svg, .table-wrap, .math-block, .chat-bubble, .board-block';
   let dragStart = null;
   let dragging = false;
   let dragDx = 0;
 
   viewport.addEventListener('pointerdown', ev => {
-    if (isOverview || ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (isOverview || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
     if (ev.target && ev.target.closest && ev.target.closest(DRAG_IGNORE_SELECTOR)) return;
     dragStart = { x: ev.clientX, y: ev.clientY, baseX: parseFloat(track.dataset.baseX || '0') };
     dragging = false;
@@ -2305,10 +3140,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const dy = ev.clientY - dragStart.y;
     if (!dragging) {
       if (Math.abs(dx) < 10) return;
-      if (Math.abs(dx) <= Math.abs(dy) * 1.35) {
-        dragStart = null;
-        return;
-      }
+      if (Math.abs(dx) <= Math.abs(dy) * 1.35) { dragStart = null; return; }
       dragging = true;
       track.classList.add('is-dragging');
     }
@@ -2359,14 +3191,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const card = cards[currentIdx];
       if (!card) return;
       ev.preventDefault();
-      const hiddenCloze = card.querySelector('.cloze-chip[data-revealed="false"]');
+      const hiddenCloze = [...card.querySelectorAll('.cloze-chip[data-revealed="false"]')].find(el => el.offsetParent !== null);
       if (hiddenCloze) {
         hiddenCloze.dataset.revealed = 'true';
         return;
       }
-      const exCtrl = exampleControllers.get(card.dataset.cardId);
-      if (exCtrl && exCtrl.hasMore()) {
-        exCtrl.advance();
+      const ctrl = dialogueControllers.get(card.dataset.cardId);
+      if (ctrl && ctrl.hasMore()) {
+        ctrl.advance();
         return;
       }
       if (currentIdx < total - 1) goToCard(currentIdx + 1);
@@ -2374,7 +3206,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const card = cards[currentIdx];
       if (card && card.dataset.cardKind !== 'intro' && card.dataset.cardKind !== 'review') {
         ev.preventDefault();
-        openRescueDrawer(card.dataset.cardId, null);
+        openRescueDrawer(card.dataset.cardId, null, null);
       }
     } else if (ev.key === 'o' || ev.key === 'O') {
       ev.preventDefault();
@@ -2425,7 +3257,7 @@ def main() -> None:
     html_out = render_day_swipe_html(data)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html_out, encoding="utf-8")
-    print(f"Rendered {args.output} (day · swipe-review deck)")
+    print(f"Rendered {args.output} (day · swipe-review v2 whiteboard+chat)")
 
 
 if __name__ == "__main__":

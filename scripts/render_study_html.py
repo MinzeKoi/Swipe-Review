@@ -150,14 +150,24 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 {"title": "双侧极限结论", "detail": "左右均存在且相等才存在"},
             ],
         },
+        "intro_dialogue": [
+            "嗨，今天咱们一块儿把「定义域和双侧极限」理顺！左边白板放公式和路线，右边我就用聊天的方式一步步带你过。",
+        ],
         "units": [
             {
                 "id": "U1",
                 "title": "单元 1：双侧极限与分段点判别",
                 "explanation": [
                     {
-                        "title": "极限只看逼近趋势，不看该点取值",
-                        "body": "求 $\\lim_{x \\to x_0} f(x)$ 考察的是 $x$ 趋近于 $x_0$ 但 ==$x \\neq x_0$== 时函数值的变化趋势，与 $f(x_0)$ 是否存在或等于多少 ==无关==。",
+                        "title": "为什么求极限可以先不管那个点本身？",
+                        "board": [
+                            {"label": "核心定义", "content": "考察 $\\lim_{x \\to x_0} f(x)$ 时，只看 $x$ 无限接近 $x_0$ 但 ==$x \\neq x_0$== 的趋势。", "step": 1, "accent": True},
+                            {"label": "关键结论", "content": "极限值与 $f(x_0)$ 是否存在或等于多少 ==没有直接关系==。", "step": 2},
+                        ],
+                        "dialogue": [
+                            {"role": "teacher", "text": "先别急着背定义，咱们先想一个问题：一辆车快开进站台时，你想知道它进站那一刻的趋势速度，会在乎它停稳后有没有熄火吗？", "cta": "肯定不在乎呀，接着说", "board_step": 1},
+                            {"role": "teacher", "text": "对！极限干的就是这件事：只盯着 $x_0$ 左右两边无限靠近时的趋势，把 $x = x_0$ 那个孤立点先遮住。", "board_step": 2},
+                        ],
                         "plain": "就像看一辆车快开到车站时车速是多少，只看进站前后的速度趋势，不管它最后停在站台那一瞬间有没有熄火。",
                         "analogy": "把 $x_0$ 处挖成一个小洞，站在洞的左右两边往里瞄，看到的高度才是极限。",
                         "takeaway": "求极限时，先屏蔽 $f(x_0)$ 本身的定义。",
@@ -197,6 +207,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                         "steps": [
                             {
                                 "action": "先计算左极限 $\\lim_{x \\to 1^-} f(x)$：当 $x < 1$ 时使用第一段 $x^2 + 1$，得 $1^2 + 1 = 2$。",
+                                "board": "$\\lim_{x \\to 1^-} f(x) = \\lim_{x \\to 1^-} (x^2 + 1) = 2$",
+                                "talk": "第一步先看左边：$x \\to 1^-$ 就是从 $1$ 的左边一点点贴过来（严格小于 $1$），所以只能挑第一段 $x^2 + 1$ 代进去算，得到 $2$。",
                                 "reason": "$x \\to 1^-$ 表示 $x$ 从左侧逼近 $1$ 且严格小于 $1$，应选 $x < 1$ 对应表达式。",
                             },
                             {
@@ -1532,6 +1544,8 @@ CSS = """
   --surface-card: #FCFBF8;
   --surface-elevated: #FFFFFF;
   --surface-inset: #FAF9F5;
+  --board-bg: #FCFBF8;
+  --board-dot: rgba(47, 82, 65, 0.11);
   --border: #DFDDD4;
   --text: #222B26;
   --muted: #66726B;
@@ -1558,6 +1572,8 @@ CSS = """
   --surface-card: #202723;
   --surface-elevated: #242C28;
   --surface-inset: #1A201D;
+  --board-bg: #171D1A;
+  --board-dot: rgba(140, 198, 165, 0.12);
   --border: #333E38;
   --text: #E9EDE9;
   --muted: #9BA8A1;
