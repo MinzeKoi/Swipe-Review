@@ -1,43 +1,165 @@
-# Swipe-Review
+<div align="center">
 
-> 把枯燥的 PDF/长讲义变成**像刷卡片一样循序渐进的交互式 HTML 课程**。  
-> 一个面向 AI Agent 的开源备考与自学 Skill：居中聚焦、左右露边的 Niri 风格卡片流 + 双层「没听懂」救援 + 完整实战做题闭环。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/logo-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/logo-light.png">
+  <img src="docs/images/readme/logo-light.png" width="420" alt="Swipe-Review logo">
+</picture>
 
-## 为什么做 Swipe-Review？
+<br>
 
-传统 AI 生成的复习材料往往是长 PDF 或纵向越拉越长的网页讲义——信息密度高、容易视觉疲劳、看不懂时还得手动截图或抄公式去问 AI。
+**把厚厚的 PDF 和长讲义，拆成一叠能左右滑的交互式 HTML 课程。**
 
-**Swipe-Review** 从 [`good-learning`](https://github.com/yoli-mi/good-learning) 演进而来，把 HTML 的交互能力真正用起来：
+[快速体验](#快速体验) · [卡片画廊](#打开页面就像坐进一间安静的自习室) · [安装 Skill](#安装为-ai-agent-skill) · [脚本与快捷键](#脚本一览) · [致谢与许可](#致谢与许可证)
 
-- **克制露边滑动卡片流**：当前卡居中聚焦，左右边缘保留约 `54px`（桌面端）的相邻卡细边提示可滑动，既不遮光也不造成压迫；支持点击细边切卡、触控滑卡、键盘 `←` / `→` 与顶部 Stories 式分段进度条。
-- **左黑板 + 右老师对话双栏布局**：
-  - **左黑板**（点阵纸/黑板风）：放公式、条件、避坑对照、交互 SVG 图、原题与同步板书；
-  - **右讲解区**（聊天气泡流 + 可复用 emoji 头像）：像真人老师一样口语化、先讲动机再分步推进，支持逐步展开并与左黑板同步高亮；
-  - **窄屏自动堆叠**：手机/窄窗下自动改为上下堆叠（黑板/原题在上方，讲解/作答框在下方），不挤不裁。
-- **按钮音效与警示音**：零依赖 Web Audio 合成轻快点击/翻页/推进/答对音效，避坑、答错、标记「没听懂」等场景切换为更警惕的双脉冲提示音；顶部 `🔊/🔇` 可随时开关并记忆偏好。
-- **原子拆卡 + 主动回忆挖空**：一卡只讲 1 个小点，支持 `==挖空==`（可安全包裹 `$LaTeX$` 公式，点击或按 `Space` 揭晓）。
-- **3 秒快问快答微测卡**：左黑板出题，右聊天框即时互动判对错与解析，防“假懂”。
-- **双层「没听懂」救援抽屉**：
-  1. **第 1 层（离线秒懂）**：先翻看预置的大白话 / 直觉类比；
-  2. **第 2 层（一键带上下文问 AI）**：每个老师气泡自带 `? 没懂这句`、例题每步自带 `? 这步没懂`，从内嵌纯净原始 LaTeX/Markdown 打包黑板 + 当前句生成追问提示词，一键复制并加入「待追问清单」。
-- **100% 保留实战做题体验**：练习题卡左侧黑板放原题与折叠提示/解析，右侧提供「Typst 输入（实时公式预览）/ 答案在图片上（带题号占位区）」切换、三态自评与一键复制反馈。
-- **一键「展开全部」截图模式**：随时把卡片流切换为干净的单列全览页，方便整页截图搭配图片答案提交。
-- **温暖护眼纸感浅色 + 夜间深色主题**：自动记忆主题偏好，支持 `prefers-reduced-motion`。
-- **向下兼容旧版 JSON**：旧版 `good-learning` 每日课程 JSON 无需修改即可直接渲染为卡片流。
+<br>
 
-## 快速预览
+<img src="https://img.shields.io/badge/Python-3.10%2B-2F5241?logo=python&logoColor=white" alt="Python 3.10+">
+<img src="https://img.shields.io/badge/HTML_Renderer-零第三方依赖-4B7A62" alt="HTML 渲染零第三方依赖">
+<img src="https://img.shields.io/badge/Layout-Niri_露边卡片流-52645A" alt="Niri 露边卡片流">
+<img src="https://img.shields.io/badge/SFX-Web_Audio_合成-A95A42" alt="Web Audio 合成音效">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3D5A4B" alt="MIT 许可证"></a>
 
-只需 Python 3.10+（HTML 渲染零第三方依赖）：
+<sub>单文件自包含 HTML · <a href="examples/day-lesson.json">示例课程 JSON</a> · <a href="references/html-export.md">Schema 规范</a> · <a href="references/daily-study.md">拆卡原则</a> · <a href="UPSTREAM.md">演进说明</a></sub>
+
+</div>
+
+<br>
+
+<p align="center">
+  <img src="docs/images/readme/hero-concept.png" width="100%" alt="Swipe-Review 概念卡片：左黑板点阵纸公式与主动回忆挖空，右老师口语化气泡与没懂这句按钮，左右两侧保留相邻卡片露边">
+  <br>
+  <sub>概念卡实拍（<code>examples/day-lesson.json</code>）：左侧点阵黑板摆公式与 <code>==挖空==</code>，右侧老师逐句开口讲，左右各露出一小条相邻卡片提醒你往哪翻。</sub>
+</p>
+
+> **为什么会有 Swipe-Review？**
+>
+> 平时让 AI 生成复习材料，吐出来的往往是一份越拉越长的 PDF 或网页讲义。公式挤成一团，滑到一半就走神；真看到哪一步跳步了，还得手动截图、框公式、再切回对话框打字问 AI。
+>
+> Swipe-Review 演进自 [`yoli-mi/good-learning`](https://github.com/yoli-mi/good-learning)。我们把「像 Niri 窗口一样居中聚焦、左右露边」的呼吸感搬进自习页，让 AI 先像真人老师一样开口聊天、点黑板、留白挖空，真卡住了也能就地抓起当前那一句和公式去问。
+
+<br>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/workflow-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/workflow-light.png">
+    <img src="docs/images/readme/workflow-light.png" width="100%" alt="Swipe-Review 学习闭环：丢入材料 → 规划与拆卡 → 刷卡式学透 → 卡壳救援 → 回传更新闭环">
+  </picture>
+</p>
+
+## 打开页面，就像坐进一间安静的自习室
+
+一张卡只消化一个小点。桌面端左右边缘留出约 `54px` 的相邻卡细边，不抢视线，却让你一眼知道前后还有内容；手机或窄窗下自动改为上下堆叠，黑板与原题在上、讲解与作答框在下。
+
+点开按钮、翻页、答对快检时，页面会用零依赖 Web Audio 合成轻快提示音；遇到避坑、答错或点下「没听懂」，声音切换成更醒目的双脉冲警示音，右上角 `🔊/🔇` 随时静音并记住偏好。
+
+### 护眼浅色、夜间深色与避坑对照
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/dark-concept.png" alt="夜间深色主题下的概念卡片，展示块级 LaTeX 公式与挖空胶囊">
+      <br>
+      <sub><b>夜间深色模式</b> · 柔和墨绿底色配高亮块级 KaTeX 公式，深夜刷题不刺眼，主题偏好自动本地记忆。</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/pitfall.png" alt="易错避坑卡片：红框常见踩坑对比绿框正确铁律，右侧搭配警报与护盾头像提示">
+      <br>
+      <sub><b>易错避坑对照</b> · 红框点出常见错法，绿框写死正确铁律，右边用老师口吻拆开“为什么人爱在这里掉坑”。</sub>
+    </td>
+  </tr>
+</table>
+
+### 防“假懂”快检与能亲手拖的交互实验
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/quickcheck.png" alt="3 秒快检微测卡，答题后右侧立即弹出正确反馈与解析">
+      <br>
+      <sub><b>3 秒快问快答</b> · 左边出题，右边点选，马上判对错、给大白话解析，不让你点头以为懂了其实没懂。</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/widget.png" alt="交互实验卡片：拖动滑块改变 x，观察曲线逼近趋势与孤立点">
+      <br>
+      <sub><b>交互实验卡</b> · 内嵌 IIFE 封装的 SVG/HTML 小实验，拖一拖滑块，亲眼看着点贴近分界点又在 x = 1 突然跳开。</sub>
+    </td>
+  </tr>
+</table>
+
+### 分步规范板书与完整实战做题区
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/example.png" alt="分步例题卡片：左黑板固定题干与第 1、2 步推导，右老师逐句讲解并附带这步没懂按钮">
+      <br>
+      <sub><b>分步例题</b> · 左侧黑板锁住原题、同步写出规范步骤；右侧一句句带思路，每一步都能单点「? 这步没懂」。</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/exercise.png" alt="实战练习卡片：左黑板放原题与折叠提示解析，右栏提供 Typst 公式实时预览与三态自评">
+      <br>
+      <sub><b>实战练习区</b> · 保留「Typst 输入（实时公式预览）/ 答案在图片上」切换、折叠提示与解析、三态自评与草稿本地保存。</sub>
+    </td>
+  </tr>
+</table>
+
+### 卡住了？双层「没听懂」救援抽屉
+
+每个老师气泡下面都有 `? 没懂这句`，例题每一步都有 `? 这步没懂`，随时按 `U` 也能唤出抽屉：
+
+1. **第 1 层（离线先救）**：直接翻出预置的大白话解释和直觉类比，不用离开页面；
+2. **第 2 层（带上下文追问）**：勾几个卡点标签（大白话 / 补中间推导 / 最简数字例子 / 易混对比），脚本从内嵌的纯净原始 Markdown/LaTeX 中打包黑板公式和当前这一句，一键复制提示词并自动记入「待追问清单」。
+
+<p align="center">
+  <img src="docs/images/readme/rescue.png" width="92%" alt="双层没听懂救援抽屉：第 1 层展示大白话与直觉类比，第 2 层提供卡点标签与带完整 LaTeX 上下文的 AI 追问提示词">
+</p>
+
+### 刷完收尾与知识复盘导图
+
+最后一页汇总已刷卡片、快检答对、已自评练习和待追问清单，点一下就能把 Typst 作答和卡点打包发回给 Agent；需要整页截图搭配手写答案时，按 `O` 一键切到干净的单列全览模式。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/review.png" alt="收尾复盘卡片：左黑板统计看板与临走速记，右栏一键复制完整学习反馈与展开全部按钮">
+      <br>
+      <sub><b>收尾复盘卡</b> · 进度、快检和待追问项摆在明面，一键复制完整学习反馈，或切「展开全部」整页截图。</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/readme/summary-map.png" alt="由 render_summary_map.py 从 summary-map.json 渲染的学习复盘导图示例">
+      <br>
+      <sub><b>复盘导图</b> · 由 <code>render_summary_map.py</code> 导出可编辑 SVG（可选 PNG），把知识点与示例错题一一对应。</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>还有哪些小细节？</summary>
+
+- **主动回忆挖空**：用 `==关键词==` 或 `==$LaTeX$==` 包成遮罩胶囊，点击或按 `Space` 逐个揭晓；行内代码里的 `a == b` 和块级公式不会误判。
+- **向下兼容旧版 JSON**：原有 `good-learning` 每日课程 JSON 不用改字段，直接渲染为左黑板 + 右对话卡片流。
+- **动效无障碍**：支持 `prefers-reduced-motion`，关掉系统动效后自动收敛过渡动画。
+- **纯净公式上下文**：每张卡的原始 Markdown/LaTeX 单独写入 `#deck-context-data` JSON 块，复制追问提示词时不会混入 KaTeX 渲染噪声。
+
+</details>
+
+## 快速体验
+
+只需 Python 3.10+，渲染 HTML 不需要装任何第三方包：
 
 ```bash
 python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
 ```
 
-用任意浏览器打开 `demo/day-demo.html` 即可体验全部 8 类卡片与交互。
+用浏览器打开 `demo/day-demo.html`，就能亲手滑完示例里的全部 14 张卡片（导览、概念、避坑、3 秒快检、交互实验、分步例题、实战练习、收尾复盘）。
+
+> 如需使用 `render_summary_map.py` 额外导出 PNG 导图，请安装 `requirements.txt` 中的 `Pillow>=9.1`。
 
 ## 安装为 AI Agent Skill
 
-将仓库克隆到对应 Agent 的 skills 目录即可使用：
+把仓库克隆到你所用 Agent 的 skills 目录：
 
 ```bash
 # Antigravity / 通用项目级 (.agents/skills)
@@ -47,7 +169,7 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git .agents/skills/swipe-revi
 git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-review
 ```
 
-常用指令示例：
+常用开场白：
 
 ```text
 我准备期末/竞赛复习，每天能学两小时，请先帮我生成知识清单和备考计划
@@ -58,26 +180,29 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-rev
 
 ## 脚本一览
 
-```text
-scripts/render_swipe_day.py     每日课程 JSON → Swipe-Review 左右滑卡 HTML（纯标准库）
-scripts/render_study_html.py    统一入口：knowledge / plan / day / errors（纯标准库）
-scripts/render_summary_map.py   总结导图 JSON → SVG（可选 PNG，需 Pillow）
-```
+| 脚本 | 作用 | 依赖 |
+| :--- | :--- | :--- |
+| `scripts/render_swipe_day.py` | 每日课程 JSON → Swipe-Review 左右滑卡 HTML | Python 标准库 |
+| `scripts/render_study_html.py` | 统一入口：`knowledge` / `plan` / `day` / `errors` | Python 标准库 |
+| `scripts/render_summary_map.py` | 总结导图 JSON → 可编辑 SVG（可选 PNG） | 标准库（PNG 需 Pillow） |
 
-运行参数与新旧兼容 JSON Schema 详见 [references/html-export.md](references/html-export.md)；教学拆卡原则详见 [references/daily-study.md](references/daily-study.md)。
+参数说明与新旧兼容 JSON Schema 见 [references/html-export.md](references/html-export.md)；左黑板 + 右对话的拆卡原则见 [references/daily-study.md](references/daily-study.md)。
 
-## 快捷键（卡片流模式）
+## 快捷键
 
 | 按键 / 手势 | 功能 |
 | :--- | :--- |
-| 点击左右露边卡 / 触控左右滑 | 切到上一张 / 下一张 |
+| 点击左右露边 / 触控左右滑 | 切到上一张 / 下一张 |
 | `←` / `→` | 上一张 / 下一张 |
-| `Space` | 揭晓下一个挖空 / 展开例题下一步 / 跳下一张 |
-| `U` | 打开当前卡「没听懂」救援抽屉 |
-| `O` | 切换「滑卡流」与「展开全部（截图模式）」 |
+| `Space` | 优先揭晓下一个挖空 → 推进对话 / 例题下一步 → 跳下一张 |
+| `U` | 打开当前卡的「没听懂」双层救援抽屉 |
+| `O` | 在「左右滑卡流」与「展开全部（截图模式）」之间切换 |
 | `Esc` | 关闭目录或救援抽屉 |
 
-## 输出目录约定
+<details>
+<summary>输出目录约定与测试命令</summary>
+
+按科目组织的默认目录结构：
 
 ```text
 科目或比赛/
@@ -91,14 +216,26 @@ scripts/render_summary_map.py   总结导图 JSON → SVG（可选 PNG，需 Pil
         └── 源文件/  今日课程.json、学习记录.md、可选导图
 ```
 
-## 开源测试
+运行单元测试：
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-## 许可与致谢
+</details>
 
-- 采用 [MIT License](LICENSE) 开源。
-- 演进自 [`yoli-mi/good-learning`](https://github.com/yoli-mi/good-learning)，详见 [UPSTREAM.md](UPSTREAM.md)。
-- 仓库仅包含通用 Skill 指令、渲染脚本与原创示例，不包含任何个人私有笔记或试卷原文。
+## Star History
+
+<a href="https://www.star-history.com/?repos=minzekoi%2Fswipe-review&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=minzekoi/swipe-review&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=minzekoi/swipe-review&type=date&legend=top-left" />
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=minzekoi/swipe-review&type=date&legend=top-left" />
+  </picture>
+</a>
+
+## 致谢与许可证
+
+- 本项目基于 [MIT License](LICENSE) 开源。
+- 演进自 [`yoli-mi/good-learning`](https://github.com/yoli-mi/good-learning)，具体重构说明见 [UPSTREAM.md](UPSTREAM.md)。
+- 仓库仅包含通用 Skill 指令、渲染脚本、原创示例与界面截图，不包含任何个人私有笔记或试卷原文。
