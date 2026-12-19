@@ -54,56 +54,41 @@
 
 点开按钮、翻页、答对快检时，页面会用零依赖 Web Audio 合成轻快提示音；遇到避坑、答错或点下「没听懂」，声音切换成更醒目的双脉冲警示音，右上角 `🔊/🔇` 随时静音并记住偏好。
 
-### 护眼浅色、夜间深色与避坑对照
+### 夜间深色模式
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/dark-concept.png" alt="夜间深色主题下的概念卡片，展示块级 LaTeX 公式与挖空胶囊">
-      <br>
-      <sub><b>夜间深色模式</b> · 柔和墨绿底色配高亮块级 KaTeX 公式，深夜刷题不刺眼，主题偏好自动本地记忆。</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/pitfall.png" alt="易错避坑卡片：红框常见踩坑对比绿框正确铁律，右侧搭配警报与护盾头像提示">
-      <br>
-      <sub><b>易错避坑对照</b> · 红框点出常见错法，绿框写死正确铁律，右边用老师口吻拆开“为什么人爱在这里掉坑”。</sub>
-    </td>
-  </tr>
-</table>
+柔和墨绿底色配高亮块级 KaTeX 公式，深夜刷题不刺眼，主题偏好自动本地记忆。
 
-### 防“假懂”快检与能亲手拖的交互实验
+<p align="center">
+  <img src="docs/images/readme/dark-concept.png" width="100%" alt="夜间深色主题下的概念卡片，展示块级 LaTeX 公式与挖空胶囊">
+</p>
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/quickcheck.png" alt="3 秒快检微测卡，答题后右侧立即弹出正确反馈与解析">
-      <br>
-      <sub><b>3 秒快问快答</b> · 左边出题，右边点选，马上判对错、给大白话解析，不让你点头以为懂了其实没懂。</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/widget.png" alt="交互实验卡片：拖动滑块改变 x，观察曲线逼近趋势与孤立点">
-      <br>
-      <sub><b>交互实验卡</b> · 内嵌 IIFE 封装的 SVG/HTML 小实验，拖一拖滑块，亲眼看着点贴近分界点又在 x = 1 突然跳开。</sub>
-    </td>
-  </tr>
-</table>
+### 3 秒快问快答，防“假懂”
 
-### 分步规范板书与完整实战做题区
+左边出题，右边点选，马上判对错、给大白话解析，不让你点头以为懂了其实没懂。
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/example.png" alt="分步例题卡片：左黑板固定题干与第 1、2 步推导，右老师逐句讲解并附带这步没懂按钮">
-      <br>
-      <sub><b>分步例题</b> · 左侧黑板锁住原题、同步写出规范步骤；右侧一句句带思路，每一步都能单点「? 这步没懂」。</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/exercise.png" alt="实战练习卡片：左黑板放原题与折叠提示解析，右栏提供 Typst 公式实时预览与三态自评">
-      <br>
-      <sub><b>实战练习区</b> · 保留「Typst 输入（实时公式预览）/ 答案在图片上」切换、折叠提示与解析、三态自评与草稿本地保存。</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/readme/quickcheck.png" width="100%" alt="3 秒快检微测卡，答题后右侧立即弹出正确反馈与解析">
+</p>
+
+### 动手拖一拖的交互实验
+
+内嵌 IIFE 封装的 SVG/HTML 小实验，拖一拖滑块，亲眼看着点贴近分界点又在 `x = 1` 突然跳开。
+
+<p align="center">
+  <img src="docs/images/readme/widget.png" width="100%" alt="交互实验卡片：拖动滑块改变 x，观察曲线逼近趋势与孤立点">
+</p>
+
+### 分步规范板书与实战练习
+
+例题左黑板锁住原题、同步写出规范步骤，右栏一句句带思路，每一步都能单点「? 这步没懂」；练习卡保留「Typst 输入（实时公式预览）/ 答案在图片上」切换、折叠提示与解析、三态自评与草稿本地保存。
+
+<p align="center">
+  <img src="docs/images/readme/example.png" width="100%" alt="分步例题卡片：左黑板固定题干与第 1、2 步推导，右老师逐句讲解并附带这步没懂按钮">
+</p>
+
+<p align="center">
+  <img src="docs/images/readme/exercise.png" width="100%" alt="实战练习卡片：左黑板放原题与折叠提示解析，右栏提供 Typst 公式实时预览与三态自评">
+</p>
 
 ### 卡住了？双层「没听懂」救援抽屉
 
@@ -113,27 +98,35 @@
 2. **第 2 层（带上下文追问）**：勾几个卡点标签（大白话 / 补中间推导 / 最简数字例子 / 易混对比），脚本从内嵌的纯净原始 Markdown/LaTeX 中打包黑板公式和当前这一句，一键复制提示词并自动记入「待追问清单」。
 
 <p align="center">
-  <img src="docs/images/readme/rescue.png" width="92%" alt="双层没听懂救援抽屉：第 1 层展示大白话与直觉类比，第 2 层提供卡点标签与带完整 LaTeX 上下文的 AI 追问提示词">
+  <img src="docs/images/readme/rescue.png" width="84%" alt="双层没听懂救援抽屉：第 1 层展示大白话与直觉类比，第 2 层提供卡点标签与带完整 LaTeX 上下文的 AI 追问提示词">
 </p>
 
-### 刷完收尾与知识复盘导图
+### 知识复盘导图
 
-最后一页汇总已刷卡片、快检答对、已自评练习和待追问清单，点一下就能把 Typst 作答和卡点打包发回给 Agent；需要整页截图搭配手写答案时，按 `O` 一键切到干净的单列全览模式。
+由 `render_summary_map.py` 导出可编辑 SVG（可选 PNG），把知识点与示例错题一一对应。
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/review.png" alt="收尾复盘卡片：左黑板统计看板与临走速记，右栏一键复制完整学习反馈与展开全部按钮">
-      <br>
-      <sub><b>收尾复盘卡</b> · 进度、快检和待追问项摆在明面，一键复制完整学习反馈，或切「展开全部」整页截图。</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/images/readme/summary-map.png" alt="由 render_summary_map.py 从 summary-map.json 渲染的学习复盘导图示例">
-      <br>
-      <sub><b>复盘导图</b> · 由 <code>render_summary_map.py</code> 导出可编辑 SVG（可选 PNG），把知识点与示例错题一一对应。</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/readme/summary-map.png" width="100%" alt="由 render_summary_map.py 从 summary-map.json 渲染的学习复盘导图示例">
+</p>
+
+<details>
+<summary>展开查看更多卡片实拍（易错避坑对照 / 收尾复盘看板）</summary>
+
+<br>
+
+**易错避坑对照**：红框点出常见错法，绿框写死正确铁律，右边用老师口吻拆开“为什么人爱在这里掉坑”。
+
+<p align="center">
+  <img src="docs/images/readme/pitfall.png" width="100%" alt="易错避坑卡片：红框常见踩坑对比绿框正确铁律，右侧搭配警报与护盾头像提示">
+</p>
+
+**收尾复盘看板**：汇总已刷卡片、快检答对、已自评练习和待追问清单，一键复制完整学习反馈；需要搭配手写答案时，按 `O` 一键切到干净的单列全览模式整页截图。
+
+<p align="center">
+  <img src="docs/images/readme/review.png" width="100%" alt="收尾复盘卡片：左黑板统计看板与临走速记，右栏一键复制完整学习反馈与展开全部按钮">
+</p>
+
+</details>
 
 <details>
 <summary>还有哪些小细节？</summary>
