@@ -1,0 +1,99 @@
+# Swipe-Review
+
+> 把枯燥的 PDF/长讲义变成**像刷卡片一样循序渐进的交互式 HTML 课程**。  
+> 一个面向 AI Agent 的开源备考与自学 Skill：居中聚焦、左右露边的 Niri 风格卡片流 + 双层「没听懂」救援 + 完整实战做题闭环。
+
+## 为什么做 Swipe-Review？
+
+传统 AI 生成的复习材料往往是长 PDF 或纵向越拉越长的网页讲义——信息密度高、容易视觉疲劳、看不懂时还得手动截图或抄公式去问 AI。
+
+**Swipe-Review** 从 [`good-learning`](https://github.com/yoli-mi/good-learning) 演进而来，把 HTML 的交互能力真正用起来：
+
+- **左右露边卡片流（Niri 风格）**：当前卡居中聚焦，左右边缘微微露出上一张/下一张卡，支持**点击露边切卡**、**触控左右滑动（带防误触）**、键盘 `←` / `→` 翻页，以及顶部 Stories 式分段进度条。
+- **原子拆卡 + 主动回忆挖空**：一卡只讲 1 个小点，支持 `==挖空==`（可安全包裹 `$LaTeX$` 公式，点击或按 `Space` 揭晓）。
+- **3 秒快问快答微测卡**：概念与避坑后紧跟单选/判断小陷阱，即时反馈正误与解析，防“假懂”。
+- **双层「没听懂」救援抽屉**：
+  1. **第 1 层（离线秒懂）**：先翻看卡片预置的大白话 / 直觉类比；
+  2. **第 2 层（一键带上下文问 AI）**：点选卡点标签，从内嵌的纯净原始 LaTeX/Markdown 上下文生成追问提示词（例题还支持**每步独立的 `? 这步没懂` 按钮**），一键复制并自动加入本节「待追问清单」。
+- **100% 保留实战做题体验**：练习题卡支持「Typst 输入（实时公式预览）/ 答案在图片上（带题号占位区）」切换、折叠渐进提示与逐步解析、三态自评与一键复制反馈。
+- **一键「展开全部」截图模式**：随时把卡片流切换为干净的单列全览页，方便整页截图搭配图片答案提交。
+- **温暖护眼纸感浅色 + 夜间深色主题**：自动记忆主题偏好，支持 `prefers-reduced-motion`。
+- **向下兼容旧版 JSON**：旧版 `good-learning` 每日课程 JSON 无需修改即可直接渲染为卡片流。
+
+## 快速预览
+
+只需 Python 3.10+（HTML 渲染零第三方依赖）：
+
+```bash
+python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
+```
+
+用任意浏览器打开 `demo/day-demo.html` 即可体验全部 8 类卡片与交互。
+
+## 安装为 AI Agent Skill
+
+将仓库克隆到对应 Agent 的 skills 目录即可使用：
+
+```bash
+# Antigravity / 通用项目级 (.agents/skills)
+git clone https://github.com/MinzeKoi/Swipe-Review.git .agents/skills/swipe-review
+
+# Codex 全局示例
+git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-review
+```
+
+常用指令示例：
+
+```text
+我准备期末/竞赛复习，每天能学两小时，请先帮我生成知识清单和备考计划
+我是零基础，开始今天的学习（请用 Swipe-Review 卡片流）
+这里是我回传的作答与「没听懂」卡片清单，请帮我逐项答疑并更新错题本
+根据今天的知识和错题绘制总结思维导图
+```
+
+## 脚本一览
+
+```text
+scripts/render_swipe_day.py     每日课程 JSON → Swipe-Review 左右滑卡 HTML（纯标准库）
+scripts/render_study_html.py    统一入口：knowledge / plan / day / errors（纯标准库）
+scripts/render_summary_map.py   总结导图 JSON → SVG（可选 PNG，需 Pillow）
+```
+
+运行参数与新旧兼容 JSON Schema 详见 [references/html-export.md](references/html-export.md)；教学拆卡原则详见 [references/daily-study.md](references/daily-study.md)。
+
+## 快捷键（卡片流模式）
+
+| 按键 / 手势 | 功能 |
+| :--- | :--- |
+| 点击左右露边卡 / 触控左右滑 | 切到上一张 / 下一张 |
+| `←` / `→` | 上一张 / 下一张 |
+| `Space` | 揭晓下一个挖空 / 展开例题下一步 / 跳下一张 |
+| `U` | 打开当前卡「没听懂」救援抽屉 |
+| `O` | 切换「滑卡流」与「展开全部（截图模式）」 |
+| `Esc` | 关闭目录或救援抽屉 |
+
+## 输出目录约定
+
+```text
+科目或比赛/
+├── 知识清单.html
+├── 备考计划.html
+├── 错题本.html
+├── 源文件/
+└── 每日学习/
+    └── D001-YYYY-MM-DD/
+        ├── 今日课程.html
+        └── 源文件/  今日课程.json、学习记录.md、可选导图
+```
+
+## 开源测试
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## 许可与致谢
+
+- 采用 [MIT License](LICENSE) 开源。
+- 演进自 [`yoli-mi/good-learning`](https://github.com/yoli-mi/good-learning)，详见 [UPSTREAM.md](UPSTREAM.md)。
+- 仓库仅包含通用 Skill 指令、渲染脚本与原创示例，不包含任何个人私有笔记或试卷原文。

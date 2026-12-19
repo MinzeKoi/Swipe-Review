@@ -1,0 +1,56 @@
+# HTML 导出与 Schema 规范
+
+所有学习文档均以结构化 JSON 为源文件，通过 `scripts/` 下的 Python 标准库脚本渲染为自包含单文件可互动 HTML（无需安装额外 Python 包即可生成 HTML）。
+
+## 渲染命令
+
+```bash
+# 每日卡片流课程（默认：左右露边 Niri 风格卡片流）
+python3 scripts/render_swipe_day.py 科目/每日学习/D001-YYYY-MM-DD/源文件/今日课程.json 科目/每日学习/D001-YYYY-MM-DD/今日课程.html
+
+# 统一入口（--kind day 默认也走 Swipe-Review 卡片流；可传 --layout classic 切回传统纵排）
+python3 scripts/render_study_html.py 科目/源文件/知识清单.json 科目/知识清单.html --kind knowledge
+python3 scripts/render_study_html.py 科目/源文件/备考计划.json 科目/备考计划.html --kind plan
+python3 scripts/render_study_html.py 科目/每日学习/D001-YYYY-MM-DD/源文件/今日课程.json 科目/每日学习/D001-YYYY-MM-DD/今日课程.html --kind day
+python3 scripts/render_study_html.py 科目/源文件/错题本.json 科目/错题本.html --kind errors
+
+# 查看任意类型的示例 JSON Schema
+python3 scripts/render_study_html.py --schema day
+```
+
+## 四类文档结构
+
+1. **`knowledge`（知识清单）**：包含 `title`、`subject`、`status`、`evidence_note`、可选 `map` 及 `items`。支持筛选、前置编号跳转、深色模式与本地保存掌握状态。
+2. **`plan`（备考计划）**：包含 `title`、`subject`、`exam_date`、`date_range`、`daily_budget`、`baseline`、`missing_materials`、`phases`、`days`、`review_metrics` 与 `adjustment_rules`。支持阶段筛选、勾选任务与实时进度统计。
+3. **`day`（每日卡片流课程）**：
+   - 顶层：`kind`、`doc_id`、`title`、`date`、`mode`、`duration`、`goals`、`prerequisites`、`completion_criteria`、可选 `map`（`title`/`steps`）、可选顶层 `widgets`、`units`、`mixed_exercises`、`review_points`。
+   - `units[].explanation`（**新旧兼容**）：
+     - 新版对象（推荐）：`{"title": "...", "body": "支持 ==挖空== 与 $LaTeX$", "plain": "...", "analogy": "...", "takeaway": "..."}`
+     - 旧版字符串：`list[str]` 会自动按条拆成原子概念卡（若以 `**标题**：` 开头会自动提取卡片标题）。
+   - `units[].pitfalls`（**新旧兼容**）：
+     - 新版对象（推荐）：`{"title": "...", "trap": "...", "fix": "...", "plain": "..."}`
+     - 旧版字符串：`list[str]` 会逐条独立成避坑卡。
+   - `units[].quick_checks`（可选新增）：
+     - `[{"id": "QC1", "title": "...", "prompt": "...", "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标）。
+   - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装。
+   - `units[].examples`：`steps` 内每步为 `{"action": "...", "reason": "...", "plain": "..."}`（`plain` 可选）。每步右上角自动生成 `? 这步没懂` 按钮。
+   - `units[].exercises` 与 `mixed_exercises`：保留完整的 `render_exercise_card()` 交互（「Typst 输入 / 答案在图片上」、渐进提示、逐步解析、三态自评）。
+   - 参考完整示例：[`examples/day-lesson.json`](../examples/day-lesson.json)。
+4. **`errors`（错题本）**：直接从第一条错题开始，支持筛选、复做日期结果记录、内联复做题与深色模式。
+
+## 富文本、挖空与公式语法
+
+- **Markdown 与 LaTeX**：支持段落、列表、表格、`**粗体**`、`*斜体*`、`` `代码` ``、`[链接](url)` 以及 `$...$` / `$$...$$` LaTeX 公式（KaTeX 自动渲染）。
+- **主动回忆挖空 `==...==`**：
+  - 使用 `==关键内容==` 将文字或行内公式包成可点击揭晓的遮罩胶囊（如 `==$f(x_0^-) = f(x_0^+)$==`）。
+  - 解析器在顶层同时保护 `` `...` `` 行内代码与 `$$...$$` 块级公式，因此代码中的 `a == b` 不会被误识别为挖空。
+- **纯净提示词上下文**：`render_swipe_day.py` 会将每张卡片的原始 Markdown/LaTeX 写入 `<script type="application/json" id="deck-context-data">`（`</` 已转义为 `<\/`），保证「没听懂」生成的 AI 追问提示词公式完整准确。
+
+## 交互快捷键（卡片流模式）
+
+- `←` / `→`：切换上一张 / 下一张（也支持触控左右滑动与直接点击左右露边卡）。
+- `Space`：优先揭晓当前卡下一个挖空；例题卡上优先展开下一步；均完成后切到下一张。
+- `U`：打开当前卡的「没听懂」双层救援抽屉。
+- `O`：一键在「左右滑卡流」与「展开全部（截图模式）」之间切换。
+- `Esc`：关闭目录或救援抽屉。
+- 顶部 `🌓`：切换温暖纸感浅色主题 / 护眼深色主题（记住选择至 `localStorage["swipe-review:theme"]`）。

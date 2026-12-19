@@ -1,0 +1,2100 @@
+"""Render structured study JSON into a self-contained interactive HTML page.
+
+Supports four document kinds:
+- knowledge: interactive knowledge checklist with optional concept map & filters
+- plan: interactive study schedule with phases, daily task checklists & rules
+- day: single-version daily lesson with step-by-step examples, in-place
+       collapsed hints/solutions, self-assessment, and custom interactive widgets
+- errors: interactive error notebook starting directly with the first entry,
+          clickable redo logs, and in-place redo problems
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import html
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+MATH_OR_CODE_RE = re.compile(r"(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|`[^`\n]+?`)")
+CLOZE_GUARD_RE = re.compile(r"(\$\$[\s\S]+?\$\$|`[^`\n]+?`|==[^=\n](?:[^\n]*?[^=\n])?==)")
+INLINE_MD_RE = re.compile(r"(\*\*[^*]+?\*\*|\*[^*\n]+?\*|\[[^\]]+\]\([^)]*\))")
+HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
+ORDERED_RE = re.compile(r"^(\d+)[.．]\s+(.*)$")
+UNORDERED_RE = re.compile(r"^[-*]\s+(.*)$")
+TABLE_SEP_RE = re.compile(r"^:?-{2,}:?$")
+
+SCHEMAS: dict[str, dict[str, Any]] = {
+    "knowledge": {
+        "kind": "knowledge",
+        "doc_id": "calc-knowledge-v1",
+        "title": "高等数学知识清单",
+        "subject": "高等数学",
+        "status": "初版 · 待核",
+        "evidence_note": "范围依据：2025 考纲与第 1-3 章教材目录；未测项标为“掌握待测”。",
+        "map": {
+            "title": "模块与前置关系",
+            "modules": [
+                {
+                    "id": "M1",
+                    "name": "函数与极限",
+                    "summary": "定义域、分段点与双侧极限",
+                    "requires": [],
+                    "items": ["K01", "K02"],
+                }
+            ],
+        },
+        "items": [
+            {
+                "id": "K01",
+                "module": "函数与极限",
+                "title": "复合函数定义域与分段点判别",
+                "priority": "高",
+                "status": "掌握待测",
+                "prerequisites": [],
+                "concept": "根号内非负、分母非零、对数真数为正；分段点按区间端点的等号归属取值。",
+                "conditions": "多个限制同时成立时取交集。",
+                "tasks": ["求含分式与根式的复合函数定义域", "求分段函数在分界点处的函数值"],
+                "verification": "独立完成 3 道含分界点与隐含分母的定义域题且无漏条件。",
+                "source": "教材第 1.1 节；考纲模块一（考纲明确）",
+            },
+            {
+                "id": "K02",
+                "module": "函数与极限",
+                "title": "双侧极限存在性",
+                "priority": "高",
+                "status": "未掌握",
+                "prerequisites": ["K01"],
+                "concept": "$\\lim_{x \\to x_0} f(x) = A$ 当且仅当左极限与右极限均存在且都等于 $A$。",
+                "conditions": "分段点、绝对值与 $1/x$ 型间断点必须分左右考察。",
+                "tasks": ["判断分段函数在分界点处极限是否存在"],
+                "verification": "能先算左右极限再下结论，不直接代端点值。",
+                "source": "教材第 1.3 节；期末卷第 2 题（真题推断）",
+            },
+        ],
+        "widgets": [],
+    },
+    "plan": {
+        "kind": "plan",
+        "doc_id": "calc-plan-v1",
+        "title": "高等数学备考计划",
+        "subject": "高等数学",
+        "exam_date": "2026-06-20",
+        "date_range": "2026-05-01 至 2026-06-20",
+        "daily_budget": "每天 90 分钟（按每日学习假设制定）",
+        "baseline": "零基础起点，先打通核心概念与基础计算，再进入综合套卷。",
+        "missing_materials": "暂缺近两年期末真题解答，已影响模块二题型权重精确排序。",
+        "phases": [
+            {
+                "id": "P1",
+                "name": "基础奠基",
+                "dates": "05-01 至 05-20",
+                "goal": "打通函数、极限与导数核心概念",
+                "gate": "基础变式题正确率达到 80%，高频错因清零",
+            },
+            {
+                "id": "P2",
+                "name": "专题突破与真题",
+                "dates": "05-21 至 06-10",
+                "goal": "限时完成中档综合题与历年真题",
+                "gate": "按考试时间完成 2 套真题并完成逐题订正",
+            },
+        ],
+        "days": [
+            {
+                "id": "D001",
+                "date": "2026-05-01",
+                "phase": "P1",
+                "title": "函数定义域与双侧极限",
+                "knowledge_ids": ["K01", "K02"],
+                "duration": "90 分钟",
+                "quota": "1 讲概念 + 1 道例题 + 3 道变式/混合题",
+                "deliverable": "完成 D001 练习并标注卡点，进入待验证或错题记录",
+                "tasks": [
+                    "阅读 K01、K02 核心条件并完成例题自解释",
+                    "独立完成 2 道举一反三与 1 道混合题",
+                    "向助手反馈错因或卡点，更新学习记录",
+                ],
+            }
+        ],
+        "review_metrics": ["每日独立做对率", "核心概念适用条件遗漏次数", "限时答题耗时"],
+        "adjustment_rules": [
+            "连续两天独立做对率低于 60% 时，下一日压缩新内容，安排前置回补。",
+            "基础题全对且用时低于预算 70% 时，提前引入综合变式。",
+        ],
+        "widgets": [],
+    },
+    "day": {
+        "kind": "day",
+        "doc_id": "calc-d001",
+        "title": "D001：定义域与双侧极限",
+        "date": "2026-05-01",
+        "mode": "零基础",
+        "duration": "75 分钟",
+        "goals": [
+            "能列出分式、偶次根式和对数函数同时存在时的全部定义域条件",
+            "能通过左右极限分别计算判断分段点处极限是否存在",
+        ],
+        "prerequisites": ["一元二次不等式求解", "绝对值分段去符号"],
+        "completion_criteria": "独立完成全部练习题，并在卡壳题上记录具体卡点。",
+        "map": {
+            "title": "今日概念路径",
+            "steps": [
+                {"title": "定义域限制", "detail": "分母非零 · 根号非负 · 取交集"},
+                {"title": "分段点函数值", "detail": "先看等号落在哪一段"},
+                {"title": "左右极限", "detail": "逼近趋势与该点函数值分开算"},
+                {"title": "双侧极限结论", "detail": "左右均存在且相等才存在"},
+            ],
+        },
+        "units": [
+            {
+                "id": "U1",
+                "title": "单元 1：双侧极限与分段点判别",
+                "explanation": [
+                    {
+                        "title": "极限只看逼近趋势，不看该点取值",
+                        "body": "求 $\\lim_{x \\to x_0} f(x)$ 考察的是 $x$ 趋近于 $x_0$ 但 ==$x \\neq x_0$== 时函数值的变化趋势，与 $f(x_0)$ 是否存在或等于多少 ==无关==。",
+                        "plain": "就像看一辆车快开到车站时车速是多少，只看进站前后的速度趋势，不管它最后停在站台那一瞬间有没有熄火。",
+                        "analogy": "把 $x_0$ 处挖成一个小洞，站在洞的左右两边往里瞄，看到的高度才是极限。",
+                        "takeaway": "求极限时，先屏蔽 $f(x_0)$ 本身的定义。",
+                    },
+                    {
+                        "title": "分段点必分左右极限",
+                        "body": "遇到分段函数分界点、$|x - x_0|$ 或阶跃特征式子，必须分别计算左极限 $\\lim_{x \\to x_0^-} f(x)$ 与右极限 $\\lim_{x \\to x_0^+} f(x)$。双侧极限存在 $\\iff$ ==左右均存在（有限）且相等==。",
+                        "plain": "从左边走过来的路标和从右边走过来的路标指向同一个数字，双侧极限才算存在。",
+                    },
+                ],
+                "pitfalls": [
+                    {
+                        "title": "别把分段端点值直接当极限",
+                        "trap": "看到题目给了 $f(1) = 5$，直接代入含等号那一段得到极限为 $5$。",
+                        "fix": "把 $x = 1$ 的等号段先放一边，只用 $x < 1$ 算左极限、$x > 1$ 算右极限。",
+                        "plain": "题目给的 $f(1) = 5$ 常常是故意设下的干扰项。",
+                    }
+                ],
+                "quick_checks": [
+                    {
+                        "id": "QC1",
+                        "title": "3 秒快检：极限与函数值的关系",
+                        "prompt": "若 $\\lim_{x \\to 1^-} f(x) = 2$、$\\lim_{x \\to 1^+} f(x) = 2$，且 $f(1) = 99$，则 $\\lim_{x \\to 1} f(x)$ 等于？",
+                        "options": ["99", "2", "不存在"],
+                        "answer": 1,
+                        "explanation": "左右极限均为有限数 $2$ 且相等，故双侧极限为 $2$，不受 $f(1)=99$ 影响。",
+                        "plain": "极限只看左右逼近的高度，不看 $x=1$ 那个孤立点的高度。",
+                    }
+                ],
+                "widgets": [],
+                "examples": [
+                    {
+                        "id": "E1",
+                        "title": "例题 1：分段函数在分界点处的极限",
+                        "source": "新编题",
+                        "prompt": "设 $f(x) = \\begin{cases} x^2 + 1, & x < 1 \\\\ 5, & x = 1 \\\\ 2x, & x > 1 \\end{cases}$，判断 $\\lim_{x \\to 1} f(x)$ 是否存在。",
+                        "steps": [
+                            {
+                                "action": "先计算左极限 $\\lim_{x \\to 1^-} f(x)$：当 $x < 1$ 时使用第一段 $x^2 + 1$，得 $1^2 + 1 = 2$。",
+                                "reason": "$x \\to 1^-$ 表示 $x$ 从左侧逼近 $1$ 且严格小于 $1$，应选 $x < 1$ 对应表达式。",
+                            },
+                            {
+                                "action": "再计算右极限 $\\lim_{x \\to 1^+} f(x)$：当 $x > 1$ 时使用第三段 $2x$，得 $2 \\times 1 = 2$。",
+                                "reason": "$x \\to 1^+$ 只使用 $x > 1$ 区域的定义，不看 $x = 1$ 处的值。",
+                            },
+                            {
+                                "action": "比较左右极限：$2 = 2$，故 $\\lim_{x \\to 1} f(x) = 2$，尽管 $f(1) = 5 \\neq 2$。",
+                                "reason": "极限存在性取决于左右趋势是否一致，与该点函数值无关。",
+                            },
+                        ],
+                        "check": "左右两侧逼近同一有限值 $2$，结论不依赖 $f(1)=5$。",
+                        "boundaries": "若把第三段改为 $2x + 1$，则右极限变为 $3 \\neq 2$，双侧极限立即变为不存在。",
+                    }
+                ],
+                "exercises": [
+                    {
+                        "id": "A1",
+                        "type": "同构填步题",
+                        "source": "新编题",
+                        "prompt": "设 $g(x) = \\begin{cases} 3x - 1, & x < 2 \\\\ 0, & x = 2 \\\\ x^2 + 1, & x > 2 \\end{cases}$。已知 $\\lim_{x \\to 2^-} g(x) = 5$，请补全右极限计算并给出 $\\lim_{x \\to 2} g(x)$ 的结论。",
+                        "comparison": "与例题 1 结构相同，只需独立完成右极限段选择与相等性判断。",
+                        "hints": [
+                            "提示 1：$x \\to 2^+$ 对应哪一段区间？",
+                            "提示 2：把 $x=2$ 代入 $x^2+1$ 后，与左极限 $5$ 比较。",
+                        ],
+                        "solution": [
+                            "1. 当 $x > 2$ 时，$g(x) = x^2 + 1$，因此 $\\lim_{x \\to 2^+} g(x) = 2^2 + 1 = 5$。",
+                            "2. 由于左极限等于右极限等于 $5$，所以 $\\lim_{x \\to 2} g(x) = 5$（与 $g(2)=0$ 无关）。",
+                        ],
+                    }
+                ],
+            }
+        ],
+        "mixed_exercises": [
+            {
+                "id": "M1",
+                "type": "跨单元混合题",
+                "source": "新编题",
+                "prompt": "求函数 $h(x) = \\frac{\\sqrt{x + 2}}{x - 1}$ 的定义域，并说明在 $x = 1$ 处为何不能直接代入求极限。",
+                "comparison": "综合定义域限制与代入求极限的前提条件。",
+                "hints": [
+                    "提示 1：定义域同时要求偶次根号内非负且分母非零。",
+                    "提示 2：直接代入法要求分母在该点非零。",
+                ],
+                "solution": [
+                    "1. 由 $x + 2 \\ge 0$ 得 $x \\ge -2$，由 $x - 1 \\neq 0$ 得 $x \\neq 1$，故定义域为 $[-2, 1) \\cup (1, +\\infty)$。",
+                    "2. 在 $x = 1$ 处分母为 $0$ 而分子为 $\\sqrt{3} \\neq 0$，不满足直接代入条件，此时趋势为无穷大，极限不存在。",
+                ],
+            }
+        ],
+        "review_points": [
+            "极限只看 $x_0$ 附近去心邻域的趋势，不看 $f(x_0)$。",
+            "分界点、绝对值和分段式先拆左右再合并。",
+        ],
+    },
+    "errors": {
+        "kind": "errors",
+        "doc_id": "calc-errors-v1",
+        "title": "高等数学错题本",
+        "subject": "高等数学",
+        "items": [
+            {
+                "id": "ERR-01",
+                "title": "错题 1：复合定义域漏写隐含分母条件",
+                "simulated": True,
+                "source": "教材第 1.1 节练习 3（模拟）",
+                "topic": "K01 定义域",
+                "error_type": "审题/条件遗漏",
+                "prompt": "求 $f(x) = \\frac{\\sqrt{4 - x^2}}{x - 1}$ 的定义域。",
+                "user_attempt": "只写了 $4 - x^2 \\ge 0$，得到 $[-2, 2]$。",
+                "wrong_step": "列限制条件时漏掉分母 $x - 1 \\neq 0$。",
+                "cause": "看到根号后直接求解不等式，未逐层检查分式约束（模拟错因）。",
+                "first_step": "先按运算结构逐项列出所有约束：$4 - x^2 \\ge 0$ 且 $x - 1 \\neq 0$。",
+                "correction": "由 $4 - x^2 \\ge 0$ 得 $-2 \\le x \\le 2$；再挖去 $x = 1$，最终定义域为 $[-2, 1) \\cup (1, 2]$。",
+                "mastery": "未掌握",
+                "redo_dates": ["2026-05-03", "2026-05-08"],
+                "redo": {
+                    "prompt": "求 $g(x) = \\frac{\\sqrt{x + 3}}{x^2 - 4}$ 的定义域。",
+                    "hints": [
+                        "提示 1：先列全部约束条件，共有根号与分母两项。",
+                        "提示 2：注意 $x^2 - 4 = 0$ 有两个根，分别检查是否在根号区间内。",
+                    ],
+                    "solution": [
+                        "1. $x + 3 \\ge 0 \\Rightarrow x \\ge -3$。",
+                        "2. $x^2 - 4 \\neq 0 \\Rightarrow x \\neq \\pm 2$。",
+                        "3. 两者均在 $[-3, +\\infty)$ 内，故定义域为 $[-3, -2) \\cup (-2, 2) \\cup (2, +\\infty)$。",
+                    ],
+                },
+            }
+        ],
+    },
+}
+
+
+def as_paragraphs(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(v) for v in value if str(v).strip()]
+    text = str(value).strip()
+    if not text:
+        return []
+    return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+
+def _render_inline_no_cloze(text: str) -> str:
+    """Render inline markdown while keeping $...$, $$...$$, and `...` intact."""
+    out: list[str] = []
+    pos = 0
+    for match in MATH_OR_CODE_RE.finditer(text):
+        out.append(_render_plain_inline(text[pos : match.start()]))
+        token = match.group(0)
+        if token.startswith("`") and token.endswith("`"):
+            out.append(f"<code>{html.escape(token[1:-1], quote=False)}</code>")
+        else:
+            # Escape <, >, & inside math so HTML parsing never breaks;
+            # KaTeX reads element textContent and restores them cleanly.
+            out.append(f'<span class="math-tex">{html.escape(token, quote=False)}</span>')
+        pos = match.end()
+    out.append(_render_plain_inline(text[pos:]))
+    return "".join(out)
+
+
+def render_inline(text: str) -> str:
+    """Render inline markdown, math, code, and interactive ==cloze== spans.
+
+    Display math ($$...$$) and inline code (`...`) are matched alongside
+    ==...== in one top-level pass so equality signs inside code or display
+    math are never misread as cloze markers, while ==$...$== safely wraps
+    inline LaTeX formulas.
+    """
+    out: list[str] = []
+    pos = 0
+    for match in CLOZE_GUARD_RE.finditer(text):
+        out.append(_render_inline_no_cloze(text[pos : match.start()]))
+        token = match.group(0)
+        if token.startswith("==") and token.endswith("==") and len(token) > 4:
+            inner = _render_inline_no_cloze(token[2:-2])
+            out.append(
+                '<span class="cloze-chip" role="button" tabindex="0" '
+                'aria-label="点击揭晓挖空内容" data-revealed="false" '
+                'title="点击揭晓（或按空格）">'
+                f'<span class="cloze-inner">{inner}</span></span>'
+            )
+        elif token.startswith("`") and token.endswith("`"):
+            out.append(f"<code>{html.escape(token[1:-1], quote=False)}</code>")
+        else:
+            out.append(f'<span class="math-tex">{html.escape(token, quote=False)}</span>')
+        pos = match.end()
+    out.append(_render_inline_no_cloze(text[pos:]))
+    return "".join(out)
+
+
+def _render_plain_inline(text: str) -> str:
+    if not text:
+        return ""
+    out: list[str] = []
+    pos = 0
+    for match in INLINE_MD_RE.finditer(text):
+        out.append(html.escape(text[pos : match.start()], quote=False))
+        token = match.group(0)
+        if token.startswith("**") and token.endswith("**"):
+            out.append(f"<strong>{render_inline(token[2:-2])}</strong>")
+        elif token.startswith("*") and token.endswith("*"):
+            out.append(f"<em>{render_inline(token[1:-1])}</em>")
+        else:
+            link = re.fullmatch(r"\[([^\]]+)\]\(([^)]*)\)", token)
+            if link:
+                href = html.escape(link.group(2), quote=True)
+                label = render_inline(link.group(1))
+                out.append(f'<a href="{href}" target="_blank" rel="noopener">{label}</a>')
+            else:
+                out.append(html.escape(token, quote=False))
+        pos = match.end()
+    out.append(html.escape(text[pos:], quote=False))
+    return "".join(out)
+
+
+def render_rich_block(value: Any) -> str:
+    """Render str or list[str] supporting paragraphs, headings, lists, tables, and $$ math."""
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        raw = "\n\n".join(str(v) for v in value if str(v).strip())
+    else:
+        raw = str(value).strip()
+    if not raw:
+        return ""
+
+    lines = raw.splitlines()
+    out: list[str] = []
+    para: list[str] = []
+    list_tag: str | None = None
+    i = 0
+
+    def flush_para() -> None:
+        if para:
+            out.append(f"<p>{render_inline(' '.join(para))}</p>")
+            para.clear()
+
+    def close_list() -> None:
+        nonlocal list_tag
+        if list_tag:
+            out.append(f"</{list_tag}>")
+            list_tag = None
+
+    while i < len(lines):
+        line = lines[i].strip()
+        if not line:
+            flush_para()
+            close_list()
+            i += 1
+            continue
+
+        if line.startswith("$$"):
+            flush_para()
+            close_list()
+            block = [line]
+            if line == "$$" or (line.count("$$") == 1):
+                i += 1
+                while i < len(lines):
+                    nxt = lines[i].strip()
+                    block.append(nxt)
+                    if nxt.endswith("$$"):
+                        break
+                    i += 1
+            math_text = "\n".join(block)
+            out.append(f'<div class="math-block">{html.escape(math_text, quote=False)}</div>')
+            i += 1
+            continue
+
+        if line.startswith("|"):
+            flush_para()
+            close_list()
+            tbl_lines: list[str] = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                tbl_lines.append(lines[i].strip())
+                i += 1
+            out.append(_render_table(tbl_lines))
+            continue
+
+        h = HEADING_RE.match(line)
+        if h:
+            flush_para()
+            close_list()
+            lvl = min(len(h.group(1)) + 2, 5)
+            out.append(f"<h{lvl}>{render_inline(h.group(2))}</h{lvl}>")
+            i += 1
+            continue
+
+        um = UNORDERED_RE.match(line)
+        om = ORDERED_RE.match(line)
+        if um or om:
+            flush_para()
+            target = "ul" if um else "ol"
+            if list_tag != target:
+                close_list()
+                out.append(f"<{target}>")
+                list_tag = target
+            content = um.group(1) if um else om.group(2)
+            out.append(f"<li>{render_inline(content)}</li>")
+            i += 1
+            continue
+
+        close_list()
+        para.append(line)
+        i += 1
+
+    flush_para()
+    close_list()
+    return "\n".join(out)
+
+
+def _render_table(lines: list[str]) -> str:
+    rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in lines]
+    if len(rows) < 2 or not all(TABLE_SEP_RE.match(c) for c in rows[1]):
+        return "".join(f"<p>{render_inline(ln)}</p>" for ln in lines)
+    headers, body = rows[0], rows[2:]
+    ths = "".join(f"<th>{render_inline(h)}</th>" for h in headers)
+    trs = []
+    for row in body:
+        tds = "".join(f"<td>{render_inline(c)}</td>" for c in row)
+        trs.append(f"<tr>{tds}</tr>")
+    return f'<div class="table-wrap"><table><thead><tr>{ths}</tr></thead><tbody>{"".join(trs)}</tbody></table></div>'
+
+
+def render_widgets(widgets: Any) -> str:
+    if not widgets:
+        return ""
+    if not isinstance(widgets, list):
+        widgets = [widgets]
+    blocks: list[str] = []
+    for idx, w in enumerate(widgets, start=1):
+        if isinstance(w, str):
+            blocks.append(f'<div class="custom-widget" data-widget-idx="{idx}">{w}</div>')
+        elif isinstance(w, dict):
+            title = w.get("title", "")
+            caption = w.get("caption", "")
+            raw_html = w.get("html", "")
+            head = ""
+            if title or caption:
+                t_html = f'<div class="widget-title">{render_inline(str(title))}</div>' if title else ""
+                c_html = f'<div class="widget-caption">{render_inline(str(caption))}</div>' if caption else ""
+                head = f'<div class="widget-head">{t_html}{c_html}</div>'
+            blocks.append(
+                f'<section class="custom-widget" data-widget-idx="{idx}">{head}<div class="widget-body">{raw_html}</div></section>'
+            )
+    return "\n".join(blocks)
+
+
+def make_doc_key(kind: str, data: dict[str, Any]) -> str:
+    raw = str(data.get("doc_id") or data.get("title") or kind)
+    digest = hashlib.sha1(f"{kind}:{raw}".encode("utf-8")).hexdigest()[:10]
+    return f"swipe-review:{kind}:{digest}"
+
+
+def esc_attr(val: Any) -> str:
+    return html.escape(str(val), quote=True)
+
+
+def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
+    items = data.get("items", [])
+    modules = sorted({str(it.get("module", "未分组")) for it in items if it.get("module")})
+    priorities = ["高", "中", "低"]
+
+    header_bits = []
+    if data.get("subject"):
+        header_bits.append(f'<span class="pill">{html.escape(str(data["subject"]))}</span>')
+    if data.get("status"):
+        header_bits.append(f'<span class="pill pill-warn">{html.escape(str(data["status"]))}</span>')
+
+    evidence_html = ""
+    if data.get("evidence_note"):
+        evidence_html = f'<div class="callout">{render_rich_block(data["evidence_note"])}</div>'
+
+    map_html = ""
+    map_cfg = data.get("map")
+    if isinstance(map_cfg, dict) and map_cfg.get("modules"):
+        cards = []
+        for mod in map_cfg["modules"]:
+            reqs = mod.get("requires", [])
+            req_html = (
+                f'<div class="map-meta">前置：{"、".join(html.escape(str(r)) for r in reqs)}</div>'
+                if reqs
+                else '<div class="map-meta">基础起点模块</div>'
+            )
+            item_tags = "".join(
+                f'<span class="mini-tag">{html.escape(str(k))}</span>' for k in mod.get("items", [])
+            )
+            mod_name = str(mod.get("name", ""))
+            cards.append(
+                f'<button type="button" class="map-node" data-filter-module="{esc_attr(mod_name)}">'
+                f'<div class="map-node-head"><span class="map-id">{html.escape(str(mod.get("id", "")))}</span>'
+                f'<span class="map-title">{html.escape(mod_name)}</span></div>'
+                f'<div class="map-summary">{render_inline(str(mod.get("summary", "")))}</div>'
+                f'{req_html}<div class="map-tags">{item_tags}</div></button>'
+            )
+        map_title = html.escape(str(map_cfg.get("title", "知识模块关系")))
+        map_html = (
+            f'<section class="card map-section"><div class="section-head"><h2>{map_title}</h2>'
+            f'<span class="muted">点击模块卡片可快速筛选下方条目</span></div>'
+            f'<div class="map-grid">{"".join(cards)}</div></section>'
+        )
+
+    mod_btns = ['<button type="button" class="chip active" data-mod="ALL">全部模块</button>'] + [
+        f'<button type="button" class="chip" data-mod="{esc_attr(m)}">{html.escape(m)}</button>' for m in modules
+    ]
+    prio_btns = ['<button type="button" class="chip active" data-prio="ALL">全部优先级</button>'] + [
+        f'<button type="button" class="chip" data-prio="{esc_attr(p)}">{html.escape(p)}优先</button>'
+        for p in priorities
+        if any(str(it.get("priority", "")) == p for it in items)
+    ]
+
+    cards_html: list[str] = []
+    states = ["未掌握", "掌握待测", "学习中", "已掌握"]
+    for it in items:
+        kid = str(it.get("id", ""))
+        mod = str(it.get("module", "未分组"))
+        prio = str(it.get("priority", "中"))
+        init_status = str(it.get("status", "掌握待测"))
+        if init_status not in states:
+            init_status = "掌握待测"
+        prereqs = it.get("prerequisites", [])
+        prereq_html = (
+            " ".join(
+                f'<button type="button" class="ref-link" data-jump="kp-{esc_attr(p)}">{html.escape(str(p))}</button>'
+                for p in prereqs
+            )
+            if prereqs
+            else '<span class="muted">无前置</span>'
+        )
+        tasks = it.get("tasks", [])
+        tasks_html = (
+            "<ul>" + "".join(f"<li>{render_inline(str(t))}</li>" for t in tasks) + "</ul>"
+            if tasks
+            else ""
+        )
+        state_btns = "".join(
+            f'<button type="button" class="state-btn" data-status="{esc_attr(s)}">{html.escape(s)}</button>'
+            for s in states
+        )
+        cards_html.append(
+            f'<article class="card kp-card" id="kp-{esc_attr(kid)}" data-id="{esc_attr(kid)}" '
+            f'data-module="{esc_attr(mod)}" data-priority="{esc_attr(prio)}" data-default-status="{esc_attr(init_status)}">'
+            f'<div class="kp-top">'
+            f'<div class="kp-title-wrap"><span class="badge-id">{html.escape(kid)}</span>'
+            f'<span class="pill">{html.escape(mod)}</span>'
+            f'<span class="pill prio-{esc_attr(prio)}">{html.escape(prio)}优先</span>'
+            f'<h3>{render_inline(str(it.get("title", "")))}</h3></div>'
+            f'<div class="state-group" role="group" aria-label="掌握状态">{state_btns}</div>'
+            f'</div>'
+            f'<div class="kp-body">'
+            f'<div class="kv"><span class="k">核心概念</span><div class="v">{render_rich_block(it.get("concept"))}</div></div>'
+            + (f'<div class="kv"><span class="k">适用条件</span><div class="v">{render_rich_block(it.get("conditions"))}</div></div>' if it.get("conditions") else "")
+            + f'<div class="kv"><span class="k">前置编号</span><div class="v">{prereq_html}</div></div>'
+            + (f'<div class="kv"><span class="k">典型任务</span><div class="v">{tasks_html}</div></div>' if tasks_html else "")
+            + (f'<div class="kv"><span class="k">验收方法</span><div class="v">{render_rich_block(it.get("verification"))}</div></div>' if it.get("verification") else "")
+            + (f'<div class="kv"><span class="k">材料依据</span><div class="v muted">{render_rich_block(it.get("source"))}</div></div>' if it.get("source") else "")
+            + '</div></article>'
+        )
+
+    body = f"""
+<header class="page-header">
+  <div class="header-pills">{"".join(header_bits)}</div>
+  <h1>{render_inline(str(data.get("title", "知识清单")))}</h1>
+  {evidence_html}
+  <div class="progress-wrap">
+    <div class="progress-meta"><span>已掌握进度</span><span id="kp-progress-text">0 / {len(items)}</span></div>
+    <div class="progress-bar"><div id="kp-progress-fill" class="progress-fill"></div></div>
+  </div>
+</header>
+{map_html}
+{render_widgets(data.get("widgets"))}
+<section class="toolbar card">
+  <input id="kp-search" class="search-input" type="search" placeholder="搜索知识点编号、标题、概念或来源…">
+  <div class="filter-row">{"".join(mod_btns)}</div>
+  <div class="filter-row">{"".join(prio_btns)}
+    <select id="kp-status-filter" class="select-input">
+      <option value="ALL">全部状态</option>
+      <option value="未掌握">未掌握</option>
+      <option value="掌握待测">掌握待测</option>
+      <option value="学习中">学习中</option>
+      <option value="已掌握">已掌握</option>
+    </select>
+    <button type="button" id="kp-copy-btn" class="btn-primary">复制掌握进度摘要</button>
+    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+  </div>
+</section>
+<main class="stack" id="kp-list">{"".join(cards_html)}</main>
+"""
+    script = """
+(() => {
+  const state = loadState({ status: {} });
+  const cards = [...document.querySelectorAll('.kp-card')];
+  let activeMod = 'ALL';
+  let activePrio = 'ALL';
+
+  function getStatus(card) {
+    return state.status[card.dataset.id] || card.dataset.defaultStatus || '掌握待测';
+  }
+
+  function refreshProgress() {
+    const mastered = cards.filter(c => getStatus(c) === '已掌握').length;
+    const pct = cards.length ? Math.round((mastered / cards.length) * 100) : 0;
+    document.getElementById('kp-progress-text').textContent = `${mastered} / ${cards.length} (${pct}%)`;
+    document.getElementById('kp-progress-fill').style.width = `${pct}%`;
+  }
+
+  function applyCardStates() {
+    cards.forEach(card => {
+      const cur = getStatus(card);
+      card.dataset.currentStatus = cur;
+      card.querySelectorAll('.state-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.status === cur);
+      });
+    });
+    refreshProgress();
+  }
+
+  function filterCards() {
+    const q = (document.getElementById('kp-search').value || '').trim().toLowerCase();
+    const st = document.getElementById('kp-status-filter').value;
+    cards.forEach(card => {
+      const okMod = activeMod === 'ALL' || card.dataset.module === activeMod;
+      const okPrio = activePrio === 'ALL' || card.dataset.priority === activePrio;
+      const okSt = st === 'ALL' || getStatus(card) === st;
+      const okQ = !q || card.textContent.toLowerCase().includes(q);
+      card.hidden = !(okMod && okPrio && okSt && okQ);
+    });
+  }
+
+  cards.forEach(card => {
+    card.querySelectorAll('.state-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.status[card.dataset.id] = btn.dataset.status;
+        saveState(state);
+        applyCardStates();
+        filterCards();
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-mod]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeMod = btn.dataset.mod;
+      document.querySelectorAll('[data-mod]').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.map-node').forEach(n => n.classList.toggle('active', n.dataset.filterModule === activeMod));
+      filterCards();
+    });
+  });
+
+  document.querySelectorAll('.map-node').forEach(node => {
+    node.addEventListener('click', () => {
+      const target = node.dataset.filterModule;
+      activeMod = activeMod === target ? 'ALL' : target;
+      document.querySelectorAll('[data-mod]').forEach(b => b.classList.toggle('active', b.dataset.mod === activeMod));
+      document.querySelectorAll('.map-node').forEach(n => n.classList.toggle('active', n.dataset.filterModule === activeMod));
+      filterCards();
+    });
+  });
+
+  document.querySelectorAll('[data-prio]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activePrio = btn.dataset.prio;
+      document.querySelectorAll('[data-prio]').forEach(b => b.classList.toggle('active', b === btn));
+      filterCards();
+    });
+  });
+
+  document.getElementById('kp-search').addEventListener('input', filterCards);
+  document.getElementById('kp-status-filter').addEventListener('change', filterCards);
+
+  document.querySelectorAll('[data-jump]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.jump);
+      if (target) {
+        target.hidden = false;
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.add('flash');
+        setTimeout(() => target.classList.remove('flash'), 1200);
+      }
+    });
+  });
+
+  document.getElementById('kp-copy-btn').addEventListener('click', () => {
+    const lines = [`【${document.title}】掌握进度更新：`];
+    cards.forEach(c => {
+      const title = c.querySelector('h3').textContent.trim();
+      lines.push(`- ${c.dataset.id} ${title}：${getStatus(c)}`);
+    });
+    copyText(lines.join('\\n'), document.getElementById('kp-copy-btn'));
+  });
+
+  applyCardStates();
+})();
+"""
+    return body, script
+
+
+def render_plan(data: dict[str, Any]) -> tuple[str, str]:
+    phases = data.get("phases", [])
+    days = data.get("days", [])
+
+    meta_items = []
+    for label, key in [
+        ("考试/目标日", "exam_date"),
+        ("规划周期", "date_range"),
+        ("每日时间", "daily_budget"),
+    ]:
+        if data.get(key):
+            meta_items.append(f'<div class="meta-box"><span>{label}</span><strong>{html.escape(str(data[key]))}</strong></div>')
+
+    diag_html = ""
+    if data.get("baseline") or data.get("missing_materials"):
+        parts = []
+        if data.get("baseline"):
+            parts.append(f'<div><strong>起点诊断：</strong>{render_inline(str(data["baseline"]))}</div>')
+        if data.get("missing_materials"):
+            parts.append(f'<div class="warn-text"><strong>材料缺口：</strong>{render_inline(str(data["missing_materials"]))}</div>')
+        diag_html = f'<div class="callout">{"".join(parts)}</div>'
+
+    phase_cards = []
+    for p in phases:
+        pid = str(p.get("id", ""))
+        phase_cards.append(
+            f'<button type="button" class="phase-card" data-phase-btn="{esc_attr(pid)}">'
+            f'<div class="phase-top"><span class="badge-id">{html.escape(pid)}</span>'
+            f'<span class="muted">{html.escape(str(p.get("dates", "")))}</span></div>'
+            f'<h3>{html.escape(str(p.get("name", "")))}</h3>'
+            f'<p>{render_inline(str(p.get("goal", "")))}</p>'
+            + (f'<div class="phase-gate"><strong>切换标准：</strong>{render_inline(str(p["gate"]))}</div>' if p.get("gate") else "")
+            + "</button>"
+        )
+    phases_html = (
+        f'<section class="card"><div class="section-head"><h2>阶段路线</h2>'
+        f'<span class="muted">点击阶段筛选下方逐日任务</span></div>'
+        f'<div class="phase-grid">{"".join(phase_cards)}</div></section>'
+        if phase_cards
+        else ""
+    )
+
+    phase_filter_btns = ['<button type="button" class="chip active" data-phase="ALL">全部阶段</button>'] + [
+        f'<button type="button" class="chip" data-phase="{esc_attr(p.get("id", ""))}">{html.escape(str(p.get("name", p.get("id", ""))))}</button>'
+        for p in phases
+    ]
+
+    day_cards = []
+    total_tasks = 0
+    for d in days:
+        did = str(d.get("id", ""))
+        phase_id = str(d.get("phase", ""))
+        kids = "".join(f'<span class="mini-tag">{html.escape(str(k))}</span>' for k in d.get("knowledge_ids", []))
+        tasks = d.get("tasks", [])
+        if not tasks:
+            tasks = [d.get("title", "完成当日学习任务")]
+        task_items = []
+        for idx, t in enumerate(tasks):
+            tid = f"{did}::T{idx+1}"
+            total_tasks += 1
+            task_items.append(
+                f'<label class="check-item"><input type="checkbox" class="plan-check" data-task-id="{esc_attr(tid)}">'
+                f'<span>{render_inline(str(t))}</span></label>'
+            )
+        day_cards.append(
+            f'<article class="card day-plan-card" data-day-id="{esc_attr(did)}" data-phase="{esc_attr(phase_id)}">'
+            f'<div class="kp-top"><div class="kp-title-wrap"><span class="badge-id">{html.escape(did)}</span>'
+            f'<span class="pill">{html.escape(str(d.get("date", "")))}</span>'
+            + (f'<span class="pill">{html.escape(str(d["duration"]))}</span>' if d.get("duration") else "")
+            + f'<h3>{render_inline(str(d.get("title", "")))}</h3></div>'
+            f'<div class="day-status-pill" id="status-{esc_attr(did)}">未完成</div></div>'
+            + (f'<div class="tag-row"><span class="k">关联知识点：</span>{kids}</div>' if kids else "")
+            + f'<div class="checklist">{"".join(task_items)}</div>'
+            + (f'<div class="day-meta"><strong>配额/训练：</strong>{render_inline(str(d["quota"]))}</div>' if d.get("quota") else "")
+            + (f'<div class="day-meta"><strong>当日验收：</strong>{render_inline(str(d["deliverable"]))}</div>' if d.get("deliverable") else "")
+            + "</article>"
+        )
+
+    rules_html = ""
+    if data.get("review_metrics") or data.get("adjustment_rules"):
+        m_li = "".join(f"<li>{render_inline(str(x))}</li>" for x in data.get("review_metrics", []))
+        r_li = "".join(f"<li>{render_inline(str(x))}</li>" for x in data.get("adjustment_rules", []))
+        rules_html = (
+            '<details class="card fold-card"><summary>复盘指标与动态调整规则</summary><div class="fold-body">'
+            + (f'<h4>复盘追踪指标</h4><ul>{m_li}</ul>' if m_li else "")
+            + (f'<h4>触发调整规则</h4><ul>{r_li}</ul>' if r_li else "")
+            + "</div></details>"
+        )
+
+    body = f"""
+<header class="page-header">
+  <div class="header-pills"><span class="pill">{html.escape(str(data.get("subject", "备考计划")))}</span></div>
+  <h1>{render_inline(str(data.get("title", "备考计划")))}</h1>
+  <div class="meta-grid">{"".join(meta_items)}</div>
+  {diag_html}
+  <div class="progress-wrap">
+    <div class="progress-meta"><span>任务完成进度</span><span id="plan-progress-text">0 / {total_tasks}</span></div>
+    <div class="progress-bar"><div id="plan-progress-fill" class="progress-fill"></div></div>
+  </div>
+</header>
+{phases_html}
+{render_widgets(data.get("widgets"))}
+<section class="toolbar card">
+  <div class="filter-row">
+    {"".join(phase_filter_btns)}
+    <label class="toggle-chip"><input type="checkbox" id="plan-only-open"> 仅看未完成</label>
+    <button type="button" id="plan-copy-btn" class="btn-primary">复制计划进度摘要</button>
+    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+  </div>
+</section>
+<main class="stack">{"".join(day_cards)}</main>
+{rules_html}
+"""
+    script = """
+(() => {
+  const state = loadState({ done: {} });
+  const checks = [...document.querySelectorAll('.plan-check')];
+  const dayCards = [...document.querySelectorAll('.day-plan-card')];
+  let activePhase = 'ALL';
+
+  function refresh() {
+    let doneCount = 0;
+    checks.forEach(c => {
+      c.checked = Boolean(state.done[c.dataset.taskId]);
+      if (c.checked) doneCount += 1;
+    });
+    const pct = checks.length ? Math.round((doneCount / checks.length) * 100) : 0;
+    document.getElementById('plan-progress-text').textContent = `${doneCount} / ${checks.length} (${pct}%)`;
+    document.getElementById('plan-progress-fill').style.width = `${pct}%`;
+
+    const onlyOpen = document.getElementById('plan-only-open').checked;
+    dayCards.forEach(card => {
+      const boxList = [...card.querySelectorAll('.plan-check')];
+      const finished = boxList.length > 0 && boxList.every(b => b.checked);
+      const partial = !finished && boxList.some(b => b.checked);
+      const pill = document.getElementById(`status-${card.dataset.dayId}`);
+      if (pill) {
+        pill.textContent = finished ? '已完成' : (partial ? '进行中' : '未开始');
+        pill.className = `day-status-pill ${finished ? 'done' : (partial ? 'doing' : '')}`;
+      }
+      const okPhase = activePhase === 'ALL' || card.dataset.phase === activePhase;
+      const okOpen = !onlyOpen || !finished;
+      card.hidden = !(okPhase && okOpen);
+    });
+  }
+
+  checks.forEach(c => {
+    c.addEventListener('change', () => {
+      state.done[c.dataset.taskId] = c.checked;
+      saveState(state);
+      refresh();
+    });
+  });
+
+  function setPhase(pid) {
+    activePhase = pid;
+    document.querySelectorAll('[data-phase]').forEach(b => {
+      if (b.classList.contains('chip')) b.classList.toggle('active', b.dataset.phase === pid);
+    });
+    document.querySelectorAll('[data-phase-btn]').forEach(b => {
+      b.classList.toggle('active', b.dataset.phaseBtn === pid);
+    });
+    refresh();
+  }
+
+  document.querySelectorAll('[data-phase]').forEach(btn => {
+    if (btn.classList.contains('chip')) {
+      btn.addEventListener('click', () => setPhase(btn.dataset.phase));
+    }
+  });
+  document.querySelectorAll('[data-phase-btn]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pid = btn.dataset.phaseBtn;
+      setPhase(activePhase === pid ? 'ALL' : pid);
+    });
+  });
+  document.getElementById('plan-only-open').addEventListener('change', refresh);
+
+  document.getElementById('plan-copy-btn').addEventListener('click', () => {
+    const lines = [`【${document.title}】计划进度：`];
+    dayCards.forEach(card => {
+      const did = card.dataset.dayId;
+      const title = card.querySelector('h3').textContent.trim();
+      const boxList = [...card.querySelectorAll('.plan-check')];
+      const done = boxList.filter(b => b.checked).length;
+      lines.push(`- ${did} ${title}：${done}/${boxList.length}`);
+    });
+    copyText(lines.join('\\n'), document.getElementById('plan-copy-btn'));
+  });
+
+  refresh();
+})();
+"""
+    return body, script
+
+
+def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
+    ex_id = str(ex.get("id", prefix))
+    ex_type = str(ex.get("type", "练习"))
+    ex_src = str(ex.get("source", ""))
+    hints = ex.get("hints", [])
+    if isinstance(hints, str):
+        hints = [hints]
+
+    hint_blocks = []
+    for idx, h in enumerate(hints, start=1):
+        hint_blocks.append(
+            f'<details class="fold-sub"><summary>提示 {idx}</summary>'
+            f'<div class="fold-body">{render_rich_block(h)}</div></details>'
+        )
+
+    sol_html = render_rich_block(ex.get("solution"))
+    comp_html = (
+        f'<div class="ex-compare"><strong>变式对照：</strong>{render_inline(str(ex["comparison"]))}</div>'
+        if ex.get("comparison")
+        else ""
+    )
+    eval_btns = "".join(
+        f'<button type="button" class="eval-btn" data-eval="{esc_attr(lbl)}">{html.escape(lbl)}</button>'
+        for lbl in ["独立做对", "看提示做对", "卡壳/做错"]
+    )
+
+    return f"""
+<article class="exercise-card" data-ex-id="{esc_attr(ex_id)}">
+  <div class="ex-head">
+    <div class="ex-title-wrap">
+      <span class="badge-id">{html.escape(ex_id)}</span>
+      <span class="pill">{html.escape(ex_type)}</span>
+      {f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else ""}
+    </div>
+    <div class="eval-group" role="group" aria-label="作答自评">{eval_btns}</div>
+  </div>
+  <div class="ex-prompt">{render_rich_block(ex.get("prompt"))}</div>
+  {comp_html}
+  <div class="scratch-wrap">
+    <div class="answer-mode-bar" role="group" aria-label="作答方式">
+      <span class="answer-mode-label">作答方式：</span>
+      <button type="button" class="mode-btn active" data-mode="typst">Typst 输入</button>
+      <button type="button" class="mode-btn" data-mode="image">答案在图片上</button>
+    </div>
+    <div class="typst-pane">
+      <textarea class="scratch-input" rows="3" placeholder="在这里写下作答与步骤（自动本地保存；输入 $$...$$ 或 $...$ 可直接写 Typst 公式并在下方实时预览）…"></textarea>
+      <div class="scratch-preview" hidden>
+        <div class="scratch-preview-label">Typst 公式预览</div>
+        <div class="scratch-preview-body"></div>
+      </div>
+    </div>
+    <div class="image-answer-placeholder" hidden>
+      <div class="image-placeholder-badge">答案在图片上 · {html.escape(ex_id)}</div>
+      <div class="image-placeholder-hint">本题已留空占位，完成后请随 HTML 截图一并发送本题的手写 / 图片答案。</div>
+    </div>
+  </div>
+  <div class="ex-folds">
+    {"".join(hint_blocks)}
+    {f'<details class="fold-sub solution-fold"><summary>展开逐步解析与答案</summary><div class="fold-body">{sol_html}</div></details>' if sol_html else ""}
+  </div>
+</article>
+"""
+
+
+def render_day(data: dict[str, Any]) -> tuple[str, str]:
+    pills = []
+    for key, cls in [("date", "pill"), ("mode", "pill pill-accent"), ("duration", "pill")]:
+        if data.get(key):
+            pills.append(f'<span class="{cls}">{html.escape(str(data[key]))}</span>')
+
+    goals_li = "".join(f"<li>{render_inline(str(g))}</li>" for g in data.get("goals", []))
+    prereq_tags = "".join(f'<span class="mini-tag">{render_inline(str(p))}</span>' for p in data.get("prerequisites", []))
+
+    map_html = ""
+    map_cfg = data.get("map")
+    if isinstance(map_cfg, dict) and map_cfg.get("steps"):
+        steps_html = "".join(
+            f'<div class="path-node"><div class="path-num">{i+1:02d}</div>'
+            f'<div class="path-title">{render_inline(str(s.get("title", "")))}</div>'
+            f'<div class="path-detail">{render_inline(str(s.get("detail", "")))}</div></div>'
+            for i, s in enumerate(map_cfg["steps"])
+        )
+        map_html = (
+            f'<section class="card"><div class="section-head"><h2>{html.escape(str(map_cfg.get("title", "今日学习路径")))}</h2></div>'
+            f'<div class="path-grid">{steps_html}</div></section>'
+        )
+
+    units = data.get("units", [])
+    nav_links = [
+        f'<a class="nav-pill" href="#unit-{esc_attr(u.get("id", f"U{i+1}"))}">{html.escape(str(u.get("title", f"单元 {i+1}")))}</a>'
+        for i, u in enumerate(units)
+    ]
+    mixed = data.get("mixed_exercises", [])
+    if mixed:
+        nav_links.append('<a class="nav-pill" href="#mixed-section">跨单元混合练习</a>')
+
+    units_html: list[str] = []
+    for i, u in enumerate(units, start=1):
+        uid = str(u.get("id", f"U{i}"))
+        pitfalls = u.get("pitfalls", [])
+        pit_html = (
+            '<div class="callout warn"><strong>条件与易错点</strong><ul>'
+            + "".join(f"<li>{render_inline(str(p))}</li>" for p in pitfalls)
+            + "</ul></div>"
+            if pitfalls
+            else ""
+        )
+
+        examples_html: list[str] = []
+        for j, ex in enumerate(u.get("examples", []), start=1):
+            ex_steps = ex.get("steps", [])
+            steps_li = []
+            for s_idx, step in enumerate(ex_steps, start=1):
+                if isinstance(step, dict):
+                    act = render_rich_block(step.get("action"))
+                    rsn = render_rich_block(step.get("reason"))
+                    steps_li.append(
+                        f'<div class="step-row" data-step-idx="{s_idx}">'
+                        f'<div class="step-badge">第 {s_idx} 步</div>'
+                        f'<div class="step-content"><div class="step-action">{act}</div>'
+                        + (f'<div class="step-reason"><strong>理由：</strong>{rsn}</div>' if rsn else "")
+                        + "</div></div>"
+                    )
+                else:
+                    steps_li.append(
+                        f'<div class="step-row" data-step-idx="{s_idx}">'
+                        f'<div class="step-badge">第 {s_idx} 步</div>'
+                        f'<div class="step-content">{render_rich_block(step)}</div></div>'
+                    )
+            examples_html.append(
+                f'<section class="example-box">'
+                f'<div class="ex-head"><div class="ex-title-wrap">'
+                f'<span class="pill pill-accent">例题</span>'
+                + (f'<span class="pill pill-subtle">{html.escape(str(ex["source"]))}</span>' if ex.get("source") else "")
+                + f'<h3>{render_inline(str(ex.get("title", f"例题 {j}")))}</h3></div>'
+                f'<div class="step-controls">'
+                f'<button type="button" class="btn-ghost step-next-btn">逐步显示</button>'
+                f'<button type="button" class="btn-ghost step-all-btn">展开全部</button>'
+                f'</div></div>'
+                f'<div class="ex-prompt">{render_rich_block(ex.get("prompt"))}</div>'
+                f'<div class="steps-container" data-visible-steps="{len(ex_steps)}">'
+                f'<div class="steps-hint">点击右上角“显示第 1 步”逐步查看推导，或点“展开全部”查看完整解答。</div>'
+                f'{"".join(steps_li)}</div>'
+                + (f'<div class="ex-note"><strong>结果检验：</strong>{render_inline(str(ex["check"]))}</div>' if ex.get("check") else "")
+                + (f'<div class="ex-note warn-text"><strong>适用边界：</strong>{render_inline(str(ex["boundaries"]))}</div>' if ex.get("boundaries") else "")
+                + "</section>"
+            )
+
+        exercises_html = "".join(
+            render_exercise_card(ex, f"{uid}-Q{k}") for k, ex in enumerate(u.get("exercises", []), start=1)
+        )
+        units_html.append(
+            f'<section class="card unit-card" id="unit-{esc_attr(uid)}">'
+            f'<h2>{render_inline(str(u.get("title", f"单元 {i}")))}</h2>'
+            f'<div class="unit-explain">{render_rich_block(u.get("explanation"))}</div>'
+            f'{pit_html}'
+            f'{render_widgets(u.get("widgets"))}'
+            f'{"".join(examples_html)}'
+            + (f'<div class="subsection-title"><h3>举一反三</h3></div><div class="stack-tight">{exercises_html}</div>' if exercises_html else "")
+            + "</section>"
+        )
+
+    mixed_html = ""
+    if mixed:
+        m_cards = "".join(render_exercise_card(ex, f"M{k}") for k, ex in enumerate(mixed, start=1))
+        mixed_html = (
+            f'<section class="card unit-card" id="mixed-section">'
+            f'<h2>跨单元混合练习</h2>'
+            f'<div class="stack-tight">{m_cards}</div></section>'
+        )
+
+    review_html = ""
+    if data.get("review_points"):
+        r_li = "".join(f"<li>{render_inline(str(r))}</li>" for r in data["review_points"])
+        review_html = f'<section class="card"><h2>今日复习要点</h2><ul>{r_li}</ul></section>'
+
+    body = f"""
+<header class="page-header">
+  <div class="header-pills">{"".join(pills)}</div>
+  <h1>{render_inline(str(data.get("title", "每日课程")))}</h1>
+  <div class="callout">
+    {f'<div><strong>今日目标：</strong><ul>{goals_li}</ul></div>' if goals_li else ""}
+    {f'<div class="tag-row"><span class="k">前置知识：</span>{prereq_tags}</div>' if prereq_tags else ""}
+    {f'<div><strong>完成标准：</strong>{render_inline(str(data["completion_criteria"]))}</div>' if data.get("completion_criteria") else ""}
+  </div>
+  <div class="progress-wrap">
+    <div class="progress-meta"><span>练习完成与自评</span><span id="day-progress-text">0 / 0</span></div>
+    <div class="progress-bar"><div id="day-progress-fill" class="progress-fill"></div></div>
+  </div>
+</header>
+{map_html}
+{render_widgets(data.get("widgets"))}
+<nav class="sticky-nav card">
+  <div class="nav-links">{"".join(nav_links)}</div>
+  <button type="button" id="day-copy-btn" class="btn-primary">复制作答与错题反馈</button>
+</nav>
+<main class="stack">
+  {"".join(units_html)}
+  {mixed_html}
+  {review_html}
+</main>
+"""
+    script = """
+(() => {
+  const state = loadState({ evals: {}, drafts: {}, modes: {} });
+  if (!state.modes) state.modes = {};
+  const exCards = [...document.querySelectorAll('.exercise-card')];
+
+  function refreshProgress() {
+    const done = exCards.filter(c => Boolean(state.evals[c.dataset.exId])).length;
+    const ok = exCards.filter(c => state.evals[c.dataset.exId] === '独立做对').length;
+    const total = exCards.length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    document.getElementById('day-progress-text').textContent =
+      `已自评 ${done} / ${total} 题（独立做对 ${ok} 题）`;
+    document.getElementById('day-progress-fill').style.width = `${pct}%`;
+  }
+
+  exCards.forEach(card => {
+    const id = card.dataset.exId;
+    const savedEval = state.evals[id] || '';
+    card.querySelectorAll('.eval-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.eval === savedEval);
+      btn.addEventListener('click', () => {
+        const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
+        if (next) state.evals[id] = next;
+        else delete state.evals[id];
+        saveState(state);
+        card.querySelectorAll('.eval-btn').forEach(b => b.classList.toggle('active', b.dataset.eval === next));
+        refreshProgress();
+      });
+    });
+
+    const ta = card.querySelector('.scratch-input');
+    if (ta) {
+      ta.value = state.drafts[id] || '';
+      renderTypstPreview(ta);
+      ta.addEventListener('input', () => {
+        state.drafts[id] = ta.value;
+        saveState(state);
+        renderTypstPreview(ta);
+      });
+    }
+
+    const typstPane = card.querySelector('.typst-pane');
+    const imgPlaceholder = card.querySelector('.image-answer-placeholder');
+    const modeBtns = [...card.querySelectorAll('.mode-btn')];
+    function applyAnswerMode(mode) {
+      const m = mode === 'image' ? 'image' : 'typst';
+      card.dataset.answerMode = m;
+      modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+      if (typstPane) typstPane.hidden = m === 'image';
+      if (imgPlaceholder) imgPlaceholder.hidden = m !== 'image';
+    }
+    applyAnswerMode(state.modes[id] || 'typst');
+    modeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.modes[id] = btn.dataset.mode === 'image' ? 'image' : 'typst';
+        saveState(state);
+        applyAnswerMode(state.modes[id]);
+      });
+    });
+  });
+
+  document.querySelectorAll('.example-box').forEach(box => {
+    const rows = [...box.querySelectorAll('.step-row')];
+    if (!rows.length) return;
+    const hint = box.querySelector('.steps-hint');
+    const nextBtn = box.querySelector('.step-next-btn');
+    const allBtn = box.querySelector('.step-all-btn');
+    let shown = 0;
+    function renderSteps() {
+      rows.forEach((r, idx) => { r.hidden = idx >= shown; });
+      if (hint) hint.hidden = shown > 0;
+      if (nextBtn) {
+        if (shown === 0) nextBtn.textContent = `显示第 1 步 (0/${rows.length})`;
+        else if (shown < rows.length) nextBtn.textContent = `显示第 ${shown + 1} 步 (${shown}/${rows.length})`;
+        else nextBtn.textContent = `从第 1 步重看 (${rows.length}/${rows.length})`;
+      }
+      if (allBtn) {
+        allBtn.textContent = shown === rows.length ? '收起全部' : '展开全部';
+      }
+    }
+    renderSteps();
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        shown = shown < rows.length ? shown + 1 : 1;
+        renderSteps();
+      });
+    }
+    if (allBtn) {
+      allBtn.addEventListener('click', () => {
+        shown = shown === rows.length ? 0 : rows.length;
+        renderSteps();
+      });
+    }
+  });
+
+  document.getElementById('day-copy-btn').addEventListener('click', () => {
+    const lines = [`【${document.title}】今日练习反馈（公式采用 Typst 语法）：`];
+    exCards.forEach(card => {
+      const id = card.dataset.exId;
+      const ev = state.evals[id] || '待完成';
+      const mode = state.modes[id] || 'typst';
+      const draft = (state.drafts[id] || '').replace(/\\r\\n/g, '\\n').trim();
+      if (mode === 'image') {
+        lines.push(`- ${id}：${ev} | 作答：答案在图片上（详见另附图片）`);
+      } else if (!draft) {
+        lines.push(`- ${id}：${ev}`);
+      } else if (draft.includes('\\n')) {
+        lines.push(`- ${id}：${ev}`);
+        draft.split('\\n').forEach(ln => lines.push(`  ${ln}`));
+      } else {
+        lines.push(`- ${id}：${ev} | 作答：${draft}`);
+      }
+    });
+    copyText(lines.join('\\n'), document.getElementById('day-copy-btn'));
+  });
+
+  refreshProgress();
+})();
+"""
+    return body, script
+
+
+def render_errors(data: dict[str, Any]) -> tuple[str, str]:
+    items = data.get("items", [])
+    error_types = sorted({str(it.get("error_type", "")) for it in items if it.get("error_type")})
+    redo_options = ["未复做", "独立做对", "订正后做对", "未做对"]
+    mastery_options = ["未掌握", "巩固中", "已掌握"]
+
+    type_opts = ['<option value="ALL">全部错因</option>'] + [
+        f'<option value="{esc_attr(t)}">{html.escape(t)}</option>' for t in error_types
+    ]
+
+    cards_html: list[str] = []
+    for idx, it in enumerate(items, start=1):
+        eid = str(it.get("id", f"ERR-{idx:02d}"))
+        sim = bool(it.get("simulated", False))
+        sim_badge = '<span class="pill pill-sim">模拟</span>' if sim else ""
+        etype = str(it.get("error_type", "未分类"))
+        init_mastery = str(it.get("mastery", "未掌握"))
+        if init_mastery not in mastery_options:
+            init_mastery = "未掌握"
+
+        mastery_btns = "".join(
+            f'<button type="button" class="state-btn" data-mastery="{esc_attr(m)}">{html.escape(m)}</button>'
+            for m in mastery_options
+        )
+
+        dates = it.get("redo_dates", [])
+        redo_log_html = ""
+        if dates:
+            date_rows = []
+            for d in dates:
+                opts = "".join(
+                    f'<button type="button" class="redo-opt" data-date="{esc_attr(d)}" data-res="{esc_attr(r)}">{html.escape(r)}</button>'
+                    for r in redo_options
+                )
+                date_rows.append(
+                    f'<div class="redo-date-row"><span class="redo-date-label">{html.escape(str(d))}</span>'
+                    f'<div class="redo-opts">{opts}</div></div>'
+                )
+            redo_log_html = f'<div class="kv"><span class="k">复做记录</span><div class="v redo-grid">{"".join(date_rows)}</div></div>'
+
+        redo_html = ""
+        redo = it.get("redo")
+        if isinstance(redo, dict) and redo.get("prompt"):
+            redo_card = render_exercise_card(
+                {
+                    "id": f"{eid}-再做一题",
+                    "type": "再做一题",
+                    "source": "变式复做",
+                    "prompt": redo.get("prompt"),
+                    "hints": redo.get("hints", []),
+                    "solution": redo.get("solution", ""),
+                },
+                f"{eid}-REDO",
+            )
+            redo_html = f'<div class="subsection-title"><h3>再做一题</h3></div>{redo_card}'
+
+        cards_html.append(
+            f'<article class="card err-card" data-err-id="{esc_attr(eid)}" data-type="{esc_attr(etype)}" '
+            f'data-sim="{str(sim).lower()}" data-default-mastery="{esc_attr(init_mastery)}">'
+            f'<div class="kp-top"><div class="kp-title-wrap"><span class="badge-id">{html.escape(eid)}</span>'
+            f'{sim_badge}<span class="pill">{html.escape(etype)}</span>'
+            + (f'<span class="pill pill-subtle">{html.escape(str(it["topic"]))}</span>' if it.get("topic") else "")
+            + f'<h2>{render_inline(str(it.get("title", f"错题 {idx}")))}</h2></div>'
+            f'<div class="state-group">{mastery_btns}</div></div>'
+            f'<div class="kp-body">'
+            + (f'<div class="kv"><span class="k">原题出处</span><div class="v muted">{render_inline(str(it["source"]))}</div></div>' if it.get("source") else "")
+            + f'<div class="kv"><span class="k">原题</span><div class="v">{render_rich_block(it.get("prompt"))}</div></div>'
+            + f'<div class="kv"><span class="k">作答原貌</span><div class="v">{render_rich_block(it.get("user_attempt"))}</div></div>'
+            + f'<div class="kv"><span class="k">具体错步</span><div class="v warn-text">{render_rich_block(it.get("wrong_step"))}</div></div>'
+            + f'<div class="kv"><span class="k">错因分析</span><div class="v">{render_rich_block(it.get("cause"))}</div></div>'
+            + (f'<div class="kv"><span class="k">正确第一步</span><div class="v">{render_rich_block(it.get("first_step"))}</div></div>' if it.get("first_step") else "")
+            + f'<div class="kv"><span class="k">完整订正</span><div class="v">{render_rich_block(it.get("correction"))}</div></div>'
+            + redo_log_html
+            + '</div>'
+            + redo_html
+            + '</article>'
+        )
+
+    # No cover, no intro page, no mindmap: minimal filter bar then directly into Error 1
+    body = f"""
+<section class="toolbar card compact-bar">
+  <input id="err-search" class="search-input" type="search" placeholder="筛选错题、考点、错因…">
+  <select id="err-type-filter" class="select-input">{"".join(type_opts)}</select>
+  <select id="err-mastery-filter" class="select-input">
+    <option value="ALL">全部掌握状态</option>
+    <option value="未掌握">未掌握</option>
+    <option value="巩固中">巩固中</option>
+    <option value="已掌握">已掌握</option>
+  </select>
+  <label class="toggle-chip"><input type="checkbox" id="err-hide-sim"> 隐藏模拟</label>
+  <button type="button" id="err-copy-btn" class="btn-primary">复制复做记录</button>
+  <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+</section>
+<main class="stack">{"".join(cards_html)}</main>
+"""
+    script = """
+(() => {
+  const state = loadState({ mastery: {}, redoLog: {}, evals: {}, drafts: {}, modes: {} });
+  if (!state.modes) state.modes = {};
+  const errCards = [...document.querySelectorAll('.err-card')];
+  const exCards = [...document.querySelectorAll('.exercise-card')];
+
+  function getMastery(card) {
+    return state.mastery[card.dataset.errId] || card.dataset.defaultMastery || '未掌握';
+  }
+
+  function applyStates() {
+    errCards.forEach(card => {
+      const id = card.dataset.errId;
+      const m = getMastery(card);
+      card.querySelectorAll('[data-mastery]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mastery === m);
+      });
+      card.querySelectorAll('.redo-opt').forEach(btn => {
+        const key = `${id}::${btn.dataset.date}`;
+        const cur = state.redoLog[key] || '';
+        btn.classList.toggle('active', btn.dataset.res === cur);
+      });
+    });
+  }
+
+  function filterErrors() {
+    const q = (document.getElementById('err-search').value || '').trim().toLowerCase();
+    const tp = document.getElementById('err-type-filter').value;
+    const ms = document.getElementById('err-mastery-filter').value;
+    const hideSim = document.getElementById('err-hide-sim').checked;
+    errCards.forEach(card => {
+      const okQ = !q || card.textContent.toLowerCase().includes(q);
+      const okTp = tp === 'ALL' || card.dataset.type === tp;
+      const okMs = ms === 'ALL' || getMastery(card) === ms;
+      const okSim = !hideSim || card.dataset.sim !== 'true';
+      card.hidden = !(okQ && okTp && okMs && okSim);
+    });
+  }
+
+  errCards.forEach(card => {
+    const id = card.dataset.errId;
+    card.querySelectorAll('[data-mastery]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.mastery[id] = btn.dataset.mastery;
+        saveState(state);
+        applyStates();
+        filterErrors();
+      });
+    });
+    card.querySelectorAll('.redo-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = `${id}::${btn.dataset.date}`;
+        state.redoLog[key] = state.redoLog[key] === btn.dataset.res ? '' : btn.dataset.res;
+        saveState(state);
+        applyStates();
+      });
+    });
+  });
+
+  exCards.forEach(card => {
+    const id = card.dataset.exId;
+    const savedEval = state.evals[id] || '';
+    card.querySelectorAll('.eval-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.eval === savedEval);
+      btn.addEventListener('click', () => {
+        const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
+        if (next) state.evals[id] = next;
+        else delete state.evals[id];
+        saveState(state);
+        card.querySelectorAll('.eval-btn').forEach(b => b.classList.toggle('active', b.dataset.eval === next));
+      });
+    });
+    const ta = card.querySelector('.scratch-input');
+    if (ta) {
+      ta.value = state.drafts[id] || '';
+      renderTypstPreview(ta);
+      ta.addEventListener('input', () => {
+        state.drafts[id] = ta.value;
+        saveState(state);
+        renderTypstPreview(ta);
+      });
+    }
+
+    const typstPane = card.querySelector('.typst-pane');
+    const imgPlaceholder = card.querySelector('.image-answer-placeholder');
+    const modeBtns = [...card.querySelectorAll('.mode-btn')];
+    function applyAnswerMode(mode) {
+      const m = mode === 'image' ? 'image' : 'typst';
+      card.dataset.answerMode = m;
+      modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+      if (typstPane) typstPane.hidden = m === 'image';
+      if (imgPlaceholder) imgPlaceholder.hidden = m !== 'image';
+    }
+    applyAnswerMode(state.modes[id] || 'typst');
+    modeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.modes[id] = btn.dataset.mode === 'image' ? 'image' : 'typst';
+        saveState(state);
+        applyAnswerMode(state.modes[id]);
+      });
+    });
+  });
+
+  document.getElementById('err-search').addEventListener('input', filterErrors);
+  document.getElementById('err-type-filter').addEventListener('change', filterErrors);
+  document.getElementById('err-mastery-filter').addEventListener('change', filterErrors);
+  document.getElementById('err-hide-sim').addEventListener('change', filterErrors);
+
+  document.getElementById('err-copy-btn').addEventListener('click', () => {
+    const lines = [`【${document.title}】复做记录（作答公式采用 Typst 语法）：`];
+    errCards.forEach(card => {
+      const id = card.dataset.errId;
+      const tag = card.dataset.sim === 'true' ? ' [模拟]' : '';
+      const logs = [];
+      card.querySelectorAll('.redo-date-row').forEach(row => {
+        const d = row.querySelector('.redo-date-label').textContent;
+        const val = state.redoLog[`${id}::${d}`] || '未复做';
+        logs.push(`${d}:${val}`);
+      });
+      lines.push(`- ${id}${tag}：${getMastery(card)}` + (logs.length ? `（${logs.join('，')}）` : ''));
+      const redoCard = card.querySelector('.exercise-card');
+      if (redoCard) {
+        const rId = redoCard.dataset.exId;
+        const rEval = state.evals[rId] || '';
+        const rMode = state.modes[rId] || 'typst';
+        const rDraft = (state.drafts[rId] || '').replace(/\\r\\n/g, '\\n').trim();
+        if (rEval || rDraft || rMode === 'image') {
+          const evLabel = rEval || '待自评';
+          if (rMode === 'image') {
+            lines.push(`  - 再做一题：${evLabel} | 作答：答案在图片上（详见另附图片）`);
+          } else if (!rDraft) {
+            lines.push(`  - 再做一题：${evLabel}`);
+          } else if (rDraft.includes('\\n')) {
+            lines.push(`  - 再做一题：${evLabel}`);
+            rDraft.split('\\n').forEach(ln => lines.push(`    ${ln}`));
+          } else {
+            lines.push(`  - 再做一题：${evLabel} | 作答：${rDraft}`);
+          }
+        }
+      }
+    });
+    copyText(lines.join('\\n'), document.getElementById('err-copy-btn'));
+  });
+
+  applyStates();
+})();
+"""
+    return body, script
+
+
+CSS = """
+:root {
+  --bg: #F7F6F2;
+  --surface: #FFFFFF;
+  --surface-soft: #F1EFE9;
+  --surface-card: #FCFBF8;
+  --surface-elevated: #FFFFFF;
+  --surface-inset: #FAF9F5;
+  --border: #DFDDD4;
+  --text: #222B26;
+  --muted: #66726B;
+  --accent: #2F5241;
+  --accent-strong: #234032;
+  --accent-soft: #E6EFEA;
+  --warn: #A95A42;
+  --warn-soft: #F8EAE5;
+  --callout-warn-bg: #FCF8F6;
+  --amber: #9A6B2F;
+  --amber-soft: #FAF1E2;
+  --pill-subtle-bg: #F4F3EE;
+  --solution-summary: #254334;
+  --cloze-bg: #E6EFEA;
+  --cloze-border: #8EB09D;
+  --radius: 14px;
+  --shadow: 0 2px 10px rgba(34, 43, 38, 0.05);
+  --shadow-active: 0 14px 36px rgba(47, 82, 65, 0.14);
+}
+:root[data-theme="dark"] {
+  --bg: #141816;
+  --surface: #1D2320;
+  --surface-soft: #252D29;
+  --surface-card: #202723;
+  --surface-elevated: #242C28;
+  --surface-inset: #1A201D;
+  --border: #333E38;
+  --text: #E9EDE9;
+  --muted: #9BA8A1;
+  --accent: #6BB38C;
+  --accent-strong: #87C9A5;
+  --accent-soft: rgba(107, 179, 140, 0.16);
+  --warn: #E2856B;
+  --warn-soft: rgba(226, 133, 107, 0.16);
+  --callout-warn-bg: #2A201E;
+  --amber: #E5AE59;
+  --amber-soft: rgba(229, 174, 89, 0.16);
+  --pill-subtle-bg: #2A332E;
+  --solution-summary: #87C9A5;
+  --cloze-bg: rgba(107, 179, 140, 0.18);
+  --cloze-border: rgba(107, 179, 140, 0.55);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
+  --shadow-active: 0 18px 46px rgba(0, 0, 0, 0.52);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
+  line-height: 1.7;
+  font-size: 16px;
+}
+.shell { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+h1 { margin: 8px 0 14px; font-size: 1.85rem; line-height: 1.3; }
+h2 { margin: 0 0 12px; font-size: 1.3rem; line-height: 1.35; }
+h3 { margin: 0; font-size: 1.08rem; line-height: 1.4; }
+h4 { margin: 14px 0 8px; font-size: 0.98rem; }
+p { margin: 0 0 10px; }
+p:last-child { margin-bottom: 0; }
+ul, ol { margin: 6px 0; padding-left: 1.4em; }
+li + li { margin-top: 4px; }
+code {
+  background: var(--surface-soft);
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+a:hover { border-bottom-color: var(--accent); }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  box-shadow: var(--shadow);
+}
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.stack-tight { display: flex; flex-direction: column; gap: 12px; }
+.page-header { margin-bottom: 18px; }
+.header-pills, .filter-row, .tag-row, .nav-links {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+.pill {
+  display: inline-flex; align-items: center;
+  padding: 3px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+  background: var(--surface-soft); color: var(--text);
+}
+.pill-accent { background: var(--accent-soft); color: var(--accent); }
+.pill-warn { background: var(--amber-soft); color: var(--amber); }
+.pill-sim { background: var(--warn-soft); color: var(--warn); }
+.pill-subtle { background: var(--pill-subtle-bg); color: var(--muted); font-weight: 500; }
+.prio-高 { background: var(--warn-soft); color: var(--warn); }
+.prio-中 { background: var(--amber-soft); color: var(--amber); }
+.prio-低 { background: var(--accent-soft); color: var(--accent); }
+.badge-id {
+  display: inline-block; font-family: ui-monospace, monospace; font-size: 0.82rem;
+  font-weight: 700; padding: 2px 8px; border-radius: 6px;
+  background: var(--accent); color: #fff;
+}
+.callout {
+  background: var(--surface); border-left: 4px solid var(--accent);
+  border-radius: 10px; padding: 12px 16px; margin: 12px 0;
+  border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+.callout.warn { border-left-color: var(--warn); background: var(--callout-warn-bg); }
+.warn-text { color: var(--warn); }
+.muted { color: var(--muted); font-size: 0.92rem; }
+.progress-wrap { margin-top: 12px; }
+.progress-meta { display: flex; justify-content: space-between; font-size: 0.88rem; color: var(--muted); margin-bottom: 6px; }
+.progress-bar { height: 9px; background: var(--border); border-radius: 999px; overflow: hidden; }
+.progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.2s ease; }
+.toolbar { margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+.toolbar.compact-bar { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.search-input, .select-input, .scratch-input {
+  border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px;
+  font-size: 0.94rem; background: var(--surface-elevated); color: var(--text); font-family: inherit;
+}
+.search-input { flex: 1; min-width: 220px; }
+.scratch-input { width: 100%; resize: vertical; margin-top: 8px; background: var(--surface-card); }
+.scratch-preview {
+  margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--border);
+  border-radius: 9px; background: var(--surface-elevated);
+}
+.scratch-preview-label { font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.scratch-preview-body { font-size: 0.96rem; line-height: 1.7; overflow-x: auto; }
+.scratch-preview-body .typst-block { margin: 8px 0; text-align: center; overflow-x: auto; }
+.scratch-preview-body .typst-empty { color: var(--muted); font-size: 0.86rem; }
+.scratch-preview-body .typst-fallback { background: var(--warn-soft); color: var(--warn); }
+.scratch-wrap { margin-top: 10px; }
+.answer-mode-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px;
+}
+.answer-mode-label { font-size: 0.84rem; color: var(--muted); font-weight: 600; }
+.mode-btn {
+  border: 1px solid var(--border); background: var(--surface-elevated); color: var(--text);
+  border-radius: 999px; padding: 4px 11px; font-size: 0.82rem; cursor: pointer;
+  font-family: inherit; transition: all 0.15s ease;
+}
+.mode-btn:hover { border-color: var(--accent); }
+.mode-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+.mode-btn[data-mode="image"].active { background: var(--amber); border-color: var(--amber); }
+.image-answer-placeholder {
+  margin-top: 8px; padding: 22px 16px; min-height: 92px;
+  border: 2px dashed var(--amber); border-radius: 10px;
+  background: var(--amber-soft); color: var(--amber);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 6px;
+}
+.image-placeholder-badge { font-weight: 700; font-size: 0.96rem; }
+.image-placeholder-hint { font-size: 0.85rem; color: var(--muted); }
+.chip, .state-btn, .eval-btn, .redo-opt, .btn-primary, .btn-ghost, .ref-link, .nav-pill {
+  border: 1px solid var(--border); background: var(--surface-elevated); color: var(--text);
+  border-radius: 999px; padding: 5px 12px; font-size: 0.85rem; cursor: pointer;
+  font-family: inherit; transition: all 0.15s ease;
+}
+.chip:hover, .state-btn:hover, .eval-btn:hover, .redo-opt:hover, .btn-ghost:hover { border-color: var(--accent); }
+.chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active {
+  background: var(--accent); color: #fff; border-color: var(--accent);
+}
+.eval-btn[data-eval="卡壳/做错"].active, .redo-opt[data-res="未做对"].active, .state-btn[data-mastery="未掌握"].active {
+  background: var(--warn); border-color: var(--warn);
+}
+.btn-primary {
+  background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+}
+.btn-primary:hover { opacity: 0.92; }
+.toggle-chip {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem;
+  padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer;
+}
+.kp-top, .ex-head, .section-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px;
+}
+.kp-title-wrap, .ex-title-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.state-group, .eval-group, .step-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.kp-body { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: baseline; }
+.k { font-size: 0.86rem; font-weight: 600; color: var(--muted); }
+.mini-tag {
+  display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.82rem;
+  background: var(--surface-soft); color: var(--text); margin-right: 4px;
+}
+.map-grid, .phase-grid, .path-grid, .meta-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px;
+}
+.map-node, .phase-card {
+  text-align: left; border: 1px solid var(--border); background: var(--surface-card);
+  border-radius: 12px; padding: 12px 14px; cursor: pointer; font-family: inherit; color: var(--text);
+}
+.map-node.active, .phase-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.map-node-head, .phase-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.map-id { font-weight: 700; color: var(--accent); font-size: 0.86rem; }
+.map-title { font-weight: 700; }
+.map-summary, .map-meta, .phase-gate { font-size: 0.88rem; color: var(--muted); margin-top: 4px; }
+.map-tags { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+.meta-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.meta-box span { display: block; font-size: 0.8rem; color: var(--muted); }
+.checklist { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.check-item { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check-item input { margin-top: 5px; accent-color: var(--accent); }
+.day-status-pill { padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: var(--surface-soft); }
+.day-status-pill.done { background: var(--accent-soft); color: var(--accent); }
+.day-status-pill.doing { background: var(--amber-soft); color: var(--amber); }
+.day-meta { font-size: 0.9rem; color: var(--muted); margin-top: 4px; }
+.sticky-nav {
+  position: sticky; top: 10px; z-index: 20; margin-bottom: 16px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 12px 16px;
+}
+.path-node { background: var(--surface-card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.path-num { font-size: 0.8rem; font-weight: 700; color: var(--accent); }
+.path-title { font-weight: 700; margin: 2px 0 4px; }
+.path-detail { font-size: 0.88rem; color: var(--muted); }
+.example-box {
+  background: var(--surface-inset); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px; margin-top: 14px;
+}
+.steps-container { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.steps-hint { font-size: 0.88rem; color: var(--muted); background: var(--surface-elevated); border: 1px dashed var(--border); border-radius: 10px; padding: 9px 12px; }
+.step-row { display: flex; gap: 12px; align-items: flex-start; background: var(--surface-elevated); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.step-badge { flex: 0 0 auto; font-size: 0.8rem; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 6px; }
+.step-reason { margin-top: 4px; font-size: 0.92rem; color: var(--muted); }
+.ex-note { font-size: 0.92rem; margin-top: 8px; }
+.subsection-title { margin: 18px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+.exercise-card {
+  background: var(--surface-card); border: 1px solid var(--border); border-radius: 12px; padding: 15px 16px;
+}
+.ex-prompt { margin-top: 10px; }
+.ex-compare { margin-top: 8px; font-size: 0.9rem; color: var(--muted); }
+.ex-folds { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.fold-sub, .fold-card {
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elevated);
+}
+.fold-sub summary, .fold-card summary {
+  padding: 9px 12px; cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--accent);
+}
+.solution-fold summary { color: var(--solution-summary); }
+.fold-body { padding: 0 14px 12px; border-top: 1px solid var(--surface-soft); margin-top: 2px; padding-top: 10px; }
+.custom-widget {
+  margin: 14px 0; border: 1px solid var(--border); border-radius: 12px;
+  padding: 14px 16px; background: var(--surface-card);
+}
+:root[data-theme="dark"] .custom-widget svg {
+  background: #F7F6F2 !important;
+  color: #222B26;
+}
+:root[data-theme="dark"] .custom-widget [id*="readout"] {
+  background: #1B211E !important;
+  color: #E9EDE9 !important;
+  border-color: #343F39 !important;
+}
+.cloze-chip {
+  display: inline-flex; align-items: center; padding: 1px 8px; margin: 0 2px;
+  border-radius: 7px; border: 1.5px dashed var(--cloze-border);
+  background: var(--cloze-bg); cursor: pointer; vertical-align: baseline;
+  transition: background 0.18s ease, border-color 0.18s ease;
+  position: relative;
+}
+.cloze-chip .cloze-inner {
+  transition: filter 0.18s ease, opacity 0.18s ease;
+}
+.cloze-chip[data-revealed="false"] .cloze-inner {
+  filter: blur(6px); opacity: 0.22; user-select: none;
+}
+.cloze-chip[data-revealed="false"]::after {
+  content: "点我"; position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; font-size: 0.72rem; font-weight: 700; color: var(--accent);
+  letter-spacing: 0.04em; pointer-events: none;
+}
+.cloze-chip[data-revealed="false"]:hover {
+  border-color: var(--accent);
+}
+.cloze-chip[data-revealed="true"] {
+  border-style: solid; border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+}
+.cloze-chip[data-revealed="true"] .cloze-inner {
+  filter: none; opacity: 1;
+}
+.theme-toggle-btn { padding: 4px 10px; font-size: 0.9rem; line-height: 1.2; }
+.badge-id, .btn-primary, .chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active, .mode-btn.active {
+  color: #fff;
+}
+:root[data-theme="dark"] .badge-id,
+:root[data-theme="dark"] .btn-primary,
+:root[data-theme="dark"] .chip.active,
+:root[data-theme="dark"] .state-btn.active,
+:root[data-theme="dark"] .eval-btn.active,
+:root[data-theme="dark"] .redo-opt.active,
+:root[data-theme="dark"] .mode-btn.active {
+  color: #102018;
+}
+.widget-head { margin-bottom: 10px; }
+.widget-title { font-weight: 700; }
+.widget-caption { font-size: 0.88rem; color: var(--muted); }
+.redo-grid { display: flex; flex-direction: column; gap: 8px; }
+.redo-date-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.redo-date-label { font-family: ui-monospace, monospace; font-size: 0.86rem; min-width: 96px; }
+.redo-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.table-wrap { overflow-x: auto; margin: 10px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { background: var(--surface-soft); font-weight: 600; }
+.math-block { overflow-x: auto; margin: 10px 0; text-align: center; }
+.flash { box-shadow: 0 0 0 3px rgba(47, 82, 65, 0.35); }
+@media (max-width: 640px) {
+  .kv { grid-template-columns: 1fr; gap: 2px; }
+  .sticky-nav { position: static; }
+}
+"""
+
+
+def build_html(
+    kind: str,
+    data: dict[str, Any],
+    *,
+    body_html_override: str | None = None,
+    page_script_override: str | None = None,
+    extra_css: str = "",
+    body_class: str = "",
+    raw_shell: bool = False,
+) -> str:
+    if body_html_override is not None and page_script_override is not None:
+        body_html, page_script = body_html_override, page_script_override
+    else:
+        renderers = {
+            "knowledge": render_knowledge,
+            "plan": render_plan,
+            "day": render_day,
+            "errors": render_errors,
+        }
+        if kind not in renderers:
+            raise ValueError(f"Unsupported kind: {kind}")
+        body_html, page_script = renderers[kind](data)
+
+    title = html.escape(str(data.get("title", "Swipe-Review")))
+    storage_key = json.dumps(make_doc_key(kind, data))
+    combined_css = f"{CSS}\n{extra_css}" if extra_css else CSS
+    body_attr = f' class="{esc_attr(body_class)}"' if body_class else ""
+    wrapped_body = body_html if raw_shell else f'<div class="shell">\n    {body_html}\n  </div>'
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{title}</title>
+  <script>
+    (() => {{
+      try {{
+        const saved = localStorage.getItem('swipe-review:theme');
+        if (saved === 'dark' || saved === 'light') {{
+          document.documentElement.dataset.theme = saved;
+        }} else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {{
+          document.documentElement.dataset.theme = 'dark';
+        }}
+      }} catch (_e) {{}}
+    }})();
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tex2typst@0.6.2/dist/tex2typst.min.js"></script>
+  <style>{combined_css}</style>
+</head>
+<body{body_attr}>
+  {wrapped_body}
+  <script>
+    const STORAGE_KEY = {storage_key};
+    function applySwipeTheme(theme) {{
+      const next = theme === 'dark' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      try {{ localStorage.setItem('swipe-review:theme', next); }} catch (_e) {{}}
+      document.querySelectorAll('[data-theme-toggle]').forEach(btn => {{
+        btn.textContent = next === 'dark' ? '☀️' : '🌓';
+        btn.setAttribute('aria-label', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
+        btn.setAttribute('title', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
+      }});
+    }}
+    window.toggleSwipeTheme = function() {{
+      const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+      applySwipeTheme(cur === 'dark' ? 'light' : 'dark');
+    }};
+    function loadState(fallback) {{
+      try {{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? Object.assign({{}}, fallback, JSON.parse(raw)) : fallback;
+      }} catch (_e) {{
+        return fallback;
+      }}
+    }}
+    function saveState(obj) {{
+      try {{ localStorage.setItem(STORAGE_KEY, JSON.stringify(obj)); }} catch (_e) {{}}
+    }}
+    function copyText(text, btn) {{
+      const orig = btn.textContent;
+      const done = () => {{
+        btn.textContent = '已复制到剪贴板';
+        setTimeout(() => {{ btn.textContent = orig; }}, 1500);
+      }};
+      if (navigator.clipboard && navigator.clipboard.writeText) {{
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      }} else {{
+        fallbackCopy(text, done);
+      }}
+    }}
+    function fallbackCopy(text, done) {{
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {{ document.execCommand('copy'); }} catch (_e) {{}}
+      document.body.removeChild(ta);
+      done();
+    }}
+    function escapeHtml(str) {{
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }}
+    function renderTypstSegment(code, displayMode) {{
+      const trimmed = code.trim();
+      if (!trimmed) {{
+        return '<span class="typst-empty">（在 $$...$$ 内输入 Typst 公式，此处将实时渲染）</span>';
+      }}
+      if (typeof window.typst2tex === 'function' && typeof window.katex === 'object' && typeof window.katex.renderToString === 'function') {{
+        try {{
+          const tex = window.typst2tex(trimmed);
+          const rendered = window.katex.renderToString(tex, {{ displayMode, throwOnError: false }});
+          return displayMode ? `<div class="typst-block">${{rendered}}</div>` : `<span class="typst-inline">${{rendered}}</span>`;
+        }} catch (_e) {{
+          return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
+        }}
+      }}
+      return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
+    }}
+    function renderTypstPreview(ta) {{
+      const wrap = ta.closest('.scratch-wrap');
+      if (!wrap) return;
+      const preview = wrap.querySelector('.scratch-preview');
+      const body = wrap.querySelector('.scratch-preview-body');
+      if (!preview || !body) return;
+      const val = (ta.value || '').replace(/\\r\\n/g, '\\n');
+      if (!val.includes('$')) {{
+        preview.hidden = true;
+        body.innerHTML = '';
+        return;
+      }}
+      preview.hidden = false;
+      const tokenRe = /([$][$][\\s\\S]*?[$][$]|[$][^$\\n]+?[$])/g;
+      let lastIndex = 0;
+      let hasFormula = false;
+      const chunks = [];
+      let m;
+      while ((m = tokenRe.exec(val)) !== null) {{
+        if (m.index > lastIndex) {{
+          chunks.push(escapeHtml(val.slice(lastIndex, m.index)).replace(/\\n/g, '<br>'));
+        }}
+        const tok = m[0];
+        hasFormula = true;
+        if (tok.startsWith('$$')) {{
+          chunks.push(renderTypstSegment(tok.slice(2, -2), true));
+        }} else {{
+          chunks.push(renderTypstSegment(tok.slice(1, -1), false));
+        }}
+        lastIndex = tokenRe.lastIndex;
+      }}
+      if (lastIndex < val.length) {{
+        chunks.push(escapeHtml(val.slice(lastIndex)).replace(/\\n/g, '<br>'));
+      }}
+      if (!hasFormula) {{
+        chunks.push('<div class="typst-empty">（请补全配对的 $$...$$ 或 $...$ 以渲染 Typst 公式）</div>');
+      }}
+      body.innerHTML = chunks.join('');
+    }}
+    function refreshAllTypstPreviews() {{
+      document.querySelectorAll('.scratch-input').forEach(ta => renderTypstPreview(ta));
+    }}
+    document.addEventListener('DOMContentLoaded', () => {{
+      applySwipeTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+      document.querySelectorAll('[data-theme-toggle]').forEach(btn => {{
+        btn.addEventListener('click', () => window.toggleSwipeTheme());
+      }});
+      document.addEventListener('click', ev => {{
+        const chip = ev.target && ev.target.closest ? ev.target.closest('.cloze-chip') : null;
+        if (!chip) return;
+        const card = chip.closest('.swipe-card');
+        if (card && card.classList.contains('is-inactive')) return;
+        const next = chip.dataset.revealed === 'true' ? 'false' : 'true';
+        chip.dataset.revealed = next;
+        chip.dispatchEvent(new CustomEvent('clozechange', {{ bubbles: true }}));
+      }});
+      document.addEventListener('keydown', ev => {{
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        const chip = ev.target && ev.target.closest ? ev.target.closest('.cloze-chip') : null;
+        if (!chip || document.activeElement !== chip) return;
+        ev.preventDefault();
+        chip.click();
+      }});
+      if (typeof renderMathInElement === 'function') {{
+        renderMathInElement(document.body, {{
+          delimiters: [
+            {{ left: '$$', right: '$$', display: true }},
+            {{ left: '$', right: '$', display: false }}
+          ],
+          throwOnError: false
+        }});
+      }}
+      refreshAllTypstPreviews();
+    }});
+    {page_script}
+  </script>
+</body>
+</html>
+"""
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Render Swipe-Review JSON to interactive HTML")
+    parser.add_argument("source", nargs="?", type=Path, help="Input JSON file")
+    parser.add_argument("output", nargs="?", type=Path, help="Output HTML file")
+    parser.add_argument("--kind", choices=["knowledge", "plan", "day", "errors"])
+    parser.add_argument(
+        "--layout",
+        choices=["swipe", "classic"],
+        default="swipe",
+        help="Layout for daily lessons: 'swipe' (default Niri-style card deck) or 'classic' (stacked view)",
+    )
+    parser.add_argument("--schema", choices=["knowledge", "plan", "day", "errors"], help="Print sample JSON schema and exit")
+    args = parser.parse_args()
+
+    if args.schema:
+        print(json.dumps(SCHEMAS[args.schema], ensure_ascii=False, indent=2))
+        return
+
+    if not args.source or not args.output:
+        parser.error("source and output are required unless --schema is used")
+
+    data = json.loads(args.source.read_text(encoding="utf-8"))
+    kind = args.kind or data.get("kind")
+    if not kind:
+        raise SystemExit("Document kind missing: supply --kind or top-level 'kind' field in JSON")
+
+    if kind == "day" and args.layout == "swipe":
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import render_swipe_day  # noqa: E402
+
+        rendered = render_swipe_day.render_day_swipe_html(data)
+        label = "day · swipe-review deck"
+    else:
+        rendered = build_html(kind, data)
+        label = kind
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(rendered, encoding="utf-8")
+    print(f"Rendered {args.output} ({label})")
+
+
+if __name__ == "__main__":
+    main()

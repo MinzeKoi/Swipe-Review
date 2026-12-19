@@ -1,0 +1,202 @@
+"""Automated unit tests for Swipe-Review renderers and inline JS syntax."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import render_study_html as study  # noqa: E402
+import render_swipe_day as swipe  # noqa: E402
+
+SCRIPT_TAG_RE = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>[\s\S]*?)</script>", re.IGNORECASE)
+CTX_DATA_RE = re.compile(
+    r'<script[^>]+id="deck-context-data"[^>]*>([\s\S]*?)</script>',
+    re.IGNORECASE,
+)
+
+
+def check_inline_js(html_text: str) -> None:
+    """Validate every non-JSON inline <script> block using `node --check` if available."""
+    node = shutil.which("node")
+    if not node:
+        return
+    blocks = []
+    for match in SCRIPT_TAG_RE.finditer(html_text):
+        attrs = match.group("attrs")
+        if re.search(r"\bsrc\s*=", attrs, re.IGNORECASE):
+            continue
+        if re.search(r'type\s*=\s*["\']application/json["\']', attrs, re.IGNORECASE):
+            continue
+        code = match.group("body").strip()
+        if code:
+            blocks.append(code)
+    assert blocks, "Expected at least one inline JS script block"
+    with tempfile.TemporaryDirectory() as tmp:
+        for idx, code in enumerate(blocks, start=1):
+            js_file = Path(tmp) / f"block_{idx}.js"
+            js_file.write_text(code, encoding="utf-8")
+            proc = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+            if proc.returncode != 0:
+                raise AssertionError(f"JS syntax error in inline script #{idx}:\n{proc.stderr}")
+
+
+class TestClozeAndInline(unittest.TestCase):
+    def test_cloze_wraps_inline_math_without_breaking_code_or_display_math(self) -> None:
+        sample = (
+            "条件 ==$f(x_0^-) = f(x_0^+) = f(x_0)$== 且 ==有限数==；"
+            "代码 `a == b` 和块公式 $$x == y$$ 不应变成挖空。"
+        )
+        out = study.render_inline(sample)
+        self.assertEqual(out.count('class="cloze-chip"'), 2)
+        self.assertIn("<code>a == b</code>", out)
+        self.assertIn('<span class="math-tex">$$x == y$$</span>', out)
+        self.assertIn('<span class="math-tex">$f(x_0^-) = f(x_0^+) = f(x_0)$</span>', out)
+
+    def test_cloze_handles_html_escaping_inside_math(self) -> None:
+        out = study.render_inline("左区间 ==$x < 1$== 才选第一段")
+        self.assertEqual(out.count('class="cloze-chip"'), 1)
+        self.assertIn("&lt; 1", out)
+
+
+class TestSwipeDayRenderer(unittest.TestCase):
+    def test_example_lesson_renders_all_eight_card_types_and_valid_js(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+
+        for kind in ["intro", "concept", "pitfall", "quick_check", "widget", "example", "exercise", "review"]:
+            self.assertIn(f'data-card-kind="{kind}"', out, f"Missing card kind: {kind}")
+
+        # Exercise features preserved
+        self.assertIn("Typst 输入", out)
+        self.assertIn("答案在图片上", out)
+        self.assertIn("展开逐步解析与答案", out)
+
+        # Peeking track, two-tier rescue, dark mode, cloze
+        self.assertIn("deck-viewport", out)
+        self.assertIn("rescue-tier-1", out)
+        self.assertIn("rescue-tier-2", out)
+        self.assertIn('data-theme="dark"', out)
+        self.assertIn("step-stuck-btn", out)
+        self.assertIn('class="cloze-chip"', out)
+
+        # Context payload integrity (raw LaTeX intact)
+        m = CTX_DATA_RE.search(out)
+        self.assertIsNotNone(m)
+        ctx = json.loads(m.group(1).replace("<\\/", "</"))
+        self.assertIn("card-E1", ctx)
+        self.assertEqual(len(ctx["card-E1"]["steps"]), 3)
+        self.assertIn("\\lim_{x \\to 1^-}", ctx["card-E1"]["steps"][0]["action"])
+
+        check_inline_js(out)
+
+    def test_legacy_daily_json_backward_compatibility(self) -> None:
+        legacy = {
+            "kind": "day",
+            "doc_id": "legacy-test",
+            "title": "旧版课程兼容测试",
+            "date": "2026-12-01",
+            "mode": "复习",
+            "duration": "30 分钟",
+            "goals": ["掌握旧格式自动拆卡"],
+            "prerequisites": ["基础函数"],
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "单元 1：旧版字符串格式",
+                    "explanation": [
+                        "**单调有界准则**：若数列单调递增且有上界，则极限存在。",
+                        "第二段不含加粗标题，也应该自动生成卡片。",
+                        "包含 </script> 字符的安全转义测试。",
+                    ],
+                    "pitfalls": [
+                        "严禁未证存在就取极限。",
+                    ],
+                    "examples": [
+                        {
+                            "id": "E1",
+                            "title": "旧版例题",
+                            "prompt": "求 $\\lim_{n\\to\\infty} \\frac{1}{n}$。",
+                            "steps": [
+                                {"action": "分子为常数 1，分母趋于无穷。", "reason": "基础极限。"},
+                            ],
+                        }
+                    ],
+                    "exercises": [
+                        {
+                            "id": "Q1",
+                            "type": "基础题",
+                            "prompt": "计算 $\\lim_{n\\to\\infty} \\frac{2}{n}$。",
+                            "hints": ["分母趋于无穷"],
+                            "solution": "结果为 $0$。",
+                        }
+                    ],
+                }
+            ],
+            "review_points": ["检查极限存在性"],
+        }
+        out = swipe.render_day_swipe_html(legacy)
+        self.assertIn("单调有界准则", out)
+        self.assertIn('data-card-kind="concept"', out)
+        self.assertIn('data-card-kind="pitfall"', out)
+        self.assertIn('data-card-kind="example"', out)
+        self.assertIn('data-card-kind="exercise"', out)
+
+        m = CTX_DATA_RE.search(out)
+        self.assertIsNotNone(m)
+        ctx = json.loads(m.group(1).replace("<\\/", "</"))
+        self.assertIn("</script>", ctx["card-U1-concept-3"]["rawText"])
+        check_inline_js(out)
+
+    def test_cli_routes_day_to_swipe_and_supports_classic(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = ROOT / "examples" / "day-lesson.json"
+            swipe_out = tmp_path / "swipe.html"
+            classic_out = tmp_path / "classic.html"
+
+            r1 = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "render_study_html.py"), str(src), str(swipe_out), "--kind", "day"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            self.assertIn("swipe-deck-mode", swipe_out.read_text(encoding="utf-8"))
+
+            r2 = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "render_study_html.py"),
+                    str(src),
+                    str(classic_out),
+                    "--kind",
+                    "day",
+                    "--layout",
+                    "classic",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertNotIn("swipe-deck-mode", classic_out.read_text(encoding="utf-8"))
+
+    def test_other_document_kinds_render_with_dark_theme(self) -> None:
+        for kind in ["knowledge", "plan", "errors"]:
+            out = study.build_html(kind, study.SCHEMAS[kind])
+            self.assertIn(':root[data-theme="dark"]', out)
+            self.assertIn("data-theme-toggle", out)
+            check_inline_js(out)
+
+
+if __name__ == "__main__":
+    unittest.main()
