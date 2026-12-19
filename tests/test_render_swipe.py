@@ -102,15 +102,46 @@ class TestSwipeDayRenderer(unittest.TestCase):
 
         check_inline_js(out)
 
-    def test_v2_whiteboard_chat_split_and_subtle_peeking(self) -> None:
+    def test_v3_left_teacher_right_blackboard_emoji_sfx_and_peeking(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
         out = swipe.render_day_swipe_html(data)
 
-        # Subtle peeking geometry
-        self.assertIn("max-width: 1480px", out)
-        self.assertIn("calc(min(100vw, 1480px) - 88px)", out)
+        # Calibrated subtle peeking geometry (~54px desktop, no horizontal shrink)
+        self.assertIn("--viewport-max-w: 1640px", out)
+        self.assertIn("--peek-inset: 144px", out)
+        self.assertIn("scaleY(0.965)", out)
 
-        # Two-pane Whiteboard + Conversational Tutor structure
+        # Zero "师" avatars anywhere in rendered HTML; emoji avatars used instead
+        self.assertNotIn(">师<", out)
+        self.assertIn("chat-avatar", out)
+        for em in ("👋", "⚡", "🧭", "🎉"):
+            self.assertIn(em, out)
+
+        # Left Teacher (.chat-pane) strictly precedes Right Blackboard (.board-pane)
+        # on teaching cards, example cards, AND exercise cards
+        concept_card = out.split('id="card-U1-concept-1"', 1)[1].split("</article>", 1)[0]
+        self.assertLess(concept_card.index("chat-pane"), concept_card.index("board-pane"))
+        example_card = out.split('id="card-E1"', 1)[1].split("</article>", 1)[0]
+        self.assertLess(example_card.index("chat-pane"), example_card.index("board-pane"))
+        exercise_card = out.split('data-ex-id="A1"', 1)[1].split("</article>", 1)[0]
+        self.assertLess(exercise_card.index("exercise-work-pane"), exercise_card.index("board-pane"))
+
+        # Click-bubbling fix for "本页讲完啦" / card switching + quick-check next btn
+        self.assertIn("if (ev.target !== card) return;", out)
+        self.assertIn("qc-next-btn", out)
+
+        # Web Audio SFX toggle + warning sound cues
+        for marker in (
+            "sound-toggle-btn",
+            "SwipeAudio",
+            "playSfx",
+            "WARN_SFX_SELECTOR",
+            "data-sfx=\"warn\"",
+            "swipe-review:sound",
+        ):
+            self.assertIn(marker, out, f"Missing v3 audio/UX marker: {marker}")
+
+        # Split layout markers preserved
         for marker in [
             "card-split",
             "board-pane",
@@ -123,14 +154,12 @@ class TestSwipeDayRenderer(unittest.TestCase):
             "chat-next-btn",
             "board-step-item",
             "exercise-work-pane",
+            'class="exercise-card card-split"',
+            "scratch-preview",
+            "image-answer-placeholder",
+            "eval-btn",
         ]:
-            self.assertIn(marker, out, f"Missing v2 split marker: {marker}")
-
-        # Exercise split retains all required controls
-        self.assertIn('class="exercise-card card-split"', out)
-        self.assertIn("scratch-preview", out)
-        self.assertIn("image-answer-placeholder", out)
-        self.assertIn("eval-btn", out)
+            self.assertIn(marker, out, f"Missing split marker: {marker}")
 
         # Context contains per-bubble raw text for rescue drawer
         m = CTX_DATA_RE.search(out)
@@ -190,6 +219,7 @@ class TestSwipeDayRenderer(unittest.TestCase):
         self.assertIn('data-card-kind="pitfall"', out)
         self.assertIn('data-card-kind="example"', out)
         self.assertIn('data-card-kind="exercise"', out)
+        self.assertNotIn(">师<", out)
 
         m = CTX_DATA_RE.search(out)
         self.assertIsNotNone(m)

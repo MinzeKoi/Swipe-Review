@@ -22,20 +22,20 @@ python3 scripts/render_study_html.py --schema day
 
 1. **`knowledge`（知识清单）**：包含 `title`、`subject`、`status`、`evidence_note`、可选 `map` 及 `items`。支持筛选、前置编号跳转、深色模式与本地保存掌握状态。
 2. **`plan`（备考计划）**：包含 `title`、`subject`、`exam_date`、`date_range`、`daily_budget`、`baseline`、`missing_materials`、`phases`、`days`、`review_metrics` 与 `adjustment_rules`。支持阶段筛选、勾选任务与实时进度统计。
-3. **`day`（每日左白板 + 右对话卡片流课程）**：
+3. **`day`（每日左老师对话 + 右黑板卡片流课程）**：
    - 顶层：`kind`、`doc_id`、`title`、`date`、`mode`、`duration`、`goals`、`prerequisites`、`completion_criteria`、可选 `map`（`title`/`steps`）、可选 `intro_dialogue`（数组）、可选顶层 `widgets`、`units`、`mixed_exercises`、`review_points`。
    - `units[].explanation`（**新旧兼容**）：
-     - v2 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1}], "dialogue": [{"role": "teacher|student|tip|warn", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`
-     - v1 对象：`{"title": "...", "body": "...", "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `body` 放左白板、`plain/analogy/takeaway` 放右对话）
+     - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1}], "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像）
+     - v1 对象：`{"title": "...", "body": "...", "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `plain/analogy/takeaway` 放左对话、`body` 放右黑板）
      - 旧版字符串：`list[str]` 会自动拆成双栏概念卡（以 `**标题**：` 开头自动提取标题）。
    - `units[].pitfalls`（**新旧兼容**）：
      - 推荐对象：`{"title": "...", "trap": "...", "fix": "...", "dialogue": [...], "plain": "..."}`（`dialogue` 可选）。
      - 旧版字符串：`list[str]` 会逐条独立成避坑卡。
    - `units[].quick_checks`（可选）：
-     - `[{"id": "QC1", "title": "...", "lead": "老师开场提问（可选）", "prompt": "...", "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标）。
+     - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标）。
    - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "dialogue": [...], "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装。
-   - `units[].examples`：可选 `opening`（右侧开场气泡）；`steps` 内每步支持 `{"board": "规范板书", "talk": "口语讲解", "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左白板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
-   - `units[].exercises` 与 `mixed_exercises`：左白板放题干/对照/折叠提示与解析，右侧保留完整的作答工作区（「Typst 输入 / 答案在图片上」、三态自评）。
+   - `units[].examples`：可选 `opening`（左侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左讲解 + 右黑板）。每步自带 `? 这步没懂` 按钮。
+   - `units[].exercises` 与 `mixed_exercises`：左侧保留完整的作答工作区（「Typst 输入 / 答案在图片上」、三态自评），右黑板放题干/对照/折叠提示与解析。
    - 参考完整示例：[`examples/day-lesson.json`](../examples/day-lesson.json)。
 4. **`errors`（错题本）**：直接从第一条错题开始，支持筛选、复做日期结果记录、内联复做题与深色模式。
 
@@ -54,4 +54,5 @@ python3 scripts/render_study_html.py --schema day
 - `U`：打开当前卡的「没听懂」双层救援抽屉。
 - `O`：一键在「左右滑卡流」与「展开全部（截图模式）」之间切换。
 - `Esc`：关闭目录或救援抽屉。
+- 顶部 `🔊` / `🔇`：一键开启/关闭 Web Audio 按钮音效与警告双脉冲提示音（记住选择至 `localStorage["swipe-review:sound"]`）。
 - 顶部 `🌓`：切换温暖纸感浅色主题 / 护眼深色主题（记住选择至 `localStorage["swipe-review:theme"]`）。

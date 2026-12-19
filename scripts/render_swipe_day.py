@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Swipe-Review v2 card-deck renderer: subtle peeking edges + Whiteboard/Chat split.
+"""Swipe-Review v3 card-deck renderer: Left Teacher + Right Blackboard + subtle peeking + Web Audio SFX.
 
 Builds a self-contained single-file HTML page that keeps the active card centered
-with subtle tactile peeking strips of the previous/next cards at the edges.
+with subtle tactile peeking strips (~54px desktop) of the previous/next cards at the edges.
 Desktop cards use a two-pane split layout:
-- Left pane (白板): dot-grid drafting board for crisp formulas, diagrams/widgets,
+- Left pane (老师讲解 / 你的作答与自评): conversational teacher chat stream with emoji
+  avatars revealing one beat at a time (synced with right blackboard blocks), per-bubble /
+  per-step rescue triggers, instant quick checks, or the full preserved exercise workspace.
+- Right pane (黑板): dot-grid board for crisp formulas, diagrams/widgets,
   pitfall contrasts, pinned problem statements, and synced board derivations.
-- Right pane (老师讲解 / 你的作答与自评): conversational teacher chat stream revealing
-  one beat at a time (synced with left board blocks), per-bubble/per-step rescue
-  triggers, instant quick checks, or the full preserved exercise workspace.
 """
 
 from __future__ import annotations
@@ -36,8 +36,10 @@ SWIPE_CSS = r"""
   --dock-h: 64px;
   --board-bg: #FCFBF8;
   --board-dot: rgba(47, 82, 65, 0.11);
-  --card-w: calc(min(100vw, 1480px) - 88px);
-  --card-gap: 16px;
+  --viewport-max-w: 1640px;
+  --peek-inset: 144px;
+  --card-gap: 18px;
+  --card-w: calc(min(100vw, var(--viewport-max-w)) - var(--peek-inset));
   --stage-h: calc(100dvh - var(--topbar-h) - var(--segbar-h) - var(--dock-h));
 }
 :root[data-theme="dark"] {
@@ -46,16 +48,18 @@ SWIPE_CSS = r"""
 }
 @media (max-width: 1024px) {
   :root {
-    --card-w: calc(100vw - 64px);
-    --card-gap: 12px;
+    --peek-inset: 96px;
+    --card-gap: 14px;
+    --card-w: calc(100vw - var(--peek-inset));
   }
 }
 @media (max-width: 640px) {
   :root {
     --topbar-h: 54px;
     --dock-h: 62px;
-    --card-w: calc(100vw - 32px);
-    --card-gap: 8px;
+    --peek-inset: 48px;
+    --card-gap: 10px;
+    --card-w: calc(100vw - var(--peek-inset));
   }
 }
 
@@ -210,12 +214,18 @@ body.swipe-deck-mode.overview-mode {
   top: calc(var(--topbar-h) + var(--segbar-h));
   left: 0;
   right: 0;
-  max-width: 1480px;
+  max-width: var(--viewport-max-w);
   margin: 0 auto;
   height: var(--stage-h);
   overflow: hidden;
   overflow: clip;
   touch-action: pan-y;
+}
+@media (min-width: 1641px) {
+  .deck-viewport {
+    mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  }
 }
 .deck-track {
   display: flex;
@@ -258,12 +268,12 @@ body.swipe-deck-mode.overview-mode {
   border-color: var(--amber);
 }
 .swipe-card.is-inactive {
-  opacity: 0.42;
-  transform: scale(0.98);
+  opacity: 0.62;
+  transform: scaleY(0.965);
   cursor: pointer;
 }
 .swipe-card.is-inactive:hover {
-  opacity: 0.76;
+  opacity: 0.88;
 }
 .swipe-card.is-inactive .swipe-card-shell {
   pointer-events: none;
@@ -351,13 +361,27 @@ body.swipe-deck-mode.overview-mode {
 }
 .sc-mini-btn:hover { border-color: var(--accent); color: var(--accent); }
 
-/* Two-pane Whiteboard + Conversational Tutor split */
+/* Two-pane Left Conversational Tutor + Right Blackboard split */
 .card-split {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
   overflow: hidden;
+}
+.chat-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 26px;
+  background: var(--surface-inset);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 .board-pane {
   min-width: 0;
@@ -367,20 +391,6 @@ body.swipe-deck-mode.overview-mode {
   background-color: var(--board-bg);
   background-image: radial-gradient(var(--board-dot) 1px, transparent 1px);
   background-size: 18px 18px;
-  border-right: 1px solid var(--border);
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-.chat-pane {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 20px 26px;
-  background: var(--surface-inset);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
@@ -403,9 +413,19 @@ body.swipe-deck-mode.overview-mode {
     flex: none;
     padding: 16px 16px 20px;
   }
-  .board-pane {
+  .chat-pane {
     border-right: none;
     border-bottom: 1px solid var(--border);
+  }
+  .board-pane {
+    border-bottom: none;
+  }
+  .swipe-card .exercise-card .board-pane {
+    order: -1;
+    border-bottom: 1px solid var(--border);
+  }
+  .swipe-card .exercise-card .chat-pane {
+    border-bottom: none;
   }
 }
 @media (max-width: 640px) {
@@ -526,32 +546,32 @@ body.swipe-deck-mode.overview-mode {
   flex-direction: row-reverse;
 }
 .chat-avatar {
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.8rem;
-  font-weight: 800;
-  background: var(--accent);
-  color: #fff;
+  font-size: 1.12rem;
+  line-height: 1;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  color: var(--text);
   margin-top: 2px;
+  user-select: none;
 }
-:root[data-theme="dark"] .chat-avatar { color: #102018; }
 .chat-msg.is-student .chat-avatar {
   background: var(--surface-soft);
-  color: var(--text);
-  border: 1px solid var(--border);
+  border-color: var(--border);
 }
 .chat-msg.is-tip .chat-avatar {
   background: var(--accent-soft);
-  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
 }
 .chat-msg.is-warn .chat-avatar {
   background: var(--amber-soft);
-  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--border));
 }
 .chat-bubble-wrap {
   flex: 1;
@@ -654,21 +674,30 @@ body.swipe-deck-mode.overview-mode {
   transform: translateY(-1px);
 }
 .chat-done-hint {
-  border: 1px dashed var(--accent);
+  border: 1.5px solid var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
   border-radius: 999px;
-  padding: 7px 14px;
-  font-size: 0.84rem;
+  padding: 8px 16px;
+  font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
   font-family: inherit;
+  transition: all 0.16s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .chat-done-hint:hover {
   background: var(--accent);
   color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 :root[data-theme="dark"] .chat-done-hint:hover { color: #102018; }
+.qc-next-btn {
+  margin-top: 10px;
+}
 
 /* Intro card */
 .intro-title {
@@ -916,7 +945,7 @@ body.swipe-deck-mode.overview-mode {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
   overflow: hidden;
 }
 @media (max-width: 900px) {
@@ -1311,19 +1340,61 @@ def _has_cloze(text: str) -> bool:
     return bool(re.search(r"==[^=\n](?:[^\n]*?[^=\n])?==", text))
 
 
-def _normalize_role(role: str | None) -> tuple[str, str]:
+def _normalize_role_cls(role: str | None) -> str:
     r = (role or "teacher").strip().lower()
-    if r == "student":
-        return "student", "我"
-    if r == "tip":
-        return "tip", "💡"
-    if r == "warn":
-        return "warn", "⚠"
-    return "teacher", "师"
+    if r in ("student", "tip", "warn"):
+        return r
+    return "teacher"
+
+
+def _pick_dialogue_emoji(
+    role: str,
+    text: str,
+    idx: int,
+    *,
+    card_kind: str = "",
+    explicit: str = "",
+) -> str:
+    """Choose a reusable, expressive emoji avatar for each chat bubble (never '师'/'我')."""
+    if explicit and explicit.strip():
+        return html.escape(explicit.strip())
+    if role == "student":
+        return "🤔" if ("?" in text or "？" in text) else "🙋"
+    if role == "warn":
+        return ["🚨", "⚠️"][(idx - 1) % 2]
+    if role == "tip":
+        return ["💡", "✨", "📌"][(idx - 1) % 3]
+
+    # teacher role: adapt by card kind then lightweight keyword cues
+    if card_kind == "intro":
+        return ["👋", "🗺️", "🚀"][(idx - 1) % 3]
+    if card_kind == "pitfall":
+        return ["⚠️", "🚨", "🛡️"][(idx - 1) % 3]
+    if card_kind == "quick_check":
+        return "⚡"
+    if card_kind == "widget":
+        return ["🎛️", "👀", "💡"][(idx - 1) % 3]
+    if card_kind == "review":
+        return "🎉"
+
+    if any(k in text for k in ("为什么", "为啥", "怎么想", "问题")):
+        return "🤔"
+    if any(k in text for k in ("踩坑", "容易错", "丢分", "千万别", "注意", "别急着", "坑")):
+        return "⚠️"
+    if any(k in text for k in ("口诀", "记住", "铁律", "一句话", "秘诀", "关键")):
+        return "📌"
+    if any(k in text for k in ("打个比方", "好比", "就像", "直觉", "想象")):
+        return "💡"
+    if any(k in text for k in ("推导", "代入", "求导", "约掉", "计算", "第一步", "第二步", "第三步")):
+        return "✍️"
+    if any(k in text for k in ("总结", "搞定", "完美", "恭喜", "收工")):
+        return "🎯"
+
+    return ["💬", "💡", "✍️", "🎯", "✨"][(idx - 1) % 5]
 
 
 def _normalize_dialogue(raw: Any) -> list[dict[str, Any]]:
-    """Normalize dialogue entries into dicts with role/text/cta/board_step/plain."""
+    """Normalize dialogue entries into dicts with role/text/cta/board_step/plain/emoji."""
     out: list[dict[str, Any]] = []
     if not raw:
         return out
@@ -1339,11 +1410,12 @@ def _normalize_dialogue(raw: Any) -> list[dict[str, Any]]:
                 "cta": str(item.get("cta") or "").strip(),
                 "board_step": int(item["board_step"]) if item.get("board_step") is not None else None,
                 "plain": _to_plain_text(item.get("plain")),
+                "emoji": str(item.get("emoji") or item.get("avatar") or "").strip(),
             })
         else:
             txt = str(item).strip()
             if txt:
-                out.append({"role": "teacher", "text": txt, "cta": "", "board_step": None, "plain": ""})
+                out.append({"role": "teacher", "text": txt, "cta": "", "board_step": None, "plain": "", "emoji": ""})
     return out
 
 
@@ -1426,7 +1498,7 @@ def _render_plain_fold(plain: str, analogy: str = "") -> str:
 def _render_board_blocks_html(blocks: list[dict[str, Any]], *, has_sync_steps: bool = False) -> str:
     parts = []
     if has_sync_steps:
-        parts.append('<div class="board-wait-hint">板书会跟着右边老师的讲解一步步写出来，先点右侧按钮开讲吧 →</div>')
+        parts.append('<div class="board-wait-hint">← 板书会跟着左边老师的讲解一步步写出来，先点左侧按钮开讲吧</div>')
     for idx, b in enumerate(blocks, start=1):
         cls = "board-block"
         if b.get("accent") or (idx == 1 and not b.get("step")):
@@ -1447,12 +1519,13 @@ def _render_dialogue_pane(
     bubbles: list[dict[str, Any]],
     *,
     pane_title: str = "老师讲解",
+    card_kind: str = "",
     progressive: bool = True,
     initial_shown: int = 1,
     show_stuck_btn: bool = True,
     extra_footer: str = "",
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Render the right chat pane and return (html, serialized_bubbles_ctx)."""
+    """Render the left chat pane and return (html, serialized_bubbles_ctx)."""
     total_b = len(bubbles)
     is_prog = progressive and total_b > 1
     expand_btn = (
@@ -1463,8 +1536,9 @@ def _render_dialogue_pane(
     msg_parts = []
     ctx_bubbles: list[dict[str, Any]] = []
     for idx, b in enumerate(bubbles, start=1):
-        role_cls, avatar = _normalize_role(b.get("role"))
+        role_cls = _normalize_role_cls(b.get("role"))
         txt = b["text"]
+        avatar = _pick_dialogue_emoji(role_cls, txt, idx, card_kind=card_kind, explicit=b.get("emoji", ""))
         b_step = b.get("board_step")
         b_cta = b.get("cta", "")
         b_plain = b.get("plain", "")
@@ -1480,10 +1554,10 @@ def _render_dialogue_pane(
         cta_attr = f' data-cta="{base.esc_attr(b_cta)}"' if b_cta else ""
         foot_tools = []
         if b_step is not None:
-            foot_tools.append(f'<span class="bubble-step-tag">对应白板 · 第 {b_step} 块</span>')
+            foot_tools.append(f'<span class="bubble-step-tag">对应黑板 · 第 {b_step} 块</span>')
         if show_stuck_btn and role_cls != "student":
             foot_tools.append(
-                f'<button type="button" class="bubble-stuck-btn" '
+                f'<button type="button" class="bubble-stuck-btn" data-sfx="warn" '
                 f'data-card-id="{base.esc_attr(card_id)}" data-bubble-idx="{idx}">? 没懂这句</button>'
             )
         foot_html = f'<div class="chat-bubble-foot">{"".join(foot_tools)}</div>' if foot_tools else ""
@@ -1519,11 +1593,11 @@ def _render_dialogue_pane(
 def _render_split(board_label: str, board_inner: str, chat_html: str) -> str:
     return (
         '<div class="card-split">'
+        f'{chat_html}'
         '<div class="board-pane">'
         f'<div class="pane-bar"><span class="pane-label">{html.escape(board_label)}</span></div>'
         f'{board_inner}'
         '</div>'
-        f'{chat_html}'
         '</div>'
     )
 
@@ -1562,20 +1636,6 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
 
     return f"""
 <article class="exercise-card card-split" data-ex-id="{base.esc_attr(ex_id)}">
-  <div class="board-pane">
-    <div class="pane-bar"><span class="pane-label">白板 · 实战原题与提示</span></div>
-    <div class="ex-title-wrap" style="margin-bottom:10px;">
-      <span class="badge-id">{html.escape(ex_id)}</span>
-      <span class="pill">{html.escape(ex_type)}</span>
-      {src_pill}
-    </div>
-    <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
-    {comp_html}
-    <div class="ex-folds" style="margin-top:12px;">
-      {"".join(hint_blocks)}
-      {sol_fold}
-    </div>
-  </div>
   <div class="chat-pane exercise-work-pane">
     <div class="pane-bar"><span class="pane-label pane-label-chat">你的作答与自评</span></div>
     <div class="eval-group" role="group" aria-label="作答自评">{eval_btns}</div>
@@ -1597,7 +1657,21 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
         <div class="image-placeholder-hint">本题已留空占位，完成后请随 HTML 截图一并发送本题的手写 / 图片答案。</div>
       </div>
     </div>
-    <p class="muted" style="margin:6px 0 0;font-size:0.82rem;">先在草稿纸或右边写完，实在卡住了再去左边点开「提示」逐条看；写完记得点上面的自评标签。</p>
+    <p class="muted" style="margin:6px 0 0;font-size:0.82rem;">先在草稿纸或左边写完，实在卡住了再去右边黑板点开「提示」逐条看；写完记得点上面的自评标签。</p>
+  </div>
+  <div class="board-pane">
+    <div class="pane-bar"><span class="pane-label">黑板 · 实战原题与提示</span></div>
+    <div class="ex-title-wrap" style="margin-bottom:10px;">
+      <span class="badge-id">{html.escape(ex_id)}</span>
+      <span class="pill">{html.escape(ex_type)}</span>
+      {src_pill}
+    </div>
+    <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
+    {comp_html}
+    <div class="ex-folds" style="margin-top:12px;">
+      {"".join(hint_blocks)}
+      {sol_fold}
+    </div>
   </div>
 </article>
 """
@@ -1697,7 +1771,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
     intro_bubbles = _normalize_dialogue(data.get("intro_dialogue"))
     if not intro_bubbles:
         intro_bubbles = [
-            {"role": "teacher", "text": f"嗨，今天咱们一块儿把《{lesson_title}》刷顺！左边白板放板书和原题，右边我就用聊天的方式一步步带你过。", "cta": "", "board_step": None, "plain": ""},
+            {"role": "teacher", "text": f"嗨，今天咱们一块儿把《{lesson_title}》刷顺！左边我就用聊天的方式一步步带你过，右边黑板放公式、原题和板书。", "cta": "", "board_step": None, "plain": "", "emoji": "👋"},
         ]
         if goals:
             intro_bubbles.append({
@@ -1706,6 +1780,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 "cta": "",
                 "board_step": None,
                 "plain": "",
+                "emoji": "🚀",
             })
     intro_tips = (
         '<div class="intro-tips">'
@@ -1720,6 +1795,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         "card-intro",
         intro_bubbles,
         pane_title="老师开场",
+        card_kind="intro",
         progressive=False,
         initial_shown=len(intro_bubbles),
         show_stuck_btn=False,
@@ -1730,7 +1806,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         "intro",
         "今日导览",
         lesson_title,
-        _render_split("白板 · 今日路线", intro_board, intro_chat),
+        _render_split("黑板 · 今日路线", intro_board, intro_chat),
         unit_id="INTRO",
         unit_title="课程导览",
         unit_short="导览",
@@ -1745,15 +1821,16 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         w_dialogue = _normalize_dialogue(w.get("dialogue")) if isinstance(w, dict) else []
         if not w_dialogue:
             if w_cap:
-                w_dialogue.append({"role": "teacher", "text": f"先动手试试左边的滑块！{w_cap}", "cta": "", "board_step": None, "plain": ""})
+                w_dialogue.append({"role": "teacher", "text": f"先动手试试右边黑板上的滑块！{w_cap}", "cta": "", "board_step": None, "plain": "", "emoji": "🎛️"})
             if w_plain:
-                w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": ""})
+                w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": "", "emoji": "💡"})
             if not w_dialogue:
-                w_dialogue.append({"role": "teacher", "text": "拖动左边白板上的控件，看看图像和数字是怎么跟着变化的。", "cta": "", "board_step": None, "plain": ""})
+                w_dialogue.append({"role": "teacher", "text": "拖动右边黑板上的控件，看看图像和数字是怎么跟着变化的。", "cta": "", "board_step": None, "plain": "", "emoji": "👀"})
         w_chat, w_bctx = _render_dialogue_pane(
             f"card-top-widget-{w_idx}",
             w_dialogue,
             pane_title="老师带你玩图",
+            card_kind="widget",
             progressive=len(w_dialogue) > 1,
             initial_shown=1,
         )
@@ -1763,7 +1840,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             "widget",
             "交互实验",
             w_title,
-            _render_split("白板 · 动手实验", w_board, w_chat),
+            _render_split("黑板 · 动手实验", w_board, w_chat),
             unit_id="INTRO",
             unit_title="课程导览",
             unit_short="实验",
@@ -1799,22 +1876,23 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 if not board_blocks:
                     body_fallback = _to_plain_text(item.get("body") or item.get("content") or item.get("text"))
                     if body_fallback:
-                        board_blocks = [{"label": "白板要点", "content": body_fallback, "step": None, "accent": True}]
+                        board_blocks = [{"label": "板书要点", "content": body_fallback, "step": None, "accent": True}]
                 dialogue_list = _normalize_dialogue(item.get("dialogue"))
                 if not dialogue_list:
                     if c_plain:
-                        dialogue_list.append({"role": "teacher", "text": c_plain, "cta": "", "board_step": None, "plain": ""})
+                        dialogue_list.append({"role": "teacher", "text": c_plain, "cta": "", "board_step": None, "plain": "", "emoji": ""})
                     if c_analogy:
-                        dialogue_list.append({"role": "tip", "text": f"打个比方：{c_analogy}", "cta": "", "board_step": None, "plain": ""})
+                        dialogue_list.append({"role": "tip", "text": f"打个比方：{c_analogy}", "cta": "", "board_step": None, "plain": "", "emoji": "💡"})
                     if c_takeaway:
-                        dialogue_list.append({"role": "tip", "text": f"一句话记牢：{c_takeaway}", "cta": "", "board_step": None, "plain": ""})
+                        dialogue_list.append({"role": "tip", "text": f"一句话记牢：{c_takeaway}", "cta": "", "board_step": None, "plain": "", "emoji": "📌"})
                     if not dialogue_list:
                         dialogue_list.append({
                             "role": "teacher",
-                            "text": "先看左边白板上的核心结论；哪一步觉得跳跃了，直接点下面的「没懂这句」告诉我。",
+                            "text": "先看右边黑板上的核心结论；哪一步觉得跳跃了，直接点下面的「? 没懂这句」告诉我。",
                             "cta": "",
                             "board_step": None,
                             "plain": "",
+                            "emoji": "💬",
                         })
                 raw_board_text = "\n".join(b["content"] for b in board_blocks)
                 raw_dlg_text = "\n".join(d["text"] for d in dialogue_list)
@@ -1830,6 +1908,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     card_id,
                     dialogue_list,
                     pane_title="老师讲解",
+                    card_kind="concept",
                     progressive=len(dialogue_list) > 1,
                     initial_shown=1,
                     extra_footer=extra_fold,
@@ -1848,16 +1927,18 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 legacy_bubbles = [
                     {
                         "role": "teacher",
-                        "text": "这张是旧版讲义自动切出来的板书卡～左边保留了完整公式和条件。如果有哪句话太书面、没看懂，直接点下方「? 没懂这句」，我给你换大白话重讲。",
+                        "text": "这张是旧版讲义自动切出来的板书卡～右边黑板保留了完整公式和条件。如果有哪句话太书面、没看懂，直接点下方「? 没懂这句」，我给你换大白话重讲。",
                         "cta": "",
                         "board_step": None,
                         "plain": "",
+                        "emoji": "💬",
                     }
                 ]
                 chat_html, b_ctx = _render_dialogue_pane(
                     card_id,
                     legacy_bubbles,
                     pane_title="老师提示",
+                    card_kind="concept",
                     progressive=False,
                     initial_shown=1,
                 )
@@ -1868,7 +1949,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 "concept",
                 "核心概念",
                 c_title,
-                _render_split("白板 · 核心板书", board_inner, chat_html),
+                _render_split("黑板 · 核心板书", board_inner, chat_html),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -1889,11 +1970,11 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 p_plain = _to_plain_text(pit.get("plain"))
                 p_dialogue = _normalize_dialogue(pit.get("dialogue"))
                 if not p_dialogue:
-                    p_dialogue.append({"role": "warn", "text": "这里考试最容易丢分！先瞄一眼左边红色框里的常见踩坑写法。", "cta": "", "board_step": None, "plain": ""})
+                    p_dialogue.append({"role": "warn", "text": "这里考试最容易丢分！先瞄一眼右边黑板红色框里的常见踩坑写法。", "cta": "", "board_step": None, "plain": "", "emoji": "🚨"})
                     if p_plain:
-                        p_dialogue.append({"role": "teacher", "text": p_plain, "cta": "", "board_step": None, "plain": ""})
+                        p_dialogue.append({"role": "teacher", "text": p_plain, "cta": "", "board_step": None, "plain": "", "emoji": "⚠️"})
                     elif p_fix:
-                        p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套左边绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": ""})
+                        p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套右边黑板绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": "", "emoji": "🛡️"})
                 has_c = _has_cloze(p_trap) or _has_cloze(p_fix)
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(p_title)}</h2>'
@@ -1906,6 +1987,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     card_id,
                     p_dialogue,
                     pane_title="老师提醒",
+                    card_kind="pitfall",
                     progressive=len(p_dialogue) > 1,
                     initial_shown=1,
                 )
@@ -1922,8 +2004,9 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 )
                 chat_html, b_ctx = _render_dialogue_pane(
                     card_id,
-                    [{"role": "warn", "text": "做题时最容易忽略这个条件！记不清原因就点下面「? 没懂这句」，我举个反例给你看。", "cta": "", "board_step": None, "plain": ""}],
+                    [{"role": "warn", "text": "做题时最容易忽略这个条件！记不清原因就点下面「? 没懂这句」，我举个反例给你看。", "cta": "", "board_step": None, "plain": "", "emoji": "🚨"}],
                     pane_title="老师提醒",
+                    card_kind="pitfall",
                     progressive=False,
                     initial_shown=1,
                 )
@@ -1934,7 +2017,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 "pitfall",
                 "易错避坑",
                 p_title,
-                _render_split("白板 · 避坑对照", board_inner, chat_html),
+                _render_split("黑板 · 避坑对照", board_inner, chat_html),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -1954,7 +2037,8 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             qc_ans = int(qc.get("answer", 0))
             qc_exp = _to_plain_text(qc.get("explanation"))
             qc_plain = _to_plain_text(qc.get("plain"))
-            qc_lead = str(qc.get("lead") or "来个 3 秒快检！瞄一眼左边白板上的问题，凭第一直觉你选哪个？")
+            qc_lead = str(qc.get("lead") or "来个 3 秒快检！瞄一眼右边黑板上的问题，凭第一直觉你选哪个？")
+            qc_emoji = html.escape(str(qc.get("emoji") or "⚡").strip() or "⚡")
 
             opts_html = "".join(
                 f'<button type="button" class="qc-option" data-qc-id="{base.esc_attr(card_id)}" data-opt-idx="{o_idx}">'
@@ -1970,15 +2054,16 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             chat_inner = (
                 f'<div class="chat-pane quick-check-box" data-qc-id="{base.esc_attr(card_id)}" data-answer="{qc_ans}">'
                 f'<div class="pane-bar"><span class="pane-label pane-label-chat">3 秒快问快答</span></div>'
-                f'<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">师</div>'
+                f'<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">{qc_emoji}</div>'
                 f'<div class="chat-bubble-wrap"><div class="chat-bubble">{base.render_rich_block(qc_lead)}</div></div></div>'
                 f'<div class="qc-options">{opts_html}</div>'
                 f'<div class="qc-feedback" hidden>'
                 f'<div class="qc-feedback-head"><span class="qc-verdict"></span>'
-                f'<button type="button" class="sc-mini-btn qc-stuck-btn" data-card-id="{base.esc_attr(card_id)}" hidden>标记待追问</button>'
+                f'<button type="button" class="sc-mini-btn qc-stuck-btn" data-sfx="warn" data-card-id="{base.esc_attr(card_id)}" hidden>标记待追问</button>'
                 f'</div>'
                 f'<div class="qc-exp">{base.render_rich_block(qc_exp)}</div>'
                 + _render_plain_fold(qc_plain)
+                + '<button type="button" class="chat-done-hint qc-next-btn">继续下一张 →</button>'
                 + '</div></div>'
             )
             raw_qc = (
@@ -1991,7 +2076,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 "quick_check",
                 "3 秒快检",
                 qc_title,
-                _render_split("白板 · 快检题面", board_inner, chat_inner),
+                _render_split("黑板 · 快检题面", board_inner, chat_inner),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -2010,15 +2095,16 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             w_dialogue = _normalize_dialogue(w.get("dialogue")) if isinstance(w, dict) else []
             if not w_dialogue:
                 if w_cap:
-                    w_dialogue.append({"role": "teacher", "text": f"先动手拖一拖左边的滑块！{w_cap}", "cta": "", "board_step": None, "plain": ""})
+                    w_dialogue.append({"role": "teacher", "text": f"先动手拖一拖右边黑板上的滑块！{w_cap}", "cta": "", "board_step": None, "plain": "", "emoji": "🎛️"})
                 if w_plain:
-                    w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": ""})
+                    w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": "", "emoji": "💡"})
                 if not w_dialogue:
-                    w_dialogue.append({"role": "teacher", "text": "边拖左边白板上的控件边看变化，很多公式一眼就明白啦。", "cta": "", "board_step": None, "plain": ""})
+                    w_dialogue.append({"role": "teacher", "text": "边拖右边黑板上的控件边看变化，很多公式一眼就明白啦。", "cta": "", "board_step": None, "plain": "", "emoji": "👀"})
             w_chat, w_bctx = _render_dialogue_pane(
                 card_id,
                 w_dialogue,
                 pane_title="老师带你玩图",
+                card_kind="widget",
                 progressive=len(w_dialogue) > 1,
                 initial_shown=1,
             )
@@ -2028,7 +2114,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 "widget",
                 "交互实验",
                 w_title,
-                _render_split("白板 · 动手实验", w_board, w_chat),
+                _render_split("黑板 · 动手实验", w_board, w_chat),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -2037,16 +2123,18 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 bubbles_ctx=w_bctx,
             )
 
-        # Worked example cards (Left whiteboard: pinned prompt + synced derivation; Right chat: step-by-step tutor)
+        # Worked example cards (Left chat: step-by-step tutor; Right blackboard: pinned prompt + synced derivation)
         for ex_idx, ex in enumerate(u.get("examples") or [], start=1):
             ex_id = str(ex.get("id") or f"{uid}-E{ex_idx}")
             card_id = f"card-{ex_id}"
             ex_title = str(ex.get("title") or f"例题 {ex_idx}")
             ex_src = str(ex.get("source") or "")
             ex_prompt = _to_plain_text(ex.get("prompt"))
-            ex_opening = str(ex.get("opening") or "先别急着动笔，瞄一眼左边原题，想想第一步应该干嘛？想好了就点下面跟我一步步走。")
+            ex_opening = str(ex.get("opening") or "先别急着动笔，瞄一眼右边黑板上的原题，想想第一步应该干嘛？想好了就点下面跟我一步步走。")
+            ex_opening_emoji = html.escape(str(ex.get("opening_emoji") or "🧭").strip() or "🧭")
             ex_steps = ex.get("steps") or []
 
+            step_emojis = ["🔍", "✍️", "⚙️", "✅", "🎯"]
             board_steps_dom = []
             chat_steps_dom = []
             steps_ctx: list[dict[str, Any]] = []
@@ -2057,11 +2145,12 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     rsn_raw = _to_plain_text(step.get("reason"))
                     talk_raw = _to_plain_text(step.get("talk"))
                     stp_plain = _to_plain_text(step.get("plain"))
+                    stp_emoji = html.escape(str(step.get("emoji") or step_emojis[(s_idx - 1) % len(step_emojis)]).strip())
                     if not talk_raw:
                         if rsn_raw and act_raw != board_raw:
                             talk_raw = f"{rsn_raw}\n\n{act_raw}"
                         elif rsn_raw:
-                            talk_raw = f"这一步咱们这样想：{rsn_raw}（规范写法我已经写在左边白板第 {s_idx} 步啦。）"
+                            talk_raw = f"这一步咱们这样想：{rsn_raw}（规范写法我已经写在右边黑板第 {s_idx} 步啦。）"
                         else:
                             talk_raw = act_raw
                 else:
@@ -2070,6 +2159,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     rsn_raw = ""
                     talk_raw = act_raw
                     stp_plain = ""
+                    stp_emoji = step_emojis[(s_idx - 1) % len(step_emojis)]
 
                 steps_ctx.append({
                     "num": s_idx,
@@ -2087,12 +2177,12 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 )
                 chat_steps_dom.append(
                     f'<div class="chat-msg is-teacher step-row" data-step-idx="{s_idx}" hidden>'
-                    f'<div class="chat-avatar" aria-hidden="true">师</div>'
+                    f'<div class="chat-avatar" aria-hidden="true">{stp_emoji}</div>'
                     f'<div class="chat-bubble-wrap">'
                     f'<div class="chat-bubble">{base.render_rich_block(talk_raw)}</div>'
                     f'<div class="chat-bubble-foot">'
-                    f'<span class="bubble-step-tag">第 {s_idx} 步 · 已同步到白板</span>'
-                    f'<button type="button" class="step-stuck-btn" data-card-id="{base.esc_attr(card_id)}" data-step-num="{s_idx}">? 这步没懂</button>'
+                    f'<span class="bubble-step-tag">第 {s_idx} 步 · 已同步到黑板</span>'
+                    f'<button type="button" class="step-stuck-btn" data-sfx="warn" data-card-id="{base.esc_attr(card_id)}" data-step-num="{s_idx}">? 这步没懂</button>'
                     f'</div></div></div>'
                 )
 
@@ -2111,7 +2201,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
                 f'<div class="ex-prompt-pinned sc-body">{base.render_rich_block(ex_prompt)}</div>'
                 f'<div class="board-steps">'
-                f'<div class="steps-hint board-wait-hint">跟着右边老师一步步走，规范板书会同步写在这里。</div>'
+                f'<div class="steps-hint board-wait-hint">← 跟着左边老师一步步走，规范板书会同步写在这里。</div>'
                 f'{"".join(board_steps_dom)}'
                 f'</div>'
                 f'{after_html}'
@@ -2121,7 +2211,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'<div class="pane-bar"><span class="pane-label pane-label-chat">老师带你一步步做</span>'
                 f'<button type="button" class="sc-mini-btn step-all-btn">展开全部步骤</button></div>'
                 f'<div class="chat-stream">'
-                f'<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">师</div>'
+                f'<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">{ex_opening_emoji}</div>'
                 f'<div class="chat-bubble-wrap"><div class="chat-bubble">{base.render_rich_block(ex_opening)}</div></div></div>'
                 f'{"".join(chat_steps_dom)}'
                 f'</div>'
@@ -2135,7 +2225,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 "example",
                 "分步例题",
                 ex_title,
-                _render_split("白板 · 原题与板书", board_inner, chat_inner),
+                _render_split("黑板 · 原题与板书", board_inner, chat_inner),
                 unit_id=uid,
                 unit_title=utitle,
                 unit_short=ushort,
@@ -2198,7 +2288,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         '<div class="chat-pane">'
         '<div class="pane-bar"><span class="pane-label pane-label-chat">收尾与反馈</span></div>'
         '<div class="chat-stream">'
-        '<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">师</div>'
+        '<div class="chat-msg is-teacher"><div class="chat-avatar" aria-hidden="true">🎉</div>'
         '<div class="chat-bubble-wrap"><div class="chat-bubble">辛苦啦，今天就到这儿！点下面的按钮可以把全部练习、快检错题和「没听懂」清单打包复制，发给我就能马上帮你批改和答疑。</div></div></div>'
         '</div>'
         '<div class="review-stuck-box" id="review-stuck-box" hidden>'
@@ -2217,7 +2307,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         "review",
         "收尾复盘",
         "今日复盘与反馈提交",
-        _render_split("白板 · 今日小结", review_board, review_chat),
+        _render_split("黑板 · 今日小结", review_board, review_chat),
         unit_id="REVIEW",
         unit_title="收尾复盘",
         unit_short="复盘",
@@ -2281,6 +2371,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   <div class="topbar-actions">
     <button type="button" class="topbar-btn" id="open-toc-btn">目录 <span class="stuck-pill-count" id="topbar-stuck-count" hidden>0</span></button>
     <button type="button" class="topbar-btn" id="toggle-overview-btn">展开全部</button>
+    <button type="button" class="topbar-btn sound-toggle-btn" id="sound-toggle-btn" title="开启/关闭按钮音效" aria-pressed="true">🔊</button>
     <button type="button" class="topbar-btn theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
 </header>
@@ -2334,7 +2425,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     </div>
     <div class="rescue-tier" id="rescue-tier-2">
       <div class="rescue-tier-label">第 2 层 · 一键复制带完整上下文的 AI 追问提示词</div>
-      <div class="muted" style="font-size:0.84rem;">点选你卡住的点（可多选），自动打包白板原文 LaTeX 公式与这句讲解：</div>
+      <div class="muted" style="font-size:0.84rem;">点选你卡住的点（可多选），自动打包黑板原文 LaTeX 公式与这句讲解：</div>
       <div class="rescue-chips" id="rescue-chips">
         <button type="button" class="rescue-chip" data-chip="换个更通俗的大白话和生活类比再讲一遍">大白话/类比</button>
         <button type="button" class="rescue-chip" data-chip="补全每一步的中间推导细节，不要跳步">补全中间推导</button>
@@ -2409,6 +2500,143 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const rescueCustomNote = document.getElementById('rescue-custom-note');
   const rescueUnmarkBtn = document.getElementById('rescue-unmark-btn');
   const rescueCopyBtn = document.getElementById('rescue-copy-btn');
+  const soundToggleBtn = document.getElementById('sound-toggle-btn');
+
+  // Lightweight zero-dependency Web Audio synthesizer for button & warning cues
+  const SwipeAudio = (() => {
+    let ctx = null;
+    let enabled = true;
+    try {
+      const saved = localStorage.getItem('swipe-review:sound');
+      if (saved === 'off') enabled = false;
+    } catch (_e) {}
+    let lastTickAt = 0;
+
+    function getCtx() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctx) ctx = new AC();
+      if (ctx.state === 'suspended') {
+        try { ctx.resume().catch(() => {}); } catch (_e) {}
+      }
+      return ctx;
+    }
+
+    function playTone(c, type, freqStart, freqEnd, startOffset, dur, vol, useFilter) {
+      const t0 = c.currentTime + startOffset;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, t0);
+      if (freqEnd && freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
+      }
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(vol, t0 + Math.min(0.012, dur * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      if (useFilter) {
+        const filter = c.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2200, t0);
+        osc.connect(filter);
+        filter.connect(gain);
+      } else {
+        osc.connect(gain);
+      }
+      gain.connect(c.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    }
+
+    function play(kind = 'tap') {
+      if (!enabled) return;
+      try {
+        if (kind === 'tick') {
+          const now = Date.now();
+          if (now - lastTickAt < 45) return;
+          lastTickAt = now;
+        }
+        const c = getCtx();
+        if (!c) return;
+        if (kind === 'tap') {
+          playTone(c, 'sine', 580, 420, 0, 0.055, 0.08, false);
+        } else if (kind === 'step') {
+          playTone(c, 'sine', 460, 640, 0, 0.075, 0.085, false);
+        } else if (kind === 'navNext') {
+          playTone(c, 'triangle', 392, 523, 0, 0.095, 0.085, false);
+        } else if (kind === 'navPrev') {
+          playTone(c, 'triangle', 523, 392, 0, 0.095, 0.085, false);
+        } else if (kind === 'warn') {
+          // Attentive two-pulse caution tone (filtered triangle + soft sawtooth blend)
+          playTone(c, 'triangle', 740, 720, 0, 0.07, 0.11, true);
+          playTone(c, 'sawtooth', 740, 720, 0, 0.07, 0.045, true);
+          playTone(c, 'triangle', 554, 520, 0.115, 0.11, 0.12, true);
+          playTone(c, 'sawtooth', 554, 520, 0.115, 0.11, 0.05, true);
+        } else if (kind === 'success') {
+          playTone(c, 'triangle', 523, 523, 0, 0.11, 0.085, false);
+          playTone(c, 'triangle', 659, 659, 0.055, 0.12, 0.085, false);
+          playTone(c, 'triangle', 784, 784, 0.11, 0.16, 0.09, false);
+        } else if (kind === 'mid') {
+          playTone(c, 'triangle', 494, 494, 0, 0.07, 0.08, false);
+          playTone(c, 'triangle', 587, 587, 0.08, 0.09, 0.08, false);
+        } else if (kind === 'tick') {
+          playTone(c, 'sine', 800, 700, 0, 0.02, 0.035, false);
+        }
+      } catch (_e) {}
+    }
+
+    function syncButton() {
+      if (!soundToggleBtn) return;
+      soundToggleBtn.textContent = enabled ? '🔊' : '🔇';
+      soundToggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      soundToggleBtn.setAttribute('title', enabled ? '点击关闭按钮音效' : '点击开启按钮音效');
+    }
+
+    function toggle() {
+      enabled = !enabled;
+      try { localStorage.setItem('swipe-review:sound', enabled ? 'on' : 'off'); } catch (_e) {}
+      syncButton();
+      if (enabled) play('tap');
+    }
+
+    syncButton();
+    return { play, toggle, isEnabled: () => enabled };
+  })();
+
+  let lastSfxEvent = null;
+  function playSfx(kind, ev) {
+    if (ev) lastSfxEvent = ev;
+    SwipeAudio.play(kind);
+  }
+
+  if (soundToggleBtn) {
+    soundToggleBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      lastSfxEvent = ev;
+      SwipeAudio.toggle();
+    });
+  }
+
+  const WARN_SFX_SELECTOR = '.dock-btn-stuck, .card-stuck-inline, .bubble-stuck-btn, .step-stuck-btn, .qc-stuck-btn, .rescue-chip, #rescue-show-tier2-btn, [data-sfx="warn"]';
+  document.addEventListener('click', ev => {
+    if (ev === lastSfxEvent) return;
+    const target = ev.target && ev.target.closest ? ev.target.closest('button, summary, .cloze-chip, [role="button"]') : null;
+    if (!target || target === soundToggleBtn || target.disabled) return;
+    const explicit = target.dataset ? target.dataset.sfx : '';
+    if (explicit) {
+      playSfx(explicit, ev);
+    } else if (target.matches(WARN_SFX_SELECTOR)) {
+      playSfx('warn', ev);
+    } else {
+      playSfx('tap', ev);
+    }
+  });
+
+  document.addEventListener('input', ev => {
+    const t = ev.target;
+    if (t && t.tagName === 'INPUT' && t.type === 'range') SwipeAudio.play('tick');
+  });
 
   function pad2(n) { return String(n).padStart(2, '0'); }
 
@@ -2558,9 +2786,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         btn.type = 'button';
         btn.className = 'sc-mini-btn';
         btn.textContent = '回看';
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', ev => {
+          ev.stopPropagation();
           const targetIdx = cards.findIndex(c => c.dataset.cardId === id);
-          if (targetIdx >= 0) goToCard(targetIdx);
+          if (targetIdx >= 0) goToCard(targetIdx, true, ev);
         });
         row.appendChild(span);
         row.appendChild(btn);
@@ -2569,13 +2798,20 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
   }
 
-  function goToCard(idx, animate = true) {
+  function goToCard(idx, animate = true, ev = null, silent = false) {
     if (!total) return;
-    currentIdx = Math.min(Math.max(idx, 0), total - 1);
+    const prevIdx = currentIdx;
+    const nextIdx = Math.min(Math.max(idx, 0), total - 1);
+    currentIdx = nextIdx;
     state.currentIdx = currentIdx;
     state.visited[cards[currentIdx].dataset.cardId] = true;
     saveState(state);
     refreshIndicators();
+    if (!silent && nextIdx !== prevIdx) {
+      const targetKind = cards[nextIdx] ? cards[nextIdx].dataset.cardKind : '';
+      if (targetKind === 'pitfall') playSfx('warn', ev);
+      else playSfx(nextIdx > prevIdx ? 'navNext' : 'navPrev', ev);
+    }
     if (isOverview) cards[currentIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
     else centerCard(currentIdx, animate);
   }
@@ -2595,21 +2831,22 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (!isOverview) requestAnimationFrame(() => centerCard(currentIdx, false));
   }
 
-  // Click peeking strip to switch card (ignore clicks right after drag)
+  // Click peeking strip to switch card (ignore clicks right after drag or bubbled from active card inner buttons)
   let justDragged = false;
   cards.forEach((card, idx) => {
-    card.addEventListener('click', () => {
+    card.addEventListener('click', ev => {
       if (isOverview || justDragged) return;
-      if (idx !== currentIdx) goToCard(idx);
+      if (ev.target !== card) return;
+      if (idx !== currentIdx) goToCard(idx, true, ev);
     });
   });
 
-  segs.forEach(seg => seg.addEventListener('click', () => goToCard(parseInt(seg.dataset.segIdx, 10))));
+  segs.forEach(seg => seg.addEventListener('click', ev => goToCard(parseInt(seg.dataset.segIdx, 10), true, ev)));
   tocItems.forEach(item => {
-    item.addEventListener('click', () => {
+    item.addEventListener('click', ev => {
       const idx = parseInt(item.dataset.tocIdx, 10);
       closeAllDrawers();
-      goToCard(idx);
+      goToCard(idx, true, ev);
     });
   });
 
@@ -2626,15 +2863,24 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     refreshIndicators();
   });
 
-  if (prevBtn) prevBtn.addEventListener('click', () => goToCard(currentIdx - 1));
+  if (prevBtn) prevBtn.addEventListener('click', ev => goToCard(currentIdx - 1, true, ev));
   if (nextBtn) {
-    nextBtn.addEventListener('click', () => {
-      if (currentIdx >= total - 1) copyFullFeedback(nextBtn);
-      else goToCard(currentIdx + 1);
+    nextBtn.addEventListener('click', ev => {
+      if (currentIdx >= total - 1) {
+        playSfx('success', ev);
+        copyFullFeedback(nextBtn);
+      } else {
+        goToCard(currentIdx + 1, true, ev);
+      }
     });
   }
   const introStartBtn = document.getElementById('intro-start-btn');
-  if (introStartBtn) introStartBtn.addEventListener('click', () => goToCard(1));
+  if (introStartBtn) {
+    introStartBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      goToCard(1, true, ev);
+    });
+  }
   if (overviewBtn) overviewBtn.addEventListener('click', () => setOverviewMode(!isOverview));
   const reviewOvBtn = document.getElementById('review-overview-btn');
   if (reviewOvBtn) reviewOvBtn.addEventListener('click', () => setOverviewMode(!isOverview));
@@ -2675,10 +2921,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       }
     } else if (activeRescue.bubbleIdx && Array.isArray(info.bubbles)) {
       const bObj = info.bubbles.find(b => b.num === activeRescue.bubbleIdx);
-      if (info.rawText) lines.push('', '【左边白板内容】', info.rawText);
+      if (info.rawText) lines.push('', '【右边黑板内容】', info.rawText);
       if (bObj) lines.push('', `【我卡住的那句讲解（第 ${bObj.num} 句）】`, bObj.text);
     } else if (info.rawText) {
-      lines.push('', '【当前卡片白板原文】', info.rawText);
+      lines.push('', '【当前卡片黑板原文】', info.rawText);
     }
     if (info.prevTitle && info.prevSummary) {
       lines.push('', `【上一张卡摘要（供衔接参考）】${info.prevTitle}：${info.prevSummary}`);
@@ -2754,14 +3000,19 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     rescueDrawer.hidden = false;
   }
 
-  document.getElementById('rescue-got-it-btn').addEventListener('click', closeAllDrawers);
-  document.getElementById('rescue-show-tier2-btn').addEventListener('click', () => {
+  document.getElementById('rescue-got-it-btn').addEventListener('click', ev => {
+    playSfx('success', ev);
+    closeAllDrawers();
+  });
+  document.getElementById('rescue-show-tier2-btn').addEventListener('click', ev => {
+    playSfx('warn', ev);
     rescueTier2.hidden = false;
     rescuePromptPreview.value = buildRescuePrompt();
     rescueTier2.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   document.querySelectorAll('#rescue-chips .rescue-chip').forEach(ch => {
-    ch.addEventListener('click', () => {
+    ch.addEventListener('click', ev => {
+      playSfx('warn', ev);
       const val = ch.dataset.chip;
       const idx = activeRescue.chips.indexOf(val);
       if (idx >= 0) activeRescue.chips.splice(idx, 1);
@@ -2771,8 +3022,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     });
   });
   rescueCustomNote.addEventListener('input', () => { rescuePromptPreview.value = buildRescuePrompt(); });
-  rescueCopyBtn.addEventListener('click', () => {
+  rescueCopyBtn.addEventListener('click', ev => {
     if (!activeRescue.cardId) return;
+    playSfx('success', ev);
     const text = buildRescuePrompt();
     rescuePromptPreview.value = text;
     state.stuck[activeRescue.cardId] = {
@@ -2894,15 +3146,20 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
     syncDialogue(false);
     if (nextBeatBtn) {
-      nextBeatBtn.addEventListener('click', () => {
+      nextBeatBtn.addEventListener('click', ev => {
         if (shown < beats.length) {
           shown += 1;
+          const newly = beats[shown - 1];
+          playSfx(newly && newly.classList.contains('is-warn') ? 'warn' : 'step', ev);
           syncDialogue(true);
         }
       });
     }
     if (doneHintBtn) {
-      doneHintBtn.addEventListener('click', () => goToCard(currentIdx + 1));
+      doneHintBtn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+      });
     }
     if (expandBtn) {
       expandBtn.addEventListener('click', () => {
@@ -2916,6 +3173,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       advance: () => {
         if (shown < beats.length) {
           shown += 1;
+          const newly = beats[shown - 1];
+          playSfx(newly && newly.classList.contains('is-warn') ? 'warn' : 'step');
           syncDialogue(true);
           return true;
         }
@@ -2924,7 +3183,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     });
   });
 
-  // Worked examples: synced Left Whiteboard derivation + Right Chat step bubbles
+  // Worked examples: synced Left Chat step bubbles + Right Blackboard derivation
   cards.forEach(card => {
     const box = card.querySelector('.example-box');
     if (!box) return;
@@ -2963,14 +3222,20 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
     renderSteps(false);
     if (nextB) {
-      nextB.addEventListener('click', () => {
+      nextB.addEventListener('click', ev => {
         if (shown < chatRows.length) {
           shown += 1;
+          playSfx('step', ev);
           renderSteps(true);
         }
       });
     }
-    if (doneB) doneB.addEventListener('click', () => goToCard(currentIdx + 1));
+    if (doneB) {
+      doneB.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+      });
+    }
     if (allB) {
       allB.addEventListener('click', () => {
         shown = shown < chatRows.length ? chatRows.length : 0;
@@ -2983,6 +3248,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       advance: () => {
         if (shown < chatRows.length) {
           shown += 1;
+          playSfx('step');
           renderSteps(true);
           return true;
         }
@@ -2992,7 +3258,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   });
 
   // 3-second Quick Check wiring
-  function applyQuickCheck(box, selectedIdx) {
+  function applyQuickCheck(box, selectedIdx, ev = null, silent = false) {
     const qcId = box.dataset.qcId;
     const ansIdx = parseInt(box.dataset.answer, 10);
     const opts = [...box.querySelectorAll('.qc-option')];
@@ -3005,14 +3271,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (i === ansIdx) opt.classList.add('is-correct');
       else if (i === selectedIdx) opt.classList.add('is-wrong');
     });
+    const ok = selectedIdx === ansIdx;
+    if (!silent) playSfx(ok ? 'success' : 'warn', ev);
     if (fb) {
-      const ok = selectedIdx === ansIdx;
       fb.hidden = false;
       fb.classList.toggle('is-correct', ok);
       fb.classList.toggle('is-wrong', !ok);
       if (verdict) verdict.textContent = ok ? '✓ 秒答正确！' : `✗ 差一点，正确答案是 ${String.fromCharCode(65 + ansIdx)}`;
       if (stuckShortcut) stuckShortcut.hidden = ok;
-      fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (!silent) fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     state.quizAnswers[qcId] = selectedIdx;
     saveState(state);
@@ -3020,10 +3287,17 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   }
   document.querySelectorAll('.quick-check-box').forEach(box => {
     const qcId = box.dataset.qcId;
-    if (qcId in state.quizAnswers) applyQuickCheck(box, state.quizAnswers[qcId]);
+    if (qcId in state.quizAnswers) applyQuickCheck(box, state.quizAnswers[qcId], null, true);
     box.querySelectorAll('.qc-option').forEach(opt => {
-      opt.addEventListener('click', () => applyQuickCheck(box, parseInt(opt.dataset.optIdx, 10)));
+      opt.addEventListener('click', ev => applyQuickCheck(box, parseInt(opt.dataset.optIdx, 10), ev, false));
     });
+    const qcNextBtn = box.querySelector('.qc-next-btn');
+    if (qcNextBtn) {
+      qcNextBtn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+      });
+    }
   });
 
   // Exercise cards wiring (100% parity with Typst + Image + Self-eval workflow)
@@ -3032,8 +3306,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const savedEval = state.evals[id] || '';
     card.querySelectorAll('.eval-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.eval === savedEval);
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', ev => {
         const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
+        if (next === '独立做对') playSfx('success', ev);
+        else if (next === '看提示做对') playSfx('mid', ev);
+        else if (next === '卡壳/做错') playSfx('warn', ev);
+        else playSfx('tap', ev);
         if (next) state.evals[id] = next;
         else delete state.evals[id];
         saveState(state);
@@ -3117,7 +3395,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     copyText(lines.join('\n'), triggerBtn);
   }
   document.querySelectorAll('.day-copy-trigger').forEach(btn => {
-    btn.addEventListener('click', () => copyFullFeedback(btn));
+    btn.addEventListener('click', ev => {
+      playSfx('success', ev);
+      copyFullFeedback(btn);
+    });
   });
 
   // Touch & pointer horizontal swipe with drag-follow & interactive-target guard
@@ -3175,6 +3456,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (ev.key === 'Escape') {
       if (!deckDrawer.hidden || !rescueDrawer.hidden) {
         ev.preventDefault();
+        playSfx('tap');
         closeAllDrawers();
       }
       return;
@@ -3194,6 +3476,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const hiddenCloze = [...card.querySelectorAll('.cloze-chip[data-revealed="false"]')].find(el => el.offsetParent !== null);
       if (hiddenCloze) {
         hiddenCloze.dataset.revealed = 'true';
+        playSfx('tap');
         return;
       }
       const ctrl = dialogueControllers.get(card.dataset.cardId);
@@ -3206,10 +3489,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const card = cards[currentIdx];
       if (card && card.dataset.cardKind !== 'intro' && card.dataset.cardKind !== 'review') {
         ev.preventDefault();
+        playSfx('warn');
         openRescueDrawer(card.dataset.cardId, null, null);
       }
     } else if (ev.key === 'o' || ev.key === 'O') {
       ev.preventDefault();
+      playSfx('tap');
       setOverviewMode(!isOverview);
     }
   });
@@ -3257,7 +3542,7 @@ def main() -> None:
     html_out = render_day_swipe_html(data)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html_out, encoding="utf-8")
-    print(f"Rendered {args.output} (day · swipe-review v2 whiteboard+chat)")
+    print(f"Rendered {args.output} (day · swipe-review v3 teacher-left+blackboard+sfx)")
 
 
 if __name__ == "__main__":
