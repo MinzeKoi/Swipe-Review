@@ -151,7 +151,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             ],
         },
         "intro_dialogue": [
-            {"role": "teacher", "emoji": "👋", "text": "嗨，今天咱们一块儿把「定义域和双侧极限」理顺！左边我就用聊天的方式一步步带你过，右边黑板放公式和路线。"},
+            {"role": "teacher", "emoji": "👋", "text": "嗨，今天咱们一块儿把「定义域和双侧极限」理顺！左边黑板放公式和路线，右边我就用聊天的方式一步步带你过。"},
         ],
         "units": [
             {

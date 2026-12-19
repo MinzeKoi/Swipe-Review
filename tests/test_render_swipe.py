@@ -102,7 +102,7 @@ class TestSwipeDayRenderer(unittest.TestCase):
 
         check_inline_js(out)
 
-    def test_v3_left_teacher_right_blackboard_emoji_sfx_and_peeking(self) -> None:
+    def test_v3_left_blackboard_right_teacher_emoji_sfx_and_peeking(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
         out = swipe.render_day_swipe_html(data)
 
@@ -117,14 +117,14 @@ class TestSwipeDayRenderer(unittest.TestCase):
         for em in ("👋", "⚡", "🧭", "🎉"):
             self.assertIn(em, out)
 
-        # Left Teacher (.chat-pane) strictly precedes Right Blackboard (.board-pane)
+        # Left Blackboard (.board-pane) strictly precedes Right Teacher (.chat-pane)
         # on teaching cards, example cards, AND exercise cards
         concept_card = out.split('id="card-U1-concept-1"', 1)[1].split("</article>", 1)[0]
-        self.assertLess(concept_card.index("chat-pane"), concept_card.index("board-pane"))
+        self.assertLess(concept_card.index("board-pane"), concept_card.index("chat-pane"))
         example_card = out.split('id="card-E1"', 1)[1].split("</article>", 1)[0]
-        self.assertLess(example_card.index("chat-pane"), example_card.index("board-pane"))
+        self.assertLess(example_card.index("board-pane"), example_card.index("chat-pane"))
         exercise_card = out.split('data-ex-id="A1"', 1)[1].split("</article>", 1)[0]
-        self.assertLess(exercise_card.index("exercise-work-pane"), exercise_card.index("board-pane"))
+        self.assertLess(exercise_card.index("board-pane"), exercise_card.index("exercise-work-pane"))
 
         # Click-bubbling fix for "本页讲完啦" / card switching + quick-check next btn
         self.assertIn("if (ev.target !== card) return;", out)

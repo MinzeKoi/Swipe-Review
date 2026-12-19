@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Swipe-Review v3 card-deck renderer: Left Teacher + Right Blackboard + subtle peeking + Web Audio SFX.
+"""Swipe-Review v3 card-deck renderer: Left Blackboard + Right Teacher + subtle peeking + Web Audio SFX.
 
 Builds a self-contained single-file HTML page that keeps the active card centered
 with subtle tactile peeking strips (~54px desktop) of the previous/next cards at the edges.
 Desktop cards use a two-pane split layout:
-- Left pane (老师讲解 / 你的作答与自评): conversational teacher chat stream with emoji
-  avatars revealing one beat at a time (synced with right blackboard blocks), per-bubble /
-  per-step rescue triggers, instant quick checks, or the full preserved exercise workspace.
-- Right pane (黑板): dot-grid board for crisp formulas, diagrams/widgets,
+- Left pane (黑板): dot-grid board for crisp formulas, diagrams/widgets,
   pitfall contrasts, pinned problem statements, and synced board derivations.
+- Right pane (老师讲解 / 你的作答与自评): conversational teacher chat stream with emoji
+  avatars revealing one beat at a time (synced with left blackboard blocks), per-bubble /
+  per-step rescue triggers, instant quick checks, or the full preserved exercise workspace.
 """
 
 from __future__ import annotations
@@ -361,27 +361,13 @@ body.swipe-deck-mode.overview-mode {
 }
 .sc-mini-btn:hover { border-color: var(--accent); color: var(--accent); }
 
-/* Two-pane Left Conversational Tutor + Right Blackboard split */
+/* Two-pane Left Blackboard + Right Conversational Tutor split */
 .card-split {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   overflow: hidden;
-}
-.chat-pane {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 20px 26px;
-  background: var(--surface-inset);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
 }
 .board-pane {
   min-width: 0;
@@ -391,6 +377,20 @@ body.swipe-deck-mode.overview-mode {
   background-color: var(--board-bg);
   background-image: radial-gradient(var(--board-dot) 1px, transparent 1px);
   background-size: 18px 18px;
+  border-right: 1px solid var(--border);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.chat-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 26px;
+  background: var(--surface-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
@@ -413,18 +413,11 @@ body.swipe-deck-mode.overview-mode {
     flex: none;
     padding: 16px 16px 20px;
   }
-  .chat-pane {
+  .board-pane {
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
-  .board-pane {
-    border-bottom: none;
-  }
-  .swipe-card .exercise-card .board-pane {
-    order: -1;
-    border-bottom: 1px solid var(--border);
-  }
-  .swipe-card .exercise-card .chat-pane {
+  .chat-pane {
     border-bottom: none;
   }
 }
@@ -945,7 +938,7 @@ body.swipe-deck-mode.overview-mode {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
   overflow: hidden;
 }
 @media (max-width: 900px) {
@@ -1498,7 +1491,7 @@ def _render_plain_fold(plain: str, analogy: str = "") -> str:
 def _render_board_blocks_html(blocks: list[dict[str, Any]], *, has_sync_steps: bool = False) -> str:
     parts = []
     if has_sync_steps:
-        parts.append('<div class="board-wait-hint">← 板书会跟着左边老师的讲解一步步写出来，先点左侧按钮开讲吧</div>')
+        parts.append('<div class="board-wait-hint">板书会跟着右边老师的讲解一步步写出来，先点右侧按钮开讲吧 →</div>')
     for idx, b in enumerate(blocks, start=1):
         cls = "board-block"
         if b.get("accent") or (idx == 1 and not b.get("step")):
@@ -1593,11 +1586,11 @@ def _render_dialogue_pane(
 def _render_split(board_label: str, board_inner: str, chat_html: str) -> str:
     return (
         '<div class="card-split">'
-        f'{chat_html}'
         '<div class="board-pane">'
         f'<div class="pane-bar"><span class="pane-label">{html.escape(board_label)}</span></div>'
         f'{board_inner}'
         '</div>'
+        f'{chat_html}'
         '</div>'
     )
 
@@ -1636,6 +1629,20 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
 
     return f"""
 <article class="exercise-card card-split" data-ex-id="{base.esc_attr(ex_id)}">
+  <div class="board-pane">
+    <div class="pane-bar"><span class="pane-label">黑板 · 实战原题与提示</span></div>
+    <div class="ex-title-wrap" style="margin-bottom:10px;">
+      <span class="badge-id">{html.escape(ex_id)}</span>
+      <span class="pill">{html.escape(ex_type)}</span>
+      {src_pill}
+    </div>
+    <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
+    {comp_html}
+    <div class="ex-folds" style="margin-top:12px;">
+      {"".join(hint_blocks)}
+      {sol_fold}
+    </div>
+  </div>
   <div class="chat-pane exercise-work-pane">
     <div class="pane-bar"><span class="pane-label pane-label-chat">你的作答与自评</span></div>
     <div class="eval-group" role="group" aria-label="作答自评">{eval_btns}</div>
@@ -1657,21 +1664,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
         <div class="image-placeholder-hint">本题已留空占位，完成后请随 HTML 截图一并发送本题的手写 / 图片答案。</div>
       </div>
     </div>
-    <p class="muted" style="margin:6px 0 0;font-size:0.82rem;">先在草稿纸或左边写完，实在卡住了再去右边黑板点开「提示」逐条看；写完记得点上面的自评标签。</p>
-  </div>
-  <div class="board-pane">
-    <div class="pane-bar"><span class="pane-label">黑板 · 实战原题与提示</span></div>
-    <div class="ex-title-wrap" style="margin-bottom:10px;">
-      <span class="badge-id">{html.escape(ex_id)}</span>
-      <span class="pill">{html.escape(ex_type)}</span>
-      {src_pill}
-    </div>
-    <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
-    {comp_html}
-    <div class="ex-folds" style="margin-top:12px;">
-      {"".join(hint_blocks)}
-      {sol_fold}
-    </div>
+    <p class="muted" style="margin:6px 0 0;font-size:0.82rem;">先在草稿纸或右边写完，实在卡住了再去左边黑板点开「提示」逐条看；写完记得点上面的自评标签。</p>
   </div>
 </article>
 """
@@ -1771,7 +1764,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
     intro_bubbles = _normalize_dialogue(data.get("intro_dialogue"))
     if not intro_bubbles:
         intro_bubbles = [
-            {"role": "teacher", "text": f"嗨，今天咱们一块儿把《{lesson_title}》刷顺！左边我就用聊天的方式一步步带你过，右边黑板放公式、原题和板书。", "cta": "", "board_step": None, "plain": "", "emoji": "👋"},
+            {"role": "teacher", "text": f"嗨，今天咱们一块儿把《{lesson_title}》刷顺！左边黑板放公式、原题和板书，右边我就用聊天的方式一步步带你过。", "cta": "", "board_step": None, "plain": "", "emoji": "👋"},
         ]
         if goals:
             intro_bubbles.append({
@@ -1821,11 +1814,11 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         w_dialogue = _normalize_dialogue(w.get("dialogue")) if isinstance(w, dict) else []
         if not w_dialogue:
             if w_cap:
-                w_dialogue.append({"role": "teacher", "text": f"先动手试试右边黑板上的滑块！{w_cap}", "cta": "", "board_step": None, "plain": "", "emoji": "🎛️"})
+                w_dialogue.append({"role": "teacher", "text": f"先动手试试左边黑板上的滑块！{w_cap}", "cta": "", "board_step": None, "plain": "", "emoji": "🎛️"})
             if w_plain:
                 w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": "", "emoji": "💡"})
             if not w_dialogue:
-                w_dialogue.append({"role": "teacher", "text": "拖动右边黑板上的控件，看看图像和数字是怎么跟着变化的。", "cta": "", "board_step": None, "plain": "", "emoji": "👀"})
+                w_dialogue.append({"role": "teacher", "text": "拖动左边黑板上的控件，看看图像和数字是怎么跟着变化的。", "cta": "", "board_step": None, "plain": "", "emoji": "👀"})
         w_chat, w_bctx = _render_dialogue_pane(
             f"card-top-widget-{w_idx}",
             w_dialogue,
@@ -1888,7 +1881,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     if not dialogue_list:
                         dialogue_list.append({
                             "role": "teacher",
-                            "text": "先看右边黑板上的核心结论；哪一步觉得跳跃了，直接点下面的「? 没懂这句」告诉我。",
+                            "text": "先看左边黑板上的核心结论；哪一步觉得跳跃了，直接点下面的「? 没懂这句」告诉我。",
                             "cta": "",
                             "board_step": None,
                             "plain": "",
@@ -1927,7 +1920,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 legacy_bubbles = [
                     {
                         "role": "teacher",
-                        "text": "这张是旧版讲义自动切出来的板书卡～右边黑板保留了完整公式和条件。如果有哪句话太书面、没看懂，直接点下方「? 没懂这句」，我给你换大白话重讲。",
+                        "text": "这张是旧版讲义自动切出来的板书卡～左边黑板保留了完整公式和条件。如果有哪句话太书面、没看懂，直接点下方「? 没懂这句」，我给你换大白话重讲。",
                         "cta": "",
                         "board_step": None,
                         "plain": "",
@@ -1970,11 +1963,11 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 p_plain = _to_plain_text(pit.get("plain"))
                 p_dialogue = _normalize_dialogue(pit.get("dialogue"))
                 if not p_dialogue:
-                    p_dialogue.append({"role": "warn", "text": "这里考试最容易丢分！先瞄一眼右边黑板红色框里的常见踩坑写法。", "cta": "", "board_step": None, "plain": "", "emoji": "🚨"})
+                    p_dialogue.append({"role": "warn", "text": "这里考试最容易丢分！先瞄一眼左边黑板红色框里的常见踩坑写法。", "cta": "", "board_step": None, "plain": "", "emoji": "🚨"})
                     if p_plain:
                         p_dialogue.append({"role": "teacher", "text": p_plain, "cta": "", "board_step": None, "plain": "", "emoji": "⚠️"})
                     elif p_fix:
-                        p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套右边黑板绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": "", "emoji": "🛡️"})
+                        p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套左边黑板绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": "", "emoji": "🛡️"})
                 has_c = _has_cloze(p_trap) or _has_cloze(p_fix)
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(p_title)}</h2>'
@@ -2037,7 +2030,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             qc_ans = int(qc.get("answer", 0))
             qc_exp = _to_plain_text(qc.get("explanation"))
             qc_plain = _to_plain_text(qc.get("plain"))
-            qc_lead = str(qc.get("lead") or "来个 3 秒快检！瞄一眼右边黑板上的问题，凭第一直觉你选哪个？")
+            qc_lead = str(qc.get("lead") or "来个 3 秒快检！瞄一眼左边黑板上的问题，凭第一直觉你选哪个？")
             qc_emoji = html.escape(str(qc.get("emoji") or "⚡").strip() or "⚡")
 
             opts_html = "".join(
@@ -2095,11 +2088,11 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             w_dialogue = _normalize_dialogue(w.get("dialogue")) if isinstance(w, dict) else []
             if not w_dialogue:
                 if w_cap:
-                    w_dialogue.append({"role": "teacher", "text": f"先动手拖一拖右边黑板上的滑块！{w_cap}", "cta": "", "board_step": None, "plain": "", "emoji": "🎛️"})
+                    w_dialogue.append({"role": "teacher", "text": f"先动手拖一拖左边黑板上的滑块！{w_cap}", "cta": "", "board_step": None, "plain": "", "emoji": "🎛️"})
                 if w_plain:
                     w_dialogue.append({"role": "tip", "text": w_plain, "cta": "", "board_step": None, "plain": "", "emoji": "💡"})
                 if not w_dialogue:
-                    w_dialogue.append({"role": "teacher", "text": "边拖右边黑板上的控件边看变化，很多公式一眼就明白啦。", "cta": "", "board_step": None, "plain": "", "emoji": "👀"})
+                    w_dialogue.append({"role": "teacher", "text": "边拖左边黑板上的控件边看变化，很多公式一眼就明白啦。", "cta": "", "board_step": None, "plain": "", "emoji": "👀"})
             w_chat, w_bctx = _render_dialogue_pane(
                 card_id,
                 w_dialogue,
@@ -2123,14 +2116,14 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 bubbles_ctx=w_bctx,
             )
 
-        # Worked example cards (Left chat: step-by-step tutor; Right blackboard: pinned prompt + synced derivation)
+        # Worked example cards (Left blackboard: pinned prompt + synced derivation; Right chat: step-by-step tutor)
         for ex_idx, ex in enumerate(u.get("examples") or [], start=1):
             ex_id = str(ex.get("id") or f"{uid}-E{ex_idx}")
             card_id = f"card-{ex_id}"
             ex_title = str(ex.get("title") or f"例题 {ex_idx}")
             ex_src = str(ex.get("source") or "")
             ex_prompt = _to_plain_text(ex.get("prompt"))
-            ex_opening = str(ex.get("opening") or "先别急着动笔，瞄一眼右边黑板上的原题，想想第一步应该干嘛？想好了就点下面跟我一步步走。")
+            ex_opening = str(ex.get("opening") or "先别急着动笔，瞄一眼左边黑板上的原题，想想第一步应该干嘛？想好了就点下面跟我一步步走。")
             ex_opening_emoji = html.escape(str(ex.get("opening_emoji") or "🧭").strip() or "🧭")
             ex_steps = ex.get("steps") or []
 
@@ -2150,7 +2143,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                         if rsn_raw and act_raw != board_raw:
                             talk_raw = f"{rsn_raw}\n\n{act_raw}"
                         elif rsn_raw:
-                            talk_raw = f"这一步咱们这样想：{rsn_raw}（规范写法我已经写在右边黑板第 {s_idx} 步啦。）"
+                            talk_raw = f"这一步咱们这样想：{rsn_raw}（规范写法我已经写在左边黑板第 {s_idx} 步啦。）"
                         else:
                             talk_raw = act_raw
                 else:
@@ -2201,7 +2194,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
                 f'<div class="ex-prompt-pinned sc-body">{base.render_rich_block(ex_prompt)}</div>'
                 f'<div class="board-steps">'
-                f'<div class="steps-hint board-wait-hint">← 跟着左边老师一步步走，规范板书会同步写在这里。</div>'
+                f'<div class="steps-hint board-wait-hint">跟着右边老师一步步走，规范板书会同步写在这里 →</div>'
                 f'{"".join(board_steps_dom)}'
                 f'</div>'
                 f'{after_html}'
@@ -2921,7 +2914,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       }
     } else if (activeRescue.bubbleIdx && Array.isArray(info.bubbles)) {
       const bObj = info.bubbles.find(b => b.num === activeRescue.bubbleIdx);
-      if (info.rawText) lines.push('', '【右边黑板内容】', info.rawText);
+      if (info.rawText) lines.push('', '【左边黑板内容】', info.rawText);
       if (bObj) lines.push('', `【我卡住的那句讲解（第 ${bObj.num} 句）】`, bObj.text);
     } else if (info.rawText) {
       lines.push('', '【当前卡片黑板原文】', info.rawText);
