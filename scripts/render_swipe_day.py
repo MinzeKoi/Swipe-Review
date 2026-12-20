@@ -28,6 +28,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import render_study_html as base  # noqa: E402
 
 BOLD_PREFIX_RE = re.compile(r"^\*\*([^*]{2,42})\*\*\s*[：:]\s*")
+LANDSCAPE_COMPACT_MQ = "(orientation: landscape) and (min-width: 560px) and (max-width: 1024px) and (max-height: 560px)"
 
 SWIPE_CSS = r"""
 :root {
@@ -426,102 +427,6 @@ body.swipe-deck-mode.overview-mode {
   .sc-head { padding: 10px 14px; }
   .topbar-brand { display: none; }
   .hide-sm { display: none !important; }
-}
-#landscape-zen-pill { display: none; }
-@media (orientation: landscape) and (min-width: 560px) and (max-height: 560px) {
-  :root {
-    --topbar-h: 38px;
-    --segbar-h: 10px;
-    --dock-h: 44px;
-    --peek-inset: 28px;
-    --card-gap: 10px;
-    --card-w: calc(100vw - var(--peek-inset));
-  }
-  :root.landscape-zen {
-    --topbar-h: 0px;
-    --segbar-h: 5px;
-    --dock-h: 0px;
-    --peek-inset: 14px;
-    --card-gap: 8px;
-    --card-w: calc(100vw - var(--peek-inset));
-  }
-  .swipe-topbar { padding: 0 10px; gap: 6px; }
-  .topbar-brand { display: none; }
-  .topbar-title { font-size: 0.84rem; }
-  .topbar-counter { font-size: 0.74rem; padding: 2px 7px; }
-  .topbar-btn { padding: 3px 9px; font-size: 0.75rem; }
-  .deck-segbar { padding: 0 10px; }
-  .deck-track { padding: 4px 0 6px; }
-  .swipe-card { border-radius: 14px; }
-  .sc-head { padding: 5px 12px; gap: 4px 8px; }
-  .card-split { grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr); }
-  .board-pane,
-  .chat-pane { padding: 10px 12px 16px; font-size: 0.92rem; }
-  .pane-bar { margin-bottom: 8px; padding-bottom: 5px; }
-  .swipe-dock { gap: 8px; padding: 0 10px; }
-  .dock-btn { height: 32px; padding: 0 12px; font-size: 0.8rem; }
-  .dock-btn-next { min-width: 96px; }
-
-  /* Immersive landscape (Zen) mode */
-  html.landscape-zen body:not(.overview-mode) .swipe-topbar,
-  html.landscape-zen body:not(.overview-mode) .swipe-dock { display: none; }
-  html.landscape-zen .deck-segbar { padding: 0 6px; gap: 3px; }
-  html.landscape-zen .deck-seg { height: 3px; }
-  html.landscape-zen .deck-seg.is-current { height: 4px; }
-  html.landscape-zen .deck-track { padding: 2px 0 3px; }
-  html.landscape-zen .swipe-card { border-radius: 10px; }
-  html.landscape-zen .sc-head { padding: 3px 10px; gap: 4px 6px; }
-  html.landscape-zen .sc-index,
-  html.landscape-zen .sc-kind,
-  html.landscape-zen .sc-stuck-tag,
-  html.landscape-zen .sc-mini-btn { font-size: 0.68rem; padding: 1px 7px; }
-  html.landscape-zen body:not(.overview-mode) .board-pane,
-  html.landscape-zen body:not(.overview-mode) .chat-pane {
-    padding: 7px 11px 38px;
-    font-size: 0.9rem;
-    line-height: 1.55;
-  }
-  html.landscape-zen .pane-bar { margin-bottom: 5px; padding-bottom: 3px; }
-  html.landscape-zen .pane-label { font-size: 0.72rem; }
-  html.landscape-zen .sc-title { font-size: 0.98rem; margin: 0 0 6px; }
-
-  #landscape-zen-pill,
-  .landscape-zen-pill {
-    display: flex;
-    position: fixed;
-    right: 10px;
-    bottom: 6px;
-    z-index: 45;
-    gap: 4px;
-    align-items: center;
-    padding: 3px 5px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--surface-elevated) 84%, transparent);
-    border: 1px solid var(--border);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    box-shadow: var(--shadow);
-  }
-  html:not(.landscape-zen) #landscape-zen-pill {
-    left: 8px;
-    right: auto;
-  }
-  html:not(.landscape-zen) .zen-nav-btn { display: none; }
-  .zen-pill-btn {
-    appearance: none;
-    border: none;
-    background: transparent;
-    color: var(--text);
-    border-radius: 999px;
-    padding: 3px 8px;
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.2;
-    font-family: inherit;
-    cursor: pointer;
-  }
-  .zen-pill-btn:hover { color: var(--accent); }
-  .zen-pill-btn:active { background: var(--accent-soft); }
 }
 
 .pane-bar {
@@ -1399,6 +1304,107 @@ body.overview-mode .deck-segbar {
   display: none !important;
 }
 
+.landscape-zen-pill { display: none; }
+@media __LANDSCAPE_COMPACT_MQ__ {
+  :root {
+    --topbar-h: 38px;
+    --segbar-h: 10px;
+    --dock-h: 44px;
+    --peek-inset: 28px;
+    --card-gap: 10px;
+    --card-w: calc(min(100vw, var(--viewport-max-w)) - var(--peek-inset));
+  }
+  html.landscape-zen body:not(.overview-mode) {
+    --topbar-h: 0px;
+    --segbar-h: 5px;
+    --dock-h: 0px;
+    --peek-inset: 14px;
+    --card-gap: 8px;
+    --card-w: calc(min(100vw, var(--viewport-max-w)) - var(--peek-inset));
+    --stage-h: calc(100dvh - var(--topbar-h) - var(--segbar-h) - var(--dock-h));
+  }
+  .swipe-topbar { padding: 0 10px; gap: 6px; }
+  .topbar-brand { display: none; }
+  .topbar-title { font-size: 0.84rem; }
+  .topbar-counter { font-size: 0.74rem; padding: 2px 7px; }
+  .topbar-btn { padding: 3px 9px; font-size: 0.75rem; }
+  .deck-segbar { padding: 0 10px; }
+  body:not(.overview-mode) .deck-track { padding: 4px 0 6px; }
+  .swipe-card { border-radius: 14px; }
+  .sc-head { padding: 5px 12px; gap: 4px 8px; }
+  .card-split { grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr); }
+  .board-pane,
+  .chat-pane { padding: 10px 12px 16px; font-size: 0.92rem; }
+  .pane-bar { margin-bottom: 8px; padding-bottom: 5px; }
+  .swipe-dock { gap: 8px; padding: 0 10px; }
+  .dock-btn { height: 32px; padding: 0 12px; font-size: 0.8rem; }
+  .dock-btn-next { min-width: 96px; }
+
+  /* Immersive landscape (Zen) mode */
+  html.landscape-zen body:not(.overview-mode) .swipe-topbar,
+  html.landscape-zen body:not(.overview-mode) .swipe-dock { display: none; }
+  html.landscape-zen body:not(.overview-mode) .deck-segbar { padding: 0 6px; gap: 3px; }
+  html.landscape-zen body:not(.overview-mode) .deck-seg { height: 3px; }
+  html.landscape-zen body:not(.overview-mode) .deck-seg.is-current { height: 4px; }
+  html.landscape-zen body:not(.overview-mode) .deck-track { padding: 2px 0 3px; }
+  html.landscape-zen body:not(.overview-mode) .swipe-card { border-radius: 10px; }
+  html.landscape-zen body:not(.overview-mode) .sc-head { padding: 3px 10px; gap: 4px 6px; }
+  html.landscape-zen body:not(.overview-mode) .sc-index,
+  html.landscape-zen body:not(.overview-mode) .sc-kind,
+  html.landscape-zen body:not(.overview-mode) .sc-stuck-tag,
+  html.landscape-zen body:not(.overview-mode) .sc-mini-btn { font-size: 0.68rem; padding: 1px 7px; }
+  html.landscape-zen body:not(.overview-mode) .board-pane,
+  html.landscape-zen body:not(.overview-mode) .chat-pane {
+    padding: 7px 11px 42px;
+    font-size: 0.9rem;
+    line-height: 1.55;
+  }
+  html.landscape-zen body:not(.overview-mode) .pane-bar { margin-bottom: 5px; padding-bottom: 3px; }
+  html.landscape-zen body:not(.overview-mode) .pane-label { font-size: 0.72rem; }
+  html.landscape-zen body:not(.overview-mode) .sc-title { font-size: 0.98rem; margin: 0 0 6px; }
+
+  .landscape-zen-pill {
+    display: flex;
+    position: fixed;
+    right: 10px;
+    bottom: 6px;
+    z-index: 45;
+    gap: 4px;
+    align-items: center;
+    padding: 3px 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface-elevated) 84%, transparent);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: var(--shadow);
+  }
+  body.overview-mode .landscape-zen-pill { display: none !important; }
+  html:not(.landscape-zen) .zen-nav-btn { display: none; }
+  .zen-pill-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .zen-pill-btn[hidden] { display: none; }
+  .zen-pill-btn:disabled { opacity: 0.36; cursor: not-allowed; }
+  .zen-pill-btn:hover:not(:disabled) { color: var(--accent); }
+  .zen-pill-btn:active:not(:disabled) { background: var(--accent-soft); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner {
     transition: none !important;
@@ -1406,6 +1412,7 @@ body.overview-mode .deck-segbar {
   .is-just-revealed { animation: none !important; }
 }
 """
+SWIPE_CSS = SWIPE_CSS.replace("__LANDSCAPE_COMPACT_MQ__", LANDSCAPE_COMPACT_MQ)
 
 
 def _extract_legacy_title(text: str, fallback: str) -> str:
@@ -2481,11 +2488,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   <button type="button" class="dock-btn dock-btn-next" id="dock-next-btn">开始刷卡 →</button>
 </footer>
 
-<div id="landscape-zen-pill" class="landscape-zen-pill" aria-label="横屏快捷栏">
-  <button type="button" class="zen-pill-btn zen-nav-btn" id="zen-prev-btn" title="上一张">‹</button>
-  <button type="button" class="zen-pill-btn zen-nav-btn" id="zen-next-btn" title="下一张">›</button>
-  <button type="button" class="zen-pill-btn" id="zen-fs-btn" title="全屏/退出全屏">⛶</button>
-  <button type="button" class="zen-pill-btn" id="zen-toggle-btn" title="展开/收起工具栏">☰</button>
+<div id="landscape-zen-pill" class="landscape-zen-pill" role="toolbar" aria-label="横屏快捷栏">
+  <button type="button" class="zen-pill-btn zen-nav-btn" id="zen-prev-btn" title="上一张" aria-label="上一张">‹</button>
+  <button type="button" class="zen-pill-btn zen-nav-btn" id="zen-next-btn" title="下一张" aria-label="下一张">›</button>
+  <button type="button" class="zen-pill-btn" id="zen-fs-btn" title="进入全屏" aria-label="切换全屏" aria-pressed="false">⛶</button>
+  <button type="button" class="zen-pill-btn" id="zen-toggle-btn" title="展开工具栏" aria-label="展开或收起工具栏" aria-pressed="false">☰</button>
 </div>
 
 <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
@@ -2580,6 +2587,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const counterEl = document.getElementById('topbar-counter');
   const prevBtn = document.getElementById('dock-prev-btn');
   const nextBtn = document.getElementById('dock-next-btn');
+  const zenPrevBtn = document.getElementById('zen-prev-btn');
+  const zenNextBtn = document.getElementById('zen-next-btn');
+  const zenFsBtn = document.getElementById('zen-fs-btn');
+  const zenToggleBtn = document.getElementById('zen-toggle-btn');
   const stuckBtn = document.getElementById('dock-stuck-btn');
   const overviewBtn = document.getElementById('toggle-overview-btn');
   const topStuckCount = document.getElementById('topbar-stuck-count');
@@ -2831,6 +2842,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     });
 
     if (prevBtn) prevBtn.disabled = currentIdx === 0;
+    if (zenPrevBtn) zenPrevBtn.disabled = currentIdx === 0;
+    if (zenNextBtn) zenNextBtn.disabled = currentIdx >= total - 1;
     if (nextBtn) {
       if (currentIdx === 0 && total > 1) nextBtn.textContent = '开始刷卡 →';
       else if (currentIdx >= total - 1) nextBtn.textContent = '复制今日反馈';
@@ -3603,44 +3616,64 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   });
 
   // Mobile landscape immersive (Zen) mode controller
-  const zenPrevBtn = document.getElementById('zen-prev-btn');
-  const zenNextBtn = document.getElementById('zen-next-btn');
-  const zenFsBtn = document.getElementById('zen-fs-btn');
-  const zenToggleBtn = document.getElementById('zen-toggle-btn');
-  const landscapeMq = window.matchMedia('(orientation: landscape) and (min-width: 560px) and (max-height: 560px)');
+  const landscapeMq = window.matchMedia('__LANDSCAPE_COMPACT_MQ__');
+  const canZenFullscreen = Boolean(
+    (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+    (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)
+  );
+  if (zenFsBtn && !canZenFullscreen) zenFsBtn.hidden = true;
   let userExitedZen = false;
   function isZenFullscreen() {
     return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   }
-  function syncZenUi() {
+  function syncZenUi(recenter = true) {
     const on = document.documentElement.classList.contains('landscape-zen');
-    if (zenToggleBtn) zenToggleBtn.textContent = on ? '☰' : '收起';
-    if (zenFsBtn) zenFsBtn.textContent = isZenFullscreen() ? '⤢' : '⛶';
-    requestAnimationFrame(() => { if (!isOverview) centerCard(currentIdx, false); });
+    if (zenToggleBtn) {
+      zenToggleBtn.textContent = on ? '☰' : '收起';
+      zenToggleBtn.setAttribute('aria-pressed', on ? 'false' : 'true');
+      zenToggleBtn.setAttribute('title', on ? '展开工具栏' : '收起工具栏');
+    }
+    if (zenFsBtn) {
+      const fs = isZenFullscreen();
+      zenFsBtn.textContent = fs ? '⤢' : '⛶';
+      zenFsBtn.setAttribute('aria-pressed', fs ? 'true' : 'false');
+      zenFsBtn.setAttribute('title', fs ? '退出全屏' : '进入全屏');
+    }
+    if (recenter) {
+      requestAnimationFrame(() => { if (!isOverview) centerCard(currentIdx, false); });
+    }
   }
-  function applyZenForViewport() {
+  function applyZenForViewport(recenter = true) {
     if (landscapeMq.matches && !userExitedZen) {
       document.documentElement.classList.add('landscape-zen');
     } else if (!landscapeMq.matches) {
       document.documentElement.classList.remove('landscape-zen');
     }
-    syncZenUi();
+    syncZenUi(recenter);
   }
   if (landscapeMq.addEventListener) {
-    landscapeMq.addEventListener('change', applyZenForViewport);
+    landscapeMq.addEventListener('change', () => applyZenForViewport(true));
   } else if (landscapeMq.addListener) {
-    landscapeMq.addListener(applyZenForViewport);
+    landscapeMq.addListener(() => applyZenForViewport(true));
   }
-  if (zenPrevBtn) zenPrevBtn.addEventListener('click', () => prevBtn.click());
-  if (zenNextBtn) zenNextBtn.addEventListener('click', () => nextBtn.click());
+  if (zenPrevBtn) {
+    zenPrevBtn.addEventListener('click', ev => {
+      if (currentIdx > 0) goToCard(currentIdx - 1, true, ev);
+    });
+  }
+  if (zenNextBtn) {
+    zenNextBtn.addEventListener('click', ev => {
+      if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+    });
+  }
   if (zenToggleBtn) {
     zenToggleBtn.addEventListener('click', () => {
       document.documentElement.classList.toggle('landscape-zen');
       userExitedZen = !document.documentElement.classList.contains('landscape-zen');
-      syncZenUi();
+      syncZenUi(true);
     });
   }
-  if (zenFsBtn) {
+  if (zenFsBtn && canZenFullscreen) {
     zenFsBtn.addEventListener('click', async () => {
       try {
         if (isZenFullscreen()) {
@@ -3652,13 +3685,13 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
           else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
         }
       } catch (_) {} finally {
-        syncZenUi();
+        syncZenUi(true);
       }
     });
   }
-  document.addEventListener('fullscreenchange', syncZenUi);
-  document.addEventListener('webkitfullscreenchange', syncZenUi);
-  applyZenForViewport();
+  document.addEventListener('fullscreenchange', () => syncZenUi(true));
+  document.addEventListener('webkitfullscreenchange', () => syncZenUi(true));
+  applyZenForViewport(false);
 
   // Initial render
   state.visited[cards[currentIdx].dataset.cardId] = true;
@@ -3668,6 +3701,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   requestAnimationFrame(() => centerCard(currentIdx, false));
 })();
 """
+    script = script.replace("__LANDSCAPE_COMPACT_MQ__", LANDSCAPE_COMPACT_MQ)
     return body, script
 
 
