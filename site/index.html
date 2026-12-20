@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Swipe-Review 交互式卡片流课程在线试用站：理科（双侧极限与连续性）与文科（毛概导论高频节点与定语辨析）双示例体验。">
+  <title>Swipe-Review · 在线交互试用站</title>
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem('swipe-review:theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch (_e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #F7F6F2;
+      --surface: #FFFFFF;
+      --surface-soft: #F1EFE9;
+      --surface-card: #FCFBF8;
+      --board-bg: #FCFBF8;
+      --board-dot: rgba(47, 82, 65, 0.11);
+      --border: #DFDDD4;
+      --text: #222B26;
+      --muted: #66726B;
+      --accent: #2F5241;
+      --accent-strong: #234032;
+      --accent-soft: #E6EFEA;
+      --warn: #A95A42;
+      --warn-soft: #F8EAE5;
+      --amber: #9A6B2F;
+      --amber-soft: #FAF1E2;
+      --cloze-bg: #E6EFEA;
+      --cloze-border: #8EB09D;
+      --shadow: 0 2px 12px rgba(34, 43, 38, 0.05);
+      --shadow-hover: 0 14px 34px rgba(47, 82, 65, 0.12);
+      --radius: 18px;
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #141816;
+      --surface: #1D2320;
+      --surface-soft: #252D29;
+      --surface-card: #202723;
+      --board-bg: #171D1A;
+      --board-dot: rgba(140, 198, 165, 0.12);
+      --border: #333E38;
+      --text: #E9EDE9;
+      --muted: #9BA8A1;
+      --accent: #6BB38C;
+      --accent-strong: #87C9A5;
+      --accent-soft: rgba(107, 179, 140, 0.16);
+      --warn: #E2856B;
+      --warn-soft: rgba(226, 133, 107, 0.16);
+      --amber: #E5AE59;
+      --amber-soft: rgba(229, 174, 89, 0.16);
+      --cloze-bg: rgba(107, 179, 140, 0.18);
+      --cloze-border: rgba(107, 179, 140, 0.55);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.30);
+      --shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.48);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--accent-soft) 58%, transparent) 0%, transparent 42%),
+        radial-gradient(circle at 92% 100%, color-mix(in srgb, var(--amber-soft) 45%, transparent) 0%, transparent 38%),
+        var(--bg);
+      color: var(--text);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .topbar {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 20px 24px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      letter-spacing: 0.01em;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .brand-tag {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .btn-ghost:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .btn-icon {
+      padding: 6px 10px;
+      min-width: 36px;
+      justify-content: center;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 40px 24px 36px;
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 32px;
+    }
+
+    .hero {
+      max-width: 720px;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .hero-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+      line-height: 1.24;
+      letter-spacing: -0.02em;
+    }
+
+    .hero-sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(0.98rem, 1.5vw, 1.08rem);
+      line-height: 1.7;
+    }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .demo-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+
+    .demo-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-hover);
+      border-color: color-mix(in srgb, var(--card-accent, var(--accent)) 50%, var(--border));
+    }
+
+    .demo-card:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .demo-card--humanities {
+      --card-accent: var(--warn);
+      --card-accent-soft: var(--warn-soft);
+      --card-dot: rgba(169, 90, 66, 0.13);
+    }
+
+    :root[data-theme="dark"] .demo-card--humanities {
+      --card-dot: rgba(226, 133, 107, 0.16);
+    }
+
+    .card-board-preview {
+      padding: 18px 22px 16px;
+      background-color: var(--board-bg);
+      background-image: radial-gradient(var(--card-dot, var(--board-dot)) 1.15px, transparent 1.15px);
+      background-size: 16px 16px;
+      border-bottom: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .track-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--card-accent, var(--accent));
+      background: var(--card-accent-soft, var(--accent-soft));
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .meta-count {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .preview-strip {
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 13px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .preview-formula {
+      font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+      font-size: 0.96rem;
+      letter-spacing: 0.01em;
+    }
+
+    .mini-cloze {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: var(--cloze-bg);
+      border: 1px dashed var(--cloze-border);
+      color: var(--accent);
+    }
+
+    .demo-card--humanities .mini-cloze {
+      background: var(--warn-soft);
+      border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+      color: var(--warn);
+    }
+
+    .card-body {
+      padding: 20px 22px 22px;
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      gap: 14px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 1.24rem;
+      line-height: 1.35;
+      letter-spacing: -0.01em;
+    }
+
+    .card-desc {
+      margin: 0;
+      font-size: 0.93rem;
+      color: var(--muted);
+    }
+
+    .highlight-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .highlight-chip {
+      font-size: 0.81rem;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px 11px;
+    }
+
+    .card-cta-row {
+      margin-top: auto;
+      padding-top: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .cta-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      background: var(--card-accent, var(--accent));
+      color: #FFFFFF;
+      transition: filter 0.16s ease, gap 0.16s ease;
+    }
+
+    :root[data-theme="dark"] .cta-btn {
+      color: #121B16;
+    }
+
+    .demo-card:hover .cta-btn {
+      filter: brightness(1.06);
+      gap: 9px;
+    }
+
+    .cta-hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .site-footer {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 16px 24px 28px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 20px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .tips-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+    }
+
+    .tips-label {
+      font-weight: 700;
+      color: var(--text);
+      margin-right: 2px;
+    }
+
+    .tip-pill {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.78rem;
+      color: var(--text);
+    }
+
+    .map-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 600;
+      color: var(--accent);
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+      padding-bottom: 1px;
+      white-space: nowrap;
+      transition: border-color 0.16s ease;
+    }
+
+    .map-link:hover {
+      border-bottom-color: var(--accent);
+    }
+
+    @media (max-width: 760px) {
+      .topbar {
+        padding: 16px 16px 0;
+      }
+      .brand-tag {
+        display: none;
+      }
+      .container {
+        padding: 28px 16px 28px;
+        gap: 24px;
+        justify-content: flex-start;
+      }
+      .card-grid {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+      .site-footer {
+        padding: 16px 16px 24px;
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .demo-card,
+      .btn-ghost,
+      .cta-btn,
+      .map-link {
+        transition: none;
+      }
+      .demo-card:hover {
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Swipe-Review 试用站首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="4" width="12" height="16" rx="2.5"></rect>
+          <path d="M2.5 7v10"></path>
+          <path d="M21.5 7v10"></path>
+        </svg>
+      </span>
+      <span>Swipe-Review</span>
+      <span class="brand-tag">Live Demo</span>
+    </a>
+
+    <nav class="topbar-actions" aria-label="站点操作">
+      <a class="btn-ghost" href="https://github.com/MinzeKoi/Swipe-Review" target="_blank" rel="noopener noreferrer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"></path>
+        </svg>
+        <span>返回 GitHub 仓库</span>
+      </a>
+      <button type="button" class="btn-ghost btn-icon" data-theme-toggle aria-label="切换深色主题" title="切换深色主题">🌓</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-eyebrow"><span class="hero-dot" aria-hidden="true"></span>单文件零依赖 · 离线可打开 · 左黑板 + 右老师对话</div>
+      <h1 id="hero-title">选一叠卡片，直接坐进安静的自习室</h1>
+      <p class="hero-sub">把厚重的 PDF 和长讲义拆成左右露边的交互式 HTML 课程——公式推导能刷，文科背诵辨析也能手机躺着刷。</p>
+    </section>
+
+    <section class="card-grid" aria-label="示例课程入口">
+      <a class="demo-card" href="./stem.html">
+        <div class="card-board-preview">
+          <div class="card-top-row">
+            <span class="track-pill">📐 理科示例 · 高等数学</span>
+            <span class="meta-count">14 张卡 · 45 min</span>
+          </div>
+          <div class="preview-strip preview-formula" aria-hidden="true">
+            <span>lim<sub>x→x₀⁻</sub> f(x) =</span>
+            <span class="mini-cloze">点击揭晓</span>
+            <span>= A</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div>
+            <h2 class="card-title">双侧极限、分段点与连续性</h2>
+            <p class="card-desc">完整覆盖 8 类卡片：概念、避坑、快检、交互实验、分步例题、Typst 练习与复盘。</p>
+          </div>
+          <ul class="highlight-list" aria-label="理科示例亮点">
+            <li class="highlight-chip">双栏板书联动</li>
+            <li class="highlight-chip">公式内挖空 \swipeCloze</li>
+            <li class="highlight-chip">函数滑块交互图</li>
+          </ul>
+          <div class="card-cta-row">
+            <span class="cta-btn">开始体验 <span aria-hidden="true">→</span></span>
+            <span class="cta-hint">含例题与变式练习</span>
+          </div>
+        </div>
+      </a>
+
+      <a class="demo-card demo-card--humanities" href="./humanities.html">
+        <div class="card-board-preview">
+          <div class="card-top-row">
+            <span class="track-pill">📖 文科示例 · 毛概导论</span>
+            <span class="meta-count">15 张卡 · 15 min</span>
+          </div>
+          <div class="preview-strip" aria-hidden="true">
+            <span>1938 六届六中全会最先提出</span>
+            <span class="mini-cloze">点击揭晓</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div>
+            <h2 class="card-title">高频节点、定语辨析与材料拆解</h2>
+            <p class="card-desc">手机躺着也能顺口溜速刷：时间轴挖空、易混帽子对照、5 道情形快检与三步案例拆解。</p>
+          </div>
+          <ul class="highlight-list" aria-label="文科示例亮点">
+            <li class="highlight-chip">要件/定语挖空记忆</li>
+            <li class="highlight-chip">易混避坑对照</li>
+            <li class="highlight-chip">情形快检与案例拆解</li>
+          </ul>
+          <div class="card-cta-row">
+            <span class="cta-btn">开始体验 <span aria-hidden="true">→</span></span>
+            <span class="cta-hint">碎片背诵友好</span>
+          </div>
+        </div>
+      </a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="tips-row" aria-label="试用推荐操作">
+      <span class="tips-label">试用推荐：</span>
+      <span class="tip-pill">点挖空</span>
+      <span class="tip-pill">开音效 🔊</span>
+      <span class="tip-pill">点 ? 没懂这句</span>
+      <span class="tip-pill">切暗色 🌓</span>
+      <span class="tip-pill">手机横屏全屏模式</span>
+    </div>
+    <a class="map-link" href="./summary-map.svg">查看复盘导图示例 (SVG) <span aria-hidden="true">→</span></a>
+  </footer>
+
+  <script>
+    (() => {
+      function applyTheme(theme) {
+        const next = theme === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem('swipe-review:theme', next); } catch (_e) {}
+        document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+          btn.textContent = next === 'dark' ? '☀️' : '🌓';
+          const label = next === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+          btn.setAttribute('aria-label', label);
+          btn.setAttribute('title', label);
+        });
+      }
+
+      const initial = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+      applyTheme(initial);
+
+      document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+          applyTheme(cur === 'dark' ? 'light' : 'dark');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

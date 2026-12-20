@@ -436,5 +436,60 @@ class TestSwipeDayRenderer(unittest.TestCase):
             check_inline_js(out)
 
 
+class TestDemoSiteAssets(unittest.TestCase):
+    def test_stem_example_showcases_math_cloze_and_theme_aware_widget(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+
+        self.assertIn(r"{\swipeCloze{\lim_{x \to x_0^+} f(x)}}", out)
+        m = CTX_DATA_RE.search(out)
+        self.assertIsNotNone(m)
+        ctx = json.loads(m.group(1).replace("<\\/", "</"))
+        self.assertIn(r"==\lim_{x \to x_0^+} f(x)==", ctx["card-U1-concept-2"]["rawText"])
+
+        widget_html = data["units"][0]["widgets"][0]["html"]
+        for hard in ("#fff", "#DFDDD4", "#2F5241", "#A95A42"):
+            self.assertNotIn(hard, widget_html, f"Widget should use CSS variables instead of {hard}")
+        for var in ("var(--surface)", "var(--border)", "var(--accent)", "var(--warn)", "var(--muted)", "var(--text)"):
+            self.assertIn(var, widget_html)
+        self.assertIn(":root[data-theme='dark'] .custom-widget #w-svg", widget_html)
+        self.assertIn("(() => {", widget_html)
+
+    def test_humanities_example_renders_clean_public_deck(self) -> None:
+        raw = (ROOT / "examples" / "day-lesson-humanities.json").read_text(encoding="utf-8")
+        for forbidden in ("study.hxdevlab.xyz", "红灯", "二刷", "保及格", "/home/", "/Users/", "obsidian://"):
+            self.assertNotIn(forbidden, raw)
+
+        data = json.loads(raw)
+        out = swipe.render_day_swipe_html(data)
+        for kind in ("intro", "concept", "pitfall", "quick_check", "example", "review"):
+            self.assertIn(f'data-card-kind="{kind}"', out, f"Missing humanities card kind: {kind}")
+        self.assertNotIn(">师<", out)
+        self.assertIn('class="cloze-chip"', out)
+
+        m = CTX_DATA_RE.search(out)
+        self.assertIsNotNone(m)
+        ctx = json.loads(m.group(1).replace("<\\/", "</"))
+        self.assertEqual(len(ctx), 15)
+        self.assertIn("==马克思主义中国化==", ctx["card-U1-concept-1"]["rawText"])
+        check_inline_js(out)
+
+    def test_demo_homepage_links_theme_sync_and_valid_js(self) -> None:
+        homepage = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        for required in (
+            'href="./stem.html"',
+            'href="./humanities.html"',
+            'href="./summary-map.svg"',
+            'href="https://github.com/MinzeKoi/Swipe-Review"',
+            "swipe-review:theme",
+            "data-theme-toggle",
+            "prefers-color-scheme: dark",
+            "prefers-reduced-motion",
+            "\\swipeCloze",
+        ):
+            self.assertIn(required, homepage, f"Missing homepage marker: {required}")
+        check_inline_js(homepage)
+
+
 if __name__ == "__main__":
     unittest.main()
