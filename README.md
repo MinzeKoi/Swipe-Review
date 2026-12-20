@@ -10,7 +10,7 @@
 
 **把厚厚的 PDF 和长讲义，拆成一叠能左右滑的交互式 HTML 课程。**
 
-[快速体验](#快速体验) · [卡片画廊](#打开页面就像坐进一间安静的自习室) · [安装 Skill](#安装为-ai-agent-skill) · [脚本与快捷键](#脚本一览) · [致谢与许可](#致谢与许可证)
+[快速体验](#快速体验) · [卡片画廊](#打开页面就像坐进一间安静的自习室) · [安装 Skill](#安装为-ai-agent-skill) · [脚本与快捷键](#脚本一览) · [参与贡献](#参与贡献) · [致谢与许可](#致谢与许可证)
 
 <br>
 
@@ -18,9 +18,10 @@
 <img src="https://img.shields.io/badge/HTML_Renderer-零第三方依赖-4B7A62" alt="HTML 渲染零第三方依赖">
 <img src="https://img.shields.io/badge/Layout-Niri_露边卡片流-52645A" alt="Niri 露边卡片流">
 <img src="https://img.shields.io/badge/SFX-Web_Audio_合成-A95A42" alt="Web Audio 合成音效">
+<a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MinzeKoi/Swipe-Review/ci.yml?branch=main&label=CI&color=2F5241&logo=githubactions&logoColor=white" alt="CI 状态"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3D5A4B" alt="MIT 许可证"></a>
 
-<sub>单文件自包含 HTML · <a href="examples/day-lesson.json">示例课程 JSON</a> · <a href="references/html-export.md">Schema 规范</a> · <a href="references/daily-study.md">拆卡原则</a> · <a href="UPSTREAM.md">演进说明</a></sub>
+<sub>单文件自包含 HTML · <a href="examples/day-lesson.json">示例课程 JSON</a> · <a href="references/html-export.md">Schema 规范</a> · <a href="references/daily-study.md">拆卡原则</a> · <a href="UPSTREAM.md">演进说明</a> · <a href="CONTRIBUTING.md">参与贡献</a></sub>
 
 </div>
 
@@ -216,6 +217,19 @@ python3 -m unittest discover -s tests -v
 ```
 
 </details>
+
+## 参与贡献
+
+欢迎一起完善 Swipe-Review！无论是改进卡片交互与样式、修复公式/挖空与渲染脚本、打磨 Skill 拆卡提示词、补充原创示例课程 JSON，还是反馈使用中的小痛点，都非常欢迎。
+
+- **有功能建议？** 欢迎直接提 [Issue](https://github.com/MinzeKoi/Swipe-Review/issues/new)，标题开头用 `【功能建议】` 标注即可。
+- **想提 PR 或使用 AI 代理协同开发？** 请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md) 了解本地验证命令和设计红线。
+
+## 贡献者
+
+<a href="https://github.com/MinzeKoi/Swipe-Review/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=MinzeKoi/Swipe-Review" alt="Swipe-Review 贡献者" />
+</a>
 
 ## Star History
 
