@@ -1,0 +1,66 @@
+name: Deploy Demo Site to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "scripts/**"
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build static demo site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build demo HTML and summary map
+        run: |
+          mkdir -p _site
+          cp site/index.html _site/index.html
+          python3 scripts/render_swipe_day.py examples/day-lesson.json _site/stem.html
+          python3 scripts/render_swipe_day.py examples/day-lesson-humanities.json _site/humanities.html
+          python3 scripts/render_summary_map.py examples/summary-map.json _site/summary-map.svg
+          test -s _site/index.html && test -s _site/stem.html && test -s _site/humanities.html && test -s _site/summary-map.svg
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

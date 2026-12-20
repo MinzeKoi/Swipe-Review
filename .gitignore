@@ -3,5 +3,6 @@ __pycache__/
 *$py.class
 .DS_Store
 demo/
+_site/
 .venv/
 *.tmp.html
