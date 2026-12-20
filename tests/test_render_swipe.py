@@ -168,6 +168,48 @@ class TestSwipeDayRenderer(unittest.TestCase):
         self.assertIn("boardStep", ctx["card-U1-concept-1"]["bubbles"][0])
         self.assertEqual(ctx["card-U1-concept-1"]["bubbles"][0]["boardStep"], 1)
 
+    def test_mobile_landscape_split_and_zen_mode_contract(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+
+        # Split collapse applies only to portrait or very narrow viewports (both card & exercise rules)
+        collapse_mq = "@media (max-width: 900px) and (orientation: portrait), (max-width: 559px)"
+        self.assertEqual(out.count(collapse_mq), 2)
+
+        # Compact landscape media query is bounded to mobile widths and placed AFTER baseline overrides
+        mq = swipe.LANDSCAPE_COMPACT_MQ
+        self.assertIn("(max-width: 1024px)", mq)
+        mq_header = f"@media {mq}"
+        mq_pos = out.index(mq_header)
+        for anchor in (
+            ".pane-bar {",
+            ".swipe-dock {",
+            ".dock-btn {",
+            ".dock-btn-next {",
+            "body.overview-mode .deck-segbar {",
+        ):
+            self.assertLess(out.index(anchor), mq_pos, f"Expected {anchor!r} before compact landscape media query")
+
+        # Overview mode remains unaffected and hides the floating Zen pill
+        self.assertNotIn(":root.landscape-zen", out)
+        self.assertIn("html.landscape-zen body:not(.overview-mode)", out)
+        self.assertIn("body.overview-mode .landscape-zen-pill { display: none !important; }", out)
+        self.assertNotIn("html:not(.landscape-zen) #landscape-zen-pill", out)
+        self.assertIn("calc(min(100vw, var(--viewport-max-w)) - var(--peek-inset))", out[mq_pos:])
+
+        # Accessibility & JS controller hygiene
+        self.assertIn('id="landscape-zen-pill" class="landscape-zen-pill" role="toolbar"', out)
+        self.assertIn('id="zen-fs-btn" title="进入全屏" aria-label="切换全屏" aria-pressed="false"', out)
+        self.assertIn('id="zen-toggle-btn" title="展开工具栏" aria-label="展开或收起工具栏" aria-pressed="false"', out)
+        self.assertIn("document.fullscreenEnabled", out)
+        self.assertIn("zenPrevBtn.disabled = currentIdx === 0", out)
+        self.assertIn("zenNextBtn.disabled = currentIdx >= total - 1", out)
+        self.assertNotIn("prevBtn.click()", out)
+        self.assertNotIn("nextBtn.click()", out)
+        self.assertNotIn("__LANDSCAPE_COMPACT_MQ__", out)
+
+        check_inline_js(out)
+
     def test_legacy_daily_json_backward_compatibility(self) -> None:
         legacy = {
             "kind": "day",
