@@ -82,7 +82,7 @@ python3 -m unittest discover -s tests -v
 ## 分支、Issue 与 PR 规范
 
 - **分支命名**：基于 `origin/main` 切出新分支，按改动类型命名为 `feat/...`、`fix/...`、`docs/...` 或 `skill/...`。
-- **禁止直推 `main`**：所有改动均通过 Pull Request 提交，创建 PR 后等待人工审阅与 CI 通过，不要自行合并。
+- **PR 与推送方式**：外部贡献者及较大功能改动通过 Pull Request 提交，待审阅与 CI 通过后合并；仓库维护者的小改动或文档更新可直接推送 `main`。
 - **提交与 PR 标题**：PR 采用 Squash 合并。提交信息与 PR 标题推荐使用 Conventional Commits 前缀（`feat:` / `fix:` / `docs:` / `test:` / `refactor:`），中英皆可、言简意赅。
 - **PR 正文**：说明修改原因与本地验证方式；涉及界面、布局或主题变动时请附截图；关联 Issue 使用 `Closes #123`。
 - **Issue 规范**：功能建议类 Issue 标题开头使用 `【功能建议】` 标注；Bug 反馈请附上脱敏的最小可复现片段或公式原文。
