@@ -10,10 +10,11 @@
 
 **把厚厚的 PDF 和长讲义，拆成一叠能左右滑的交互式 HTML 课程。**
 
-[快速体验](#快速体验) · [卡片画廊](#打开页面就像坐进一间安静的自习室) · [安装 Skill](#安装为-ai-agent-skill) · [脚本与快捷键](#脚本一览) · [参与贡献](#参与贡献) · [致谢与许可](#致谢与许可证)
+[在线试用](https://minzekoi.github.io/Swipe-Review/) · [快速体验](#快速体验) · [卡片画廊](#打开页面就像坐进一间安静的自习室) · [安装 Skill](#安装为-ai-agent-skill) · [脚本与快捷键](#脚本一览) · [参与贡献](#参与贡献) · [致谢与许可](#致谢与许可证)
 
 <br>
 
+<a href="https://minzekoi.github.io/Swipe-Review/"><img src="https://img.shields.io/badge/Live_Demo-在线试用-2F5241?logo=githubpages&logoColor=white" alt="在线试用"></a>
 <img src="https://img.shields.io/badge/Python-3.10%2B-2F5241?logo=python&logoColor=white" alt="Python 3.10+">
 <img src="https://img.shields.io/badge/HTML_Renderer-零第三方依赖-4B7A62" alt="HTML 渲染零第三方依赖">
 <img src="https://img.shields.io/badge/Layout-Niri_露边卡片流-52645A" alt="Niri 露边卡片流">
@@ -21,7 +22,7 @@
 <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MinzeKoi/Swipe-Review/ci.yml?branch=main&label=CI&color=2F5241&logo=githubactions&logoColor=white" alt="CI 状态"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3D5A4B" alt="MIT 许可证"></a>
 
-<sub>单文件自包含 HTML · <a href="examples/day-lesson.json">示例课程 JSON</a> · <a href="references/html-export.md">Schema 规范</a> · <a href="references/daily-study.md">拆卡原则</a> · <a href="UPSTREAM.md">演进说明</a> · <a href="CONTRIBUTING.md">参与贡献</a></sub>
+<sub>单文件自包含 HTML · <a href="examples/day-lesson.json">理科示例 JSON</a> · <a href="examples/day-lesson-humanities.json">文科示例 JSON</a> · <a href="references/html-export.md">Schema 规范</a> · <a href="references/daily-study.md">拆卡原则</a> · <a href="UPSTREAM.md">演进说明</a> · <a href="CONTRIBUTING.md">参与贡献</a></sub>
 
 </div>
 
@@ -132,7 +133,7 @@
 <details>
 <summary>还有哪些小细节？</summary>
 
-- **主动回忆挖空**：用 `==关键词==` 或 `==$LaTeX$==` 包成遮罩胶囊，点击或按 `Space` 逐个揭晓；行内代码里的 `a == b` 和块级公式不会误判。
+- **主动回忆挖空**：支持 `==关键词==`、`==$LaTeX$==` 以及公式内部 `$$... ==关键项== ...$$`（通过 `\swipeCloze` 渲染），点击或按 `Space` 逐个揭晓；行内代码里的 `a == b` 和单独的 `==` 不会误判。
 - **向下兼容旧版 JSON**：原有 `good-learning` 每日课程 JSON 不用改字段，直接渲染为左黑板 + 右对话卡片流。
 - **动效无障碍**：支持 `prefers-reduced-motion`，关掉系统动效后自动收敛过渡动画。
 - **纯净公式上下文**：每张卡的原始 Markdown/LaTeX 单独写入 `#deck-context-data` JSON 块，复制追问提示词时不会混入 KaTeX 渲染噪声。
@@ -141,13 +142,27 @@
 
 ## 快速体验
 
+### 在线试用（无需安装，打开即滑）
+
+直接访问 [GitHub Pages 试用站](https://minzekoi.github.io/Swipe-Review/)（随 `main` 分支自动构建部署）：
+
+- **[理科示例 · 双侧极限、分段点与连续性（14 卡）](https://minzekoi.github.io/Swipe-Review/stem.html)** — 双栏板书联动、公式内挖空 `\swipeCloze`、函数滑块交互图、Typst 练习与收尾复盘
+- **[文科示例 · 毛概导论高频节点与定语辨析（15 卡）](https://minzekoi.github.io/Swipe-Review/humanities.html)** — 要件/定语挖空记忆、易混避坑对照、5 道情形快检与三步材料案例拆解
+- **[总结复盘导图示例（SVG）](https://minzekoi.github.io/Swipe-Review/summary-map.svg)** — 由 `render_summary_map.py` 导出的可编辑 SVG
+
+### 本地渲染
+
 只需 Python 3.10+，渲染 HTML 不需要装任何第三方包：
 
 ```bash
+# 理科示例（14 张卡片，含交互实验、例题与练习）
 python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
+
+# 文科示例（15 张卡片，含易混避坑、快检与案例拆解）
+python3 scripts/render_swipe_day.py examples/day-lesson-humanities.json demo/day-humanities.html
 ```
 
-用浏览器打开 `demo/day-demo.html`，就能亲手滑完示例里的全部 14 张卡片（导览、概念、避坑、3 秒快检、交互实验、分步例题、实战练习、收尾复盘）。
+用浏览器直接打开生成的单文件 HTML 即可离线体验。
 
 > 如需使用 `render_summary_map.py` 额外导出 PNG 导图，请安装 `requirements.txt` 中的 `Pillow>=9.1`。
 
