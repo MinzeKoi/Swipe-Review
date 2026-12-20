@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify toolchain
+        run: python3 --version && node --version
+
+      - name: Run unit tests (with inline JS check)
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Smoke test example renderers
+        run: |
+          python3 scripts/render_swipe_day.py examples/day-lesson.json /tmp/ci-day-demo.html
+          python3 scripts/render_study_html.py examples/day-lesson.json /tmp/ci-day-unified.html --kind day
+          python3 scripts/render_summary_map.py examples/summary-map.json /tmp/ci-summary-map.svg
+          test -s /tmp/ci-day-demo.html
+          test -s /tmp/ci-day-unified.html
+          test -s /tmp/ci-summary-map.svg
