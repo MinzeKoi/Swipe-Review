@@ -20,8 +20,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+CLOZE_SPAN_RE = re.compile(r"==[^=\n](?:[^\n]*?[^=\n])?==")
 MATH_OR_CODE_RE = re.compile(r"(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|`[^`\n]+?`)")
-CLOZE_GUARD_RE = re.compile(r"(\$\$[\s\S]+?\$\$|`[^`\n]+?`|==[^=\n](?:[^\n]*?[^=\n])?==)")
+CLOZE_GUARD_RE = re.compile(
+    r"(`[^`\n]+?`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|==[^=\n](?:[^\n]*?[^=\n])?==)"
+)
 INLINE_MD_RE = re.compile(r"(\*\*[^*]+?\*\*|\*[^*\n]+?\*|\[[^\]]+\]\([^)]*\))")
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
 ORDERED_RE = re.compile(r"^(\d+)[.．]\s+(.*)$")
@@ -315,6 +318,49 @@ def as_paragraphs(value: Any) -> list[str]:
     return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
 
 
+def _has_balanced_braces(text: str) -> bool:
+    depth = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                return False
+            i += 2
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+        i += 1
+    return depth == 0
+
+
+def _preprocess_math_clozes(math_token: str) -> str:
+    """Convert ==...== clozes inside $...$ / $$...$$ into \\swipeCloze{...}."""
+    if math_token.startswith("$$") and math_token.endswith("$$") and len(math_token) >= 4:
+        delim = "$$"
+        body = math_token[2:-2]
+    elif math_token.startswith("$") and math_token.endswith("$") and len(math_token) >= 2:
+        delim = "$"
+        body = math_token[1:-1]
+    else:
+        return math_token
+    if "==" not in body:
+        return math_token
+
+    def replace_cloze(match: re.Match[str]) -> str:
+        inner = match.group(0)[2:-2].strip()
+        if not inner or not _has_balanced_braces(inner):
+            return match.group(0)
+        return f"{{\\swipeCloze{{{inner}}}}}"
+
+    return f"{delim}{CLOZE_SPAN_RE.sub(replace_cloze, body)}{delim}"
+
+
 def _render_inline_no_cloze(text: str) -> str:
     """Render inline markdown while keeping $...$, $$...$$, and `...` intact."""
     out: list[str] = []
@@ -336,17 +382,19 @@ def _render_inline_no_cloze(text: str) -> str:
 def render_inline(text: str) -> str:
     """Render inline markdown, math, code, and interactive ==cloze== spans.
 
-    Display math ($$...$$) and inline code (`...`) are matched alongside
-    ==...== in one top-level pass so equality signs inside code or display
-    math are never misread as cloze markers, while ==$...$== safely wraps
-    inline LaTeX formulas.
+    Inline code (`...`), display math ($$...$$), inline math ($...$), and
+    ==...== are matched in one top-level pass so:
+    - code such as `a == b` is never treated as a cloze marker,
+    - outer ==$...$== wraps the whole inline formula as a cloze chip, and
+    - inner ==...== inside $...$ / $$...$$ becomes \\swipeCloze{...} without
+      splitting math delimiters.
     """
     out: list[str] = []
     pos = 0
     for match in CLOZE_GUARD_RE.finditer(text):
         out.append(_render_inline_no_cloze(text[pos : match.start()]))
         token = match.group(0)
-        if token.startswith("==") and token.endswith("==") and len(token) > 4:
+        if token.startswith("==") and token.endswith("==") and len(token) > 4 and token[2:-2].strip():
             inner = _render_inline_no_cloze(token[2:-2])
             out.append(
                 '<span class="cloze-chip" role="button" tabindex="0" '
@@ -356,8 +404,11 @@ def render_inline(text: str) -> str:
             )
         elif token.startswith("`") and token.endswith("`"):
             out.append(f"<code>{html.escape(token[1:-1], quote=False)}</code>")
+        elif token.startswith("$"):
+            processed = _preprocess_math_clozes(token)
+            out.append(f'<span class="math-tex">{html.escape(processed, quote=False)}</span>')
         else:
-            out.append(f'<span class="math-tex">{html.escape(token, quote=False)}</span>')
+            out.append(html.escape(token, quote=False))
         pos = match.end()
     out.append(_render_inline_no_cloze(text[pos:]))
     return "".join(out)
@@ -424,7 +475,7 @@ def render_rich_block(value: Any) -> str:
             i += 1
             continue
 
-        if line.startswith("$$"):
+        if line.startswith("$$") and (line == "$$" or line.count("$$") == 1 or line.endswith("$$")):
             flush_para()
             close_list()
             block = [line]
@@ -436,7 +487,7 @@ def render_rich_block(value: Any) -> str:
                     if nxt.endswith("$$"):
                         break
                     i += 1
-            math_text = "\n".join(block)
+            math_text = _preprocess_math_clozes("\n".join(block))
             out.append(f'<div class="math-block">{html.escape(math_text, quote=False)}</div>')
             i += 1
             continue
@@ -1831,6 +1882,28 @@ a:hover { border-bottom-color: var(--accent); }
 .cloze-chip[data-revealed="true"] .cloze-inner {
   filter: none; opacity: 1;
 }
+.katex .cloze-chip.cloze-math {
+  display: inline-block;
+  vertical-align: baseline;
+  padding: 0.06em 0.36em;
+  margin: 0 0.14em;
+  border-radius: 6px;
+  line-height: 1.15;
+  text-align: center;
+}
+.katex .cloze-chip.cloze-math[data-revealed="false"] {
+  min-width: 2.8em;
+}
+.katex .cloze-chip.cloze-math .cloze-inner {
+  display: inline-block;
+}
+.katex .cloze-chip.cloze-math[data-revealed="false"]::after {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-style: normal;
+  font-size: 0.72rem;
+  line-height: 1;
+  white-space: nowrap;
+}
 .theme-toggle-btn { padding: 4px 10px; font-size: 0.9rem; line-height: 1.2; }
 .badge-id, .btn-primary, .chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active, .mode-btn.active {
   color: #fff;
@@ -2030,6 +2103,39 @@ def build_html(
     function refreshAllTypstPreviews() {{
       document.querySelectorAll('.scratch-input').forEach(ta => renderTypstPreview(ta));
     }}
+    const SWIPE_KATEX_OPTIONS = {{
+      delimiters: [
+        {{ left: '$$', right: '$$', display: true }},
+        {{ left: '$', right: '$', display: false }}
+      ],
+      throwOnError: false,
+      strict: errorCode => (errorCode === 'htmlExtension' ? 'ignore' : 'warn'),
+      trust: ctx => Boolean(
+        ctx &&
+        ctx.command === '\\\\htmlClass' &&
+        (ctx.class === 'cloze-chip cloze-math' || ctx.class === 'cloze-inner')
+      ),
+      macros: {{
+        '\\\\swipeCloze': '\\\\htmlClass{{cloze-chip cloze-math}}{{\\\\htmlClass{{cloze-inner}}{{#1}}}}'
+      }}
+    }};
+    function hydrateMathClozes(root) {{
+      const scope = root && root.querySelectorAll ? root : document;
+      scope.querySelectorAll('.katex-html .cloze-chip.cloze-math').forEach(chip => {{
+        if (!chip.hasAttribute('data-revealed')) chip.dataset.revealed = 'false';
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('tabindex', '0');
+        chip.setAttribute('aria-label', '点击揭晓挖空内容');
+        chip.setAttribute('title', '点击揭晓（或按空格）');
+      }});
+    }}
+    window.renderSwipeMath = function(el) {{
+      const target = el || document.body;
+      if (typeof renderMathInElement === 'function') {{
+        renderMathInElement(target, SWIPE_KATEX_OPTIONS);
+      }}
+      hydrateMathClozes(target);
+    }};
     document.addEventListener('DOMContentLoaded', () => {{
       applySwipeTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
       document.querySelectorAll('[data-theme-toggle]').forEach(btn => {{
@@ -2051,15 +2157,7 @@ def build_html(
         ev.preventDefault();
         chip.click();
       }});
-      if (typeof renderMathInElement === 'function') {{
-        renderMathInElement(document.body, {{
-          delimiters: [
-            {{ left: '$$', right: '$$', display: true }},
-            {{ left: '$', right: '$', display: false }}
-          ],
-          throwOnError: false
-        }});
-      }}
+      window.renderSwipeMath(document.body);
       refreshAllTypstPreviews();
     }});
     {page_script}

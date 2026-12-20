@@ -1803,6 +1803,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         prev_summary = ""
         if prev_ctx.get("rawText"):
             prev_summary = re.sub(r"\s+", " ", prev_ctx["rawText"]).strip()[:140]
+        detected_clozes = ('class="cloze-chip"' in split_html) or ('\\swipeCloze{' in split_html)
         cards.append({
             "id": card_id,
             "kind": kind,
@@ -1812,7 +1813,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             "unit_id": unit_id,
             "unit_title": unit_title,
             "unit_short": unit_short,
-            "has_clozes": has_clozes,
+            "has_clozes": detected_clozes,
         })
         ctx: dict[str, Any] = {
             "id": card_id,
@@ -2748,7 +2749,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   function pad2(n) { return String(n).padStart(2, '0'); }
 
   function renderMathSafe(el) {
-    if (!el || typeof renderMathInElement !== 'function') return;
+    if (!el) return;
+    if (typeof window.renderSwipeMath === 'function') {
+      window.renderSwipeMath(el);
+      return;
+    }
+    if (typeof renderMathInElement !== 'function') return;
     renderMathInElement(el, {
       delimiters: [
         { left: '$$', right: '$$', display: true },

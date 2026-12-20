@@ -68,6 +68,133 @@ class TestClozeAndInline(unittest.TestCase):
         self.assertEqual(out.count('class="cloze-chip"'), 1)
         self.assertIn("&lt; 1", out)
 
+    def test_inline_math_with_multiple_clozes_stays_single_math_span(self) -> None:
+        sample = (
+            r"$U = U_0 \implies E = \frac{U_0}{d} = ==E_0== \implies "
+            r"D = \varepsilon_0\varepsilon_r E_0 = ==\varepsilon_r D_0== \implies "
+            r"\sigma = \varepsilon_r\sigma_0$"
+        )
+        out = study.render_inline(sample)
+        self.assertEqual(out.count('<span class="math-tex">'), 1)
+        self.assertEqual(out.count('class="cloze-chip"'), 0)
+        self.assertIn(r"{\swipeCloze{E_0}}", out)
+        self.assertIn(r"{\swipeCloze{\varepsilon_r D_0}}", out)
+
+    def test_display_math_clozes_in_block_and_inline(self) -> None:
+        gauss_1 = r"$$\oint_S \vec{E}\cdot d\vec{S} = \frac{1}{\varepsilon_0}\sum(q_0 + == q' == )$$"
+        out_1 = study.render_rich_block(gauss_1)
+        self.assertIn('<div class="math-block">', out_1)
+        self.assertIn(r"{\swipeCloze{q'}}", out_1)
+        self.assertNotIn("==", out_1)
+
+        gauss_2a = r"$$\oint_S \vec{D}\cdot d\vec{S} = == \sum q_0 ==$$"
+        gauss_2b = r"$$\oint_S \vec{D}\cdot d\vec{S} === \sum q_0 ==$$"
+        for src, expected in (
+            (gauss_2a, r"= {\swipeCloze{\sum q_0}}"),
+            (gauss_2b, r"={\swipeCloze{\sum q_0}}"),
+        ):
+            blk = study.render_rich_block(src)
+            inl = study.render_inline(src)
+            self.assertIn(expected, blk)
+            self.assertIn(expected, inl)
+            self.assertNotIn("===", blk)
+            self.assertNotIn("==", blk)
+
+        inv_deriv = (
+            r"$$(f^{-1})'(y) = ==\frac{1}{f'(x)}==,\qquad "
+            r"(f^{-1})''(y) = ==-\frac{f''(x)}{[f'(x)]^3}==$$"
+        )
+        out_inv = study.render_rich_block(inv_deriv)
+        self.assertIn(r"{\swipeCloze{\frac{1}{f'(x)}}}", out_inv)
+        self.assertIn(r"{\swipeCloze{-\frac{f''(x)}{[f'(x)]^3}}}", out_inv)
+
+    def test_math_cloze_structural_mixed_and_guardrails(self) -> None:
+        # Structural LaTeX & HTML escaping inside math cloze
+        self.assertIn(r"\frac{{\swipeCloze{U_0}}}{d}", study.render_inline(r"$\frac{==U_0==}{d}$"))
+        self.assertIn(r"e^{{\swipeCloze{-\lambda t}}}", study.render_inline(r"$e^{==-\lambda t==}$"))
+        self.assertIn(r"$x &lt; {\swipeCloze{1}}$", study.render_inline(r"$x < ==1==$"))
+
+        # Mixed outer ==$...$== and inner $... ==...==$ in one sentence
+        mixed = r"条件 ==$a = b$== 且 $c = ==d==$"
+        out_mixed = study.render_inline(mixed)
+        self.assertEqual(out_mixed.count('class="cloze-chip"'), 1)
+        self.assertIn('<span class="math-tex">$a = b$</span>', out_mixed)
+        self.assertIn(r'<span class="math-tex">$c = {\swipeCloze{d}}$</span>', out_mixed)
+
+        # Guardrails: lone ==, inline code, whitespace-only, unbalanced braces, trailing backslash
+        self.assertIn("$$x == y$$", study.render_rich_block("$$x == y$$"))
+        self.assertIn("$a == b$", study.render_inline("$a == b$"))
+        self.assertIn("<code>a == b == c</code>", study.render_inline("`a == b == c`"))
+        self.assertEqual(study.render_inline("==   ==").count("cloze-chip"), 0)
+        unbalanced = study.render_rich_block(r"$$\frac{==1}{2==}$$")
+        self.assertNotIn(r"\swipeCloze", unbalanced)
+        self.assertIn(r"==1}{2==", unbalanced)
+        trailing_bs = study.render_rich_block(r"$$==a\==$$")
+        self.assertNotIn(r"\swipeCloze", trailing_bs)
+        self.assertIn(r"==a\==", trailing_bs)
+
+        # Trailing prose after closing $$ on same line falls through to render_inline
+        trailing_prose = study.render_rich_block(r"$$x = ==1==$$ 且文字 ==重点==")
+        self.assertIn('<span class="math-tex">', trailing_prose)
+        self.assertIn(r"{\swipeCloze{1}}", trailing_prose)
+        self.assertIn('class="cloze-chip"', trailing_prose)
+
+    def test_day_swipe_math_only_clozes_enable_toggle_and_katex_options(self) -> None:
+        lesson = {
+            "kind": "day",
+            "doc_id": "math-cloze-test",
+            "title": "公式挖空测试",
+            "date": "2026-12-19",
+            "mode": "复习",
+            "duration": "10 分钟",
+            "goals": ["验证公式内挖空"],
+            "prerequisites": [],
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "单元 1",
+                    "explanation": [
+                        {
+                            "title": "高斯定理",
+                            "board": [
+                                {
+                                    "label": "核心公式",
+                                    "content": r"$$\oint_S \vec{D}\cdot d\vec{S} = ==\sum q_0==$$",
+                                }
+                            ],
+                            "dialogue": [
+                                {"role": "teacher", "text": "试试点击公式里的挖空！"}
+                            ],
+                        },
+                        {
+                            "title": "代码防误判",
+                            "board": [
+                                {
+                                    "label": "代码",
+                                    "content": "比较表达式 `a == b == c` 不应显示挖空按钮。",
+                                }
+                            ],
+                            "dialogue": [
+                                {"role": "teacher", "text": "这里没有挖空。"}
+                            ],
+                        },
+                    ],
+                }
+            ],
+            "review_points": [],
+        }
+        out = swipe.render_day_swipe_html(lesson)
+        card1 = out.split('id="card-U1-concept-1"', 1)[1].split("</article>", 1)[0]
+        card2 = out.split('id="card-U1-concept-2"', 1)[1].split("</article>", 1)[0]
+        self.assertIn("card-cloze-toggle", card1)
+        self.assertIn(r"{\swipeCloze{\sum q_0}}", card1)
+        self.assertNotIn("card-cloze-toggle", card2)
+
+        for marker in ("SWIPE_KATEX_OPTIONS", "hydrateMathClozes", "'\\\\swipeCloze'", "'\\\\htmlClass'"):
+            self.assertIn(marker, out, f"Missing KaTeX cloze marker: {marker}")
+
+        check_inline_js(out)
+
 
 class TestSwipeDayRenderer(unittest.TestCase):
     def test_example_lesson_renders_all_eight_card_types_and_valid_js(self) -> None:
