@@ -27,7 +27,7 @@ CLOZE_GUARD_RE = re.compile(
 )
 INLINE_MD_RE = re.compile(r"(\*\*[^*]+?\*\*|\*[^*\n]+?\*|\[[^\]]+\]\([^)]*\))")
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
-ORDERED_RE = re.compile(r"^(\d+)[.．]\s+(.*)$")
+ORDERED_RE = re.compile(r"^(\d+)(?:\.\s+|．\s*)(.*)$")
 UNORDERED_RE = re.compile(r"^[-*]\s+(.*)$")
 TABLE_SEP_RE = re.compile(r"^:?-{2,}:?$")
 
@@ -471,7 +471,17 @@ def render_rich_block(value: Any) -> str:
         line = lines[i].strip()
         if not line:
             flush_para()
-            close_list()
+            if list_tag:
+                j = i + 1
+                while j < len(lines) and not lines[j].strip():
+                    j += 1
+                next_line = lines[j].strip() if j < len(lines) else ""
+                keep_list = (
+                    (list_tag == "ul" and bool(UNORDERED_RE.match(next_line)))
+                    or (list_tag == "ol" and bool(ORDERED_RE.match(next_line)))
+                )
+                if not keep_list:
+                    close_list()
             i += 1
             continue
 
@@ -518,7 +528,11 @@ def render_rich_block(value: Any) -> str:
             target = "ul" if um else "ol"
             if list_tag != target:
                 close_list()
-                out.append(f"<{target}>")
+                if target == "ol":
+                    start_num = int(om.group(1))
+                    out.append(f'<ol start="{start_num}">' if start_num != 1 else "<ol>")
+                else:
+                    out.append("<ul>")
                 list_tag = target
             content = um.group(1) if um else om.group(2)
             out.append(f"<li>{render_inline(content)}</li>")
@@ -1058,6 +1072,7 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
     <div class="answer-mode-bar" role="group" aria-label="作答方式">
       <span class="answer-mode-label">作答方式：</span>
       <button type="button" class="mode-btn active" data-mode="typst">Typst 输入</button>
+      <button type="button" class="mode-btn" data-mode="latex">LaTeX 输入</button>
       <button type="button" class="mode-btn" data-mode="image">答案在图片上</button>
     </div>
     <div class="typst-pane">
@@ -1252,11 +1267,10 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
     const ta = card.querySelector('.scratch-input');
     if (ta) {
       ta.value = state.drafts[id] || '';
-      renderTypstPreview(ta);
       ta.addEventListener('input', () => {
         state.drafts[id] = ta.value;
         saveState(state);
-        renderTypstPreview(ta);
+        renderFormulaPreview(ta);
       });
     }
 
@@ -1264,18 +1278,34 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
     const imgPlaceholder = card.querySelector('.image-answer-placeholder');
     const modeBtns = [...card.querySelectorAll('.mode-btn')];
     function applyAnswerMode(mode) {
-      const m = mode === 'image' ? 'image' : 'typst';
+      const m = normalizeAnswerMode(mode, getPreferredMathMode());
       card.dataset.answerMode = m;
       modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
       if (typstPane) typstPane.hidden = m === 'image';
       if (imgPlaceholder) imgPlaceholder.hidden = m !== 'image';
+      if (ta && m !== 'image') {
+        ta.placeholder = getMathInputPlaceholder(m);
+        renderFormulaPreview(ta, m);
+      }
     }
-    applyAnswerMode(state.modes[id] || 'typst');
+    card._applyAnswerMode = applyAnswerMode;
+    applyAnswerMode(state.modes[id] || getPreferredMathMode());
     modeBtns.forEach(btn => {
       btn.addEventListener('click', () => {
-        state.modes[id] = btn.dataset.mode === 'image' ? 'image' : 'typst';
+        const nextMode = normalizeAnswerMode(btn.dataset.mode, getPreferredMathMode());
+        state.modes[id] = nextMode;
         saveState(state);
-        applyAnswerMode(state.modes[id]);
+        applyAnswerMode(nextMode);
+        if (nextMode === 'typst' || nextMode === 'latex') {
+          setPreferredMathMode(nextMode);
+          exCards.forEach(other => {
+            if (other === card) return;
+            const otherId = other.dataset.exId;
+            if (!state.modes[otherId] && other._applyAnswerMode) {
+              other._applyAnswerMode(nextMode);
+            }
+          });
+        }
       });
     });
   });
@@ -1315,21 +1345,37 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
   });
 
   document.getElementById('day-copy-btn').addEventListener('click', () => {
-    const lines = [`【${document.title}】今日练习反馈（公式采用 Typst 语法）：`];
+    const preferredMath = getPreferredMathMode();
+    const draftedModes = [];
+    const allNonImageModes = [];
+    exCards.forEach(card => {
+      const id = card.dataset.exId;
+      const mode = normalizeAnswerMode(state.modes[id], preferredMath);
+      if (mode !== 'image') {
+        allNonImageModes.push(mode);
+        const draft = (state.drafts[id] || '').replace(/\\r\\n/g, '\\n').trim();
+        if (draft) draftedModes.push(mode);
+      }
+    });
+    const usedModes = draftedModes.length ? draftedModes : (allNonImageModes.length ? allNonImageModes : [preferredMath]);
+    const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
+    const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
+    const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
     exCards.forEach(card => {
       const id = card.dataset.exId;
       const ev = state.evals[id] || '待完成';
-      const mode = state.modes[id] || 'typst';
+      const mode = normalizeAnswerMode(state.modes[id], preferredMath);
       const draft = (state.drafts[id] || '').replace(/\\r\\n/g, '\\n').trim();
+      const syntaxTag = hasMixedModes ? `（${mode === 'latex' ? 'LaTeX' : 'Typst'}）` : '';
       if (mode === 'image') {
         lines.push(`- ${id}：${ev} | 作答：答案在图片上（详见另附图片）`);
       } else if (!draft) {
         lines.push(`- ${id}：${ev}`);
       } else if (draft.includes('\\n')) {
-        lines.push(`- ${id}：${ev}`);
+        lines.push(`- ${id}：${ev}${syntaxTag}`);
         draft.split('\\n').forEach(ln => lines.push(`  ${ln}`));
       } else {
-        lines.push(`- ${id}：${ev} | 作答：${draft}`);
+        lines.push(`- ${id}：${ev} | 作答${syntaxTag}：${draft}`);
       }
     });
     copyText(lines.join('\\n'), document.getElementById('day-copy-btn'));
@@ -1512,11 +1558,10 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
     const ta = card.querySelector('.scratch-input');
     if (ta) {
       ta.value = state.drafts[id] || '';
-      renderTypstPreview(ta);
       ta.addEventListener('input', () => {
         state.drafts[id] = ta.value;
         saveState(state);
-        renderTypstPreview(ta);
+        renderFormulaPreview(ta);
       });
     }
 
@@ -1524,18 +1569,34 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
     const imgPlaceholder = card.querySelector('.image-answer-placeholder');
     const modeBtns = [...card.querySelectorAll('.mode-btn')];
     function applyAnswerMode(mode) {
-      const m = mode === 'image' ? 'image' : 'typst';
+      const m = normalizeAnswerMode(mode, getPreferredMathMode());
       card.dataset.answerMode = m;
       modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
       if (typstPane) typstPane.hidden = m === 'image';
       if (imgPlaceholder) imgPlaceholder.hidden = m !== 'image';
+      if (ta && m !== 'image') {
+        ta.placeholder = getMathInputPlaceholder(m);
+        renderFormulaPreview(ta, m);
+      }
     }
-    applyAnswerMode(state.modes[id] || 'typst');
+    card._applyAnswerMode = applyAnswerMode;
+    applyAnswerMode(state.modes[id] || getPreferredMathMode());
     modeBtns.forEach(btn => {
       btn.addEventListener('click', () => {
-        state.modes[id] = btn.dataset.mode === 'image' ? 'image' : 'typst';
+        const nextMode = normalizeAnswerMode(btn.dataset.mode, getPreferredMathMode());
+        state.modes[id] = nextMode;
         saveState(state);
-        applyAnswerMode(state.modes[id]);
+        applyAnswerMode(nextMode);
+        if (nextMode === 'typst' || nextMode === 'latex') {
+          setPreferredMathMode(nextMode);
+          document.querySelectorAll('.exercise-card').forEach(other => {
+            if (other === card) return;
+            const otherId = other.dataset.exId;
+            if (!state.modes[otherId] && other._applyAnswerMode) {
+              other._applyAnswerMode(nextMode);
+            }
+          });
+        }
       });
     });
   });
@@ -1546,7 +1607,24 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
   document.getElementById('err-hide-sim').addEventListener('change', filterErrors);
 
   document.getElementById('err-copy-btn').addEventListener('click', () => {
-    const lines = [`【${document.title}】复做记录（作答公式采用 Typst 语法）：`];
+    const preferredMath = getPreferredMathMode();
+    const draftedModes = [];
+    const allNonImageModes = [];
+    errCards.forEach(card => {
+      const redoCard = card.querySelector('.exercise-card');
+      if (!redoCard) return;
+      const rId = redoCard.dataset.exId;
+      const rMode = normalizeAnswerMode(state.modes[rId], preferredMath);
+      if (rMode !== 'image') {
+        allNonImageModes.push(rMode);
+        const rDraft = (state.drafts[rId] || '').replace(/\\r\\n/g, '\\n').trim();
+        if (rDraft) draftedModes.push(rMode);
+      }
+    });
+    const usedModes = draftedModes.length ? draftedModes : (allNonImageModes.length ? allNonImageModes : [preferredMath]);
+    const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
+    const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
+    const lines = [`【${document.title}】复做记录${syntaxNote.replace('（公式', '（作答公式')}：`];
     errCards.forEach(card => {
       const id = card.dataset.errId;
       const tag = card.dataset.sim === 'true' ? ' [模拟]' : '';
@@ -1561,8 +1639,9 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
       if (redoCard) {
         const rId = redoCard.dataset.exId;
         const rEval = state.evals[rId] || '';
-        const rMode = state.modes[rId] || 'typst';
+        const rMode = normalizeAnswerMode(state.modes[rId], preferredMath);
         const rDraft = (state.drafts[rId] || '').replace(/\\r\\n/g, '\\n').trim();
+        const syntaxTag = hasMixedModes ? `（${rMode === 'latex' ? 'LaTeX' : 'Typst'}）` : '';
         if (rEval || rDraft || rMode === 'image') {
           const evLabel = rEval || '待自评';
           if (rMode === 'image') {
@@ -1570,10 +1649,10 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
           } else if (!rDraft) {
             lines.push(`  - 再做一题：${evLabel}`);
           } else if (rDraft.includes('\\n')) {
-            lines.push(`  - 再做一题：${evLabel}`);
+            lines.push(`  - 再做一题：${evLabel}${syntaxTag}`);
             rDraft.split('\\n').forEach(ln => lines.push(`    ${ln}`));
           } else {
-            lines.push(`  - 再做一题：${evLabel} | 作答：${rDraft}`);
+            lines.push(`  - 再做一题：${evLabel} | 作答${syntaxTag}：${rDraft}`);
           }
         }
       }
@@ -2045,6 +2124,35 @@ def build_html(
     function escapeHtml(str) {{
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }}
+    const MATH_INPUT_MODE_KEY = 'swipe-review:math-input-mode';
+    function getPreferredMathMode() {{
+      try {{
+        return localStorage.getItem(MATH_INPUT_MODE_KEY) === 'latex' ? 'latex' : 'typst';
+      }} catch (_e) {{
+        return 'typst';
+      }}
+    }}
+    function setPreferredMathMode(mode) {{
+      const next = mode === 'latex' ? 'latex' : 'typst';
+      try {{ localStorage.setItem(MATH_INPUT_MODE_KEY, next); }} catch (_e) {{}}
+    }}
+    function normalizeAnswerMode(mode, fallback) {{
+      if (mode === 'image' || mode === 'latex' || mode === 'typst') return mode;
+      return fallback === 'latex' ? 'latex' : 'typst';
+    }}
+    function getMathInputPlaceholder(mode) {{
+      if (mode === 'latex') {{
+        return '在这里写下作答与步骤（自动本地保存；支持 $$...$$、$...$、\\\\[...\\\\]、\\\\(...\\\\) 或直接输入纯 LaTeX 数学表达式）…';
+      }}
+      return '在这里写下作答与步骤（自动本地保存；输入 $$...$$ 或 $...$ 可直接写 Typst 公式并在下方实时预览）…';
+    }}
+    function getExerciseFeedbackSyntaxNote(modesUsed) {{
+      const hasTypst = Array.isArray(modesUsed) && modesUsed.includes('typst');
+      const hasLatex = Array.isArray(modesUsed) && modesUsed.includes('latex');
+      if (hasTypst && hasLatex) return '（公式含 Typst 与 LaTeX，详见各题标注）';
+      if (hasLatex) return '（公式采用 LaTeX 语法）';
+      return '（公式采用 Typst 语法）';
+    }}
     function renderTypstSegment(code, displayMode) {{
       const trimmed = code.trim();
       if (!trimmed) {{
@@ -2061,13 +2169,104 @@ def build_html(
       }}
       return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
     }}
-    function renderTypstPreview(ta) {{
+    function renderLatexSegment(code, displayMode) {{
+      const trimmed = code.trim();
+      if (!trimmed) {{
+        return '<span class="typst-empty">（在 $$...$$ / $...$ / \\\\[...\\\\] / \\\\(...\\\\) 内输入 LaTeX 公式，此处将实时渲染）</span>';
+      }}
+      if (typeof window.katex === 'object' && typeof window.katex.renderToString === 'function') {{
+        try {{
+          const rendered = window.katex.renderToString(trimmed, {{ displayMode, throwOnError: false }});
+          return displayMode ? `<div class="typst-block">${{rendered}}</div>` : `<span class="typst-inline">${{rendered}}</span>`;
+        }} catch (_e) {{
+          return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
+        }}
+      }}
+      return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
+    }}
+    function looksLikePureLatexMath(text) {{
+      const trimmed = (text || '').trim();
+      if (!trimmed) return false;
+      if (trimmed.includes('\\\\begin{{')) return true;
+      const stripped = trimmed.replace(/\\\\(?:text|mathrm|operatorname)\\s*\\{{[^{{}}]*\\}}/g, '');
+      if (/[\\u4e00-\\u9fff]/.test(stripped)) return false;
+      if (/\\\\[a-zA-Z]+/.test(trimmed)) return true;
+      return /[_^]/.test(stripped) || (/[=<>]/.test(stripped) && /[A-Za-z0-9]/.test(stripped));
+    }}
+    function renderFormulaPreview(ta, modeOverride) {{
       const wrap = ta.closest('.scratch-wrap');
       if (!wrap) return;
       const preview = wrap.querySelector('.scratch-preview');
       const body = wrap.querySelector('.scratch-preview-body');
+      const label = wrap.querySelector('.scratch-preview-label');
       if (!preview || !body) return;
+      const card = ta.closest('.exercise-card');
+      const rawMode = modeOverride || (card && card.dataset ? card.dataset.answerMode : '');
+      const activeMode = rawMode === 'latex' ? 'latex' : (rawMode === 'typst' ? 'typst' : getPreferredMathMode());
+      if (label) label.textContent = activeMode === 'latex' ? 'LaTeX 公式预览' : 'Typst 公式预览';
+
       const val = (ta.value || '').replace(/\\r\\n/g, '\\n');
+      if (activeMode === 'latex') {{
+        if (!val.trim()) {{
+          preview.hidden = true;
+          body.innerHTML = '';
+          return;
+        }}
+        const hasDelim = val.includes('$') || val.includes('\\\\[') || val.includes('\\\\(');
+        if (hasDelim) {{
+          preview.hidden = false;
+          const tokenRe = /([$][$][\\s\\S]*?[$][$]|\\\\\\[[\\s\\S]*?\\\\\\]|[$][^$\\n]+?[$]|\\\\\\([\\s\\S]*?\\\\\\))/g;
+          let lastIndex = 0;
+          let hasFormula = false;
+          const chunks = [];
+          let m;
+          while ((m = tokenRe.exec(val)) !== null) {{
+            if (m.index > lastIndex) {{
+              chunks.push(escapeHtml(val.slice(lastIndex, m.index)).replace(/\\n/g, '<br>'));
+            }}
+            const tok = m[0];
+            hasFormula = true;
+            if (tok.startsWith('$$') || tok.startsWith('\\\\[')) {{
+              chunks.push(renderLatexSegment(tok.slice(2, -2), true));
+            }} else if (tok.startsWith('\\\\(')) {{
+              chunks.push(renderLatexSegment(tok.slice(2, -2), false));
+            }} else {{
+              chunks.push(renderLatexSegment(tok.slice(1, -1), false));
+            }}
+            lastIndex = tokenRe.lastIndex;
+          }}
+          if (lastIndex < val.length) {{
+            chunks.push(escapeHtml(val.slice(lastIndex)).replace(/\\n/g, '<br>'));
+          }}
+          if (!hasFormula) {{
+            chunks.push('<div class="typst-empty">（请补全配对的 $$...$$、$...$、\\\\[...\\\\] 或 \\\\(...\\\\) 以渲染 LaTeX 公式）</div>');
+          }}
+          body.innerHTML = chunks.join('');
+          return;
+        }}
+        if (val.includes('\\\\begin{{')) {{
+          preview.hidden = false;
+          body.innerHTML = renderLatexSegment(val.trim(), true);
+          return;
+        }}
+        const lines = val.split('\\n');
+        const hasMathLine = lines.some(ln => looksLikePureLatexMath(ln));
+        if (!hasMathLine) {{
+          preview.hidden = true;
+          body.innerHTML = '';
+          return;
+        }}
+        preview.hidden = false;
+        body.innerHTML = lines.map(ln => {{
+          const trimmed = ln.trim();
+          if (!trimmed) return '<br>';
+          return looksLikePureLatexMath(trimmed)
+            ? renderLatexSegment(trimmed, true)
+            : `<div>${{escapeHtml(ln)}}</div>`;
+        }}).join('');
+        return;
+      }}
+
       if (!val.includes('$')) {{
         preview.hidden = true;
         body.innerHTML = '';
@@ -2100,8 +2299,11 @@ def build_html(
       }}
       body.innerHTML = chunks.join('');
     }}
+    function renderTypstPreview(ta) {{
+      renderFormulaPreview(ta);
+    }}
     function refreshAllTypstPreviews() {{
-      document.querySelectorAll('.scratch-input').forEach(ta => renderTypstPreview(ta));
+      document.querySelectorAll('.scratch-input').forEach(ta => renderFormulaPreview(ta));
     }}
     const SWIPE_KATEX_OPTIONS = {{
       delimiters: [

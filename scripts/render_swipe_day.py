@@ -157,6 +157,62 @@ body.swipe-deck-mode.overview-mode {
   color: #fff;
 }
 :root[data-theme="dark"] .topbar-btn.active { color: #102018; }
+.sound-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.sound-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-active);
+  white-space: nowrap;
+}
+.sound-mute-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.sound-mute-btn:hover { border-color: var(--accent); }
+.sound-volume-slider {
+  width: 108px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sound-volume-value {
+  min-width: 34px;
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  user-select: none;
+}
+@media (max-width: 480px) {
+  .sound-volume-slider { width: 88px; }
+}
 .stuck-pill-count {
   display: inline-flex;
   align-items: center;
@@ -369,6 +425,7 @@ body.swipe-deck-mode.overview-mode {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   overflow: hidden;
+  touch-action: pan-y;
 }
 .board-pane {
   min-width: 0;
@@ -380,6 +437,7 @@ body.swipe-deck-mode.overview-mode {
   background-size: 18px 18px;
   border-right: 1px solid var(--border);
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -393,6 +451,7 @@ body.swipe-deck-mode.overview-mode {
   flex-direction: column;
   gap: 12px;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -1328,6 +1387,10 @@ body.overview-mode .deck-segbar {
   .topbar-title { font-size: 0.84rem; }
   .topbar-counter { font-size: 0.74rem; padding: 2px 7px; }
   .topbar-btn { padding: 3px 9px; font-size: 0.75rem; }
+  .sound-popover { padding: 4px 8px; gap: 6px; top: calc(100% + 6px); }
+  .sound-mute-btn { width: 24px; height: 24px; font-size: 0.82rem; }
+  .sound-volume-slider { width: 84px; }
+  .sound-volume-value { font-size: 0.72rem; min-width: 30px; }
   .deck-segbar { padding: 0 10px; }
   body:not(.overview-mode) .deck-track { padding: 4px 0 6px; }
   .swipe-card { border-radius: 14px; }
@@ -1406,7 +1469,7 @@ body.overview-mode .deck-segbar {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner {
+  .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn {
     transition: none !important;
   }
   .is-just-revealed { animation: none !important; }
@@ -1753,6 +1816,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
       <div class="answer-mode-bar" role="group" aria-label="作答方式">
         <span class="answer-mode-label">作答方式：</span>
         <button type="button" class="mode-btn active" data-mode="typst">Typst 输入</button>
+        <button type="button" class="mode-btn" data-mode="latex">LaTeX 输入</button>
         <button type="button" class="mode-btn" data-mode="image">答案在图片上</button>
       </div>
       <div class="typst-pane">
@@ -2468,7 +2532,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   <div class="topbar-actions">
     <button type="button" class="topbar-btn" id="open-toc-btn">目录 <span class="stuck-pill-count" id="topbar-stuck-count" hidden>0</span></button>
     <button type="button" class="topbar-btn" id="toggle-overview-btn">展开全部</button>
-    <button type="button" class="topbar-btn sound-toggle-btn" id="sound-toggle-btn" title="开启/关闭按钮音效" aria-pressed="true">🔊</button>
+    <div class="sound-control" id="sound-control">
+      <button type="button" class="topbar-btn sound-toggle-btn" id="sound-toggle-btn" title="音效音量调节" aria-haspopup="true" aria-expanded="false" aria-controls="sound-popover" aria-pressed="true">🔊</button>
+      <div class="sound-popover" id="sound-popover" role="dialog" aria-label="音效音量调节" hidden>
+        <button type="button" class="sound-mute-btn" id="sound-mute-btn" title="一键静音/恢复" aria-label="一键静音或恢复音效" aria-pressed="false">🔊</button>
+        <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="100" step="1" value="100" aria-label="音效音量">
+        <span class="sound-volume-value" id="sound-volume-value">100%</span>
+      </div>
+    </div>
     <button type="button" class="topbar-btn theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
 </header>
@@ -2608,15 +2679,34 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const rescueCustomNote = document.getElementById('rescue-custom-note');
   const rescueUnmarkBtn = document.getElementById('rescue-unmark-btn');
   const rescueCopyBtn = document.getElementById('rescue-copy-btn');
+  const soundControl = document.getElementById('sound-control');
   const soundToggleBtn = document.getElementById('sound-toggle-btn');
+  const soundPopover = document.getElementById('sound-popover');
+  const soundMuteBtn = document.getElementById('sound-mute-btn');
+  const soundVolumeSlider = document.getElementById('sound-volume-slider');
+  const soundVolumeValue = document.getElementById('sound-volume-value');
 
   // Lightweight zero-dependency Web Audio synthesizer for button & warning cues
   const SwipeAudio = (() => {
+    const SOUND_KEY = 'swipe-review:sound';
+    const VOLUME_KEY = 'swipe-review:sound-volume';
     let ctx = null;
     let enabled = true;
+    let volume = 1.0;
+    let lastNonZeroVolume = 1.0;
     try {
-      const saved = localStorage.getItem('swipe-review:sound');
+      const saved = localStorage.getItem(SOUND_KEY);
       if (saved === 'off') enabled = false;
+      const savedVol = localStorage.getItem(VOLUME_KEY);
+      if (savedVol !== null && savedVol !== '') {
+        const parsed = parseFloat(savedVol);
+        if (Number.isFinite(parsed)) {
+          const normalized = parsed > 1 ? parsed / 100 : parsed;
+          volume = Math.min(1, Math.max(0, normalized));
+          if (volume > 0) lastNonZeroVolume = volume;
+          else enabled = false;
+        }
+      }
     } catch (_e) {}
     let lastTickAt = 0;
 
@@ -2634,13 +2724,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const t0 = c.currentTime + startOffset;
       const osc = c.createOscillator();
       const gain = c.createGain();
+      const scaledVol = Math.max(0.0001, vol * Math.pow(volume, 1.35));
       osc.type = type;
       osc.frequency.setValueAtTime(freqStart, t0);
       if (freqEnd && freqEnd !== freqStart) {
         osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
       }
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(vol, t0 + Math.min(0.012, dur * 0.25));
+      gain.gain.linearRampToValueAtTime(scaledVol, t0 + Math.min(0.012, dur * 0.25));
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
       if (useFilter) {
@@ -2658,7 +2749,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
 
     function play(kind = 'tap') {
-      if (!enabled) return;
+      if (!enabled || volume <= 0) return;
       try {
         if (kind === 'tick') {
           const now = Date.now();
@@ -2694,22 +2785,74 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       } catch (_e) {}
     }
 
+    function getVolumeIcon() {
+      if (!enabled || volume <= 0) return '🔇';
+      if (volume <= 0.35) return '🔈';
+      if (volume <= 0.7) return '🔉';
+      return '🔊';
+    }
+
+    function persist() {
+      try {
+        localStorage.setItem(SOUND_KEY, enabled ? 'on' : 'off');
+        localStorage.setItem(VOLUME_KEY, String(Math.round(volume * 100)));
+      } catch (_e) {}
+    }
+
     function syncButton() {
-      if (!soundToggleBtn) return;
-      soundToggleBtn.textContent = enabled ? '🔊' : '🔇';
-      soundToggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-      soundToggleBtn.setAttribute('title', enabled ? '点击关闭按钮音效' : '点击开启按钮音效');
+      const active = enabled && volume > 0;
+      const pct = active ? Math.round(volume * 100) : 0;
+      const icon = getVolumeIcon();
+      if (soundToggleBtn) {
+        soundToggleBtn.textContent = icon;
+        soundToggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        soundToggleBtn.setAttribute('title', active ? `音效音量 ${pct}%（点击调节）` : '已静音（点击调节或恢复）');
+      }
+      if (soundMuteBtn) {
+        soundMuteBtn.textContent = icon;
+        soundMuteBtn.setAttribute('aria-pressed', active ? 'false' : 'true');
+        soundMuteBtn.setAttribute('title', active ? '一键静音' : '恢复音效');
+      }
+      if (soundVolumeSlider) soundVolumeSlider.value = String(pct);
+      if (soundVolumeValue) soundVolumeValue.textContent = `${pct}%`;
+    }
+
+    function setVolume(v01) {
+      const num = parseFloat(v01);
+      const next = Number.isFinite(num) ? Math.min(1, Math.max(0, num)) : 1;
+      volume = next;
+      if (next > 0) {
+        lastNonZeroVolume = next;
+        enabled = true;
+      } else {
+        enabled = false;
+      }
+      persist();
+      syncButton();
     }
 
     function toggle() {
-      enabled = !enabled;
-      try { localStorage.setItem('swipe-review:sound', enabled ? 'on' : 'off'); } catch (_e) {}
-      syncButton();
-      if (enabled) play('tap');
+      if (!enabled || volume <= 0) {
+        enabled = true;
+        volume = lastNonZeroVolume > 0 ? lastNonZeroVolume : 1;
+        persist();
+        syncButton();
+        play('tap');
+      } else {
+        enabled = false;
+        persist();
+        syncButton();
+      }
     }
 
     syncButton();
-    return { play, toggle, isEnabled: () => enabled };
+    return {
+      play,
+      toggle,
+      setVolume,
+      getVolume: () => (enabled ? volume : 0),
+      isEnabled: () => enabled && volume > 0,
+    };
   })();
 
   let lastSfxEvent = null;
@@ -2718,11 +2861,67 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     SwipeAudio.play(kind);
   }
 
+  let soundPopoverPinned = false;
+  let soundHoverTimer = null;
+  function setSoundPopoverOpen(open, pinned = false) {
+    if (!soundPopover || !soundToggleBtn) return;
+    if (soundHoverTimer) { clearTimeout(soundHoverTimer); soundHoverTimer = null; }
+    soundPopover.hidden = !open;
+    soundPopoverPinned = open ? Boolean(pinned) : false;
+    soundToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function closeSoundPopover() {
+    setSoundPopoverOpen(false, false);
+  }
+  if (soundControl && soundPopover) {
+    soundControl.addEventListener('pointerenter', ev => {
+      if (ev.pointerType !== 'mouse') return;
+      if (soundHoverTimer) { clearTimeout(soundHoverTimer); soundHoverTimer = null; }
+      if (soundPopover.hidden) setSoundPopoverOpen(true, false);
+    });
+    soundControl.addEventListener('pointerleave', ev => {
+      if (ev.pointerType !== 'mouse' || soundPopoverPinned) return;
+      if (soundVolumeSlider && document.activeElement === soundVolumeSlider) return;
+      soundHoverTimer = setTimeout(() => {
+        if (!soundPopoverPinned && (!soundVolumeSlider || document.activeElement !== soundVolumeSlider)) {
+          closeSoundPopover();
+        }
+      }, 180);
+    });
+    document.addEventListener('click', ev => {
+      if (!soundPopover.hidden && !soundControl.contains(ev.target)) {
+        closeSoundPopover();
+      }
+    });
+  }
   if (soundToggleBtn) {
     soundToggleBtn.addEventListener('click', ev => {
       ev.stopPropagation();
       lastSfxEvent = ev;
+      if (!soundPopover) {
+        SwipeAudio.toggle();
+        return;
+      }
+      if (soundPopover.hidden) {
+        setSoundPopoverOpen(true, true);
+      } else if (soundPopoverPinned) {
+        closeSoundPopover();
+      } else {
+        SwipeAudio.toggle();
+      }
+    });
+  }
+  if (soundMuteBtn) {
+    soundMuteBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      lastSfxEvent = ev;
       SwipeAudio.toggle();
+    });
+  }
+  if (soundVolumeSlider) {
+    soundVolumeSlider.addEventListener('input', ev => {
+      ev.stopPropagation();
+      SwipeAudio.setVolume(Number(soundVolumeSlider.value) / 100);
     });
   }
 
@@ -2730,7 +2929,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   document.addEventListener('click', ev => {
     if (ev === lastSfxEvent) return;
     const target = ev.target && ev.target.closest ? ev.target.closest('button, summary, .cloze-chip, [role="button"]') : null;
-    if (!target || target === soundToggleBtn || target.disabled) return;
+    if (!target || target === soundToggleBtn || target === soundMuteBtn || target.disabled) return;
     const explicit = target.dataset ? target.dataset.sfx : '';
     if (explicit) {
       playSfx(explicit, ev);
@@ -2926,6 +3125,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const targetKind = cards[nextIdx] ? cards[nextIdx].dataset.cardKind : '';
       if (targetKind === 'pitfall') playSfx('warn', ev);
       else playSfx(nextIdx > prevIdx ? 'navNext' : 'navPrev', ev);
+    }
+    if (nextIdx !== prevIdx && document.activeElement && cards[nextIdx] && !cards[nextIdx].contains(document.activeElement)) {
+      const activeCard = document.activeElement.closest ? document.activeElement.closest('.swipe-card') : null;
+      if (activeCard && activeCard !== cards[nextIdx]) {
+        try { document.activeElement.blur(); } catch (_e) {}
+      }
     }
     if (isOverview) cards[currentIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
     else centerCard(currentIdx, animate);
@@ -3415,7 +3620,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
   });
 
-  // Exercise cards wiring (100% parity with Typst + Image + Self-eval workflow)
+  // Exercise cards wiring (Typst / LaTeX + Image + Self-eval workflow)
   exCards.forEach(card => {
     const id = card.dataset.exId;
     const savedEval = state.evals[id] || '';
@@ -3438,11 +3643,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const ta = card.querySelector('.scratch-input');
     if (ta) {
       ta.value = state.drafts[id] || '';
-      renderTypstPreview(ta);
       ta.addEventListener('input', () => {
         state.drafts[id] = ta.value;
         saveState(state);
-        renderTypstPreview(ta);
+        renderFormulaPreview(ta);
       });
     }
 
@@ -3450,39 +3654,71 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const imgPlaceholder = card.querySelector('.image-answer-placeholder');
     const modeBtns = [...card.querySelectorAll('.mode-btn')];
     function applyAnswerMode(mode) {
-      const m = mode === 'image' ? 'image' : 'typst';
+      const m = normalizeAnswerMode(mode, getPreferredMathMode());
       card.dataset.answerMode = m;
       modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
       if (typstPane) typstPane.hidden = m === 'image';
       if (imgPlaceholder) imgPlaceholder.hidden = m !== 'image';
+      if (ta && m !== 'image') {
+        ta.placeholder = getMathInputPlaceholder(m);
+        renderFormulaPreview(ta, m);
+      }
     }
-    applyAnswerMode(state.modes[id] || 'typst');
+    card._applyAnswerMode = applyAnswerMode;
+    applyAnswerMode(state.modes[id] || getPreferredMathMode());
     modeBtns.forEach(btn => {
       btn.addEventListener('click', () => {
-        state.modes[id] = btn.dataset.mode === 'image' ? 'image' : 'typst';
+        const nextMode = normalizeAnswerMode(btn.dataset.mode, getPreferredMathMode());
+        state.modes[id] = nextMode;
         saveState(state);
-        applyAnswerMode(state.modes[id]);
+        applyAnswerMode(nextMode);
+        if (nextMode === 'typst' || nextMode === 'latex') {
+          setPreferredMathMode(nextMode);
+          exCards.forEach(other => {
+            if (other === card) return;
+            const otherId = other.dataset.exId;
+            if (!state.modes[otherId] && other._applyAnswerMode) {
+              other._applyAnswerMode(nextMode);
+            }
+          });
+        }
       });
     });
   });
 
   // Feedback export
   function copyFullFeedback(triggerBtn) {
-    const lines = [`【${document.title}】今日练习反馈（公式采用 Typst 语法）：`];
+    const preferredMath = getPreferredMathMode();
+    const draftedModes = [];
+    const allNonImageModes = [];
+    exCards.forEach(card => {
+      const id = card.dataset.exId;
+      const mode = normalizeAnswerMode(state.modes[id], preferredMath);
+      if (mode !== 'image') {
+        allNonImageModes.push(mode);
+        const draft = (state.drafts[id] || '').replace(/\r\n/g, '\n').trim();
+        if (draft) draftedModes.push(mode);
+      }
+    });
+    const usedModes = draftedModes.length ? draftedModes : (allNonImageModes.length ? allNonImageModes : [preferredMath]);
+    const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
+    const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
+    const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
     exCards.forEach(card => {
       const id = card.dataset.exId;
       const ev = state.evals[id] || '待完成';
-      const mode = state.modes[id] || 'typst';
+      const mode = normalizeAnswerMode(state.modes[id], preferredMath);
       const draft = (state.drafts[id] || '').replace(/\r\n/g, '\n').trim();
+      const syntaxTag = hasMixedModes ? `（${mode === 'latex' ? 'LaTeX' : 'Typst'}）` : '';
       if (mode === 'image') {
         lines.push(`- ${id}：${ev} | 作答：答案在图片上（详见另附图片）`);
       } else if (!draft) {
         lines.push(`- ${id}：${ev}`);
       } else if (draft.includes('\n')) {
-        lines.push(`- ${id}：${ev}`);
+        lines.push(`- ${id}：${ev}${syntaxTag}`);
         draft.split('\n').forEach(ln => lines.push(`  ${ln}`));
       } else {
-        lines.push(`- ${id}：${ev} | 作答：${draft}`);
+        lines.push(`- ${id}：${ev} | 作答${syntaxTag}：${draft}`);
       }
     });
 
@@ -3516,52 +3752,196 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     });
   });
 
-  // Touch & pointer horizontal swipe with drag-follow & interactive-target guard
-  const DRAG_IGNORE_SELECTOR = 'textarea, input, select, button, summary, label, a, .cloze-chip, .custom-widget, svg, .table-wrap, .math-block, .chat-bubble, .board-block';
-  let dragStart = null;
+  // Touch & pointer horizontal swipe with drag-follow & modality-aware guards
+  const TOUCH_DRAG_IGNORE_SELECTOR = 'textarea, input, select, option, [contenteditable="true"], [data-no-swipe]';
+  const MOUSE_DRAG_IGNORE_SELECTOR = 'textarea, input, select, option, button, summary, label, a, .cloze-chip, .custom-widget, svg, .table-wrap, .math-block, .chat-bubble, .board-block, [contenteditable="true"], [data-no-swipe]';
+  let touchState = null;
+  let pointerState = null;
   let dragging = false;
   let dragDx = 0;
 
-  viewport.addEventListener('pointerdown', ev => {
-    if (isOverview || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-    if (ev.target && ev.target.closest && ev.target.closest(DRAG_IGNORE_SELECTOR)) return;
-    dragStart = { x: ev.clientX, y: ev.clientY, baseX: parseFloat(track.dataset.baseX || '0') };
+  function getCurrentBaseX() {
+    const card = cards[currentIdx];
+    if (card && viewport && viewport.clientWidth > 0 && card.offsetWidth > 0) {
+      return Math.round((viewport.clientWidth - card.offsetWidth) / 2 - card.offsetLeft);
+    }
+    return parseFloat(track.dataset.baseX || '0') || 0;
+  }
+
+  function canScrollHorizontally(target, dx) {
+    let el = target && target.nodeType === 1 ? target : (target && target.parentElement ? target.parentElement : null);
+    while (el && el !== viewport) {
+      if (el.scrollWidth > el.clientWidth + 2) {
+        const style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+        const ox = style ? style.overflowX : '';
+        if (ox === 'auto' || ox === 'scroll') {
+          if (dx > 0 && el.scrollLeft > 1) return true;
+          if (dx < 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true;
+        }
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function commitSwipe(dx, startedAt) {
+    const elapsed = Math.max(1, Date.now() - (startedAt || Date.now()));
+    const velocity = Math.abs(dx) / elapsed;
+    const threshold = Math.min(56, Math.max(36, (viewport ? viewport.clientWidth : 360) * 0.16));
+    const shouldSwitch = Math.abs(dx) > threshold || (Math.abs(dx) > 22 && velocity > 0.35);
+    if (shouldSwitch) {
+      if (dx < 0 && currentIdx < total - 1) goToCard(currentIdx + 1);
+      else if (dx > 0 && currentIdx > 0) goToCard(currentIdx - 1);
+      else centerCard(currentIdx, true);
+    } else {
+      centerCard(currentIdx, true);
+    }
+  }
+
+  function markJustDragged() {
+    justDragged = true;
+    setTimeout(() => { justDragged = false; }, 250);
+  }
+
+  // Dedicated Touch Events for mobile portrait & landscape reliability
+  viewport.addEventListener('touchstart', ev => {
+    if (isOverview || !ev.touches || ev.touches.length !== 1) {
+      touchState = null;
+      return;
+    }
+    const target = ev.target;
+    if (target && target.closest && target.closest(TOUCH_DRAG_IGNORE_SELECTOR)) {
+      touchState = null;
+      return;
+    }
+    const t = ev.touches[0];
+    touchState = {
+      id: t.identifier,
+      x: t.clientX,
+      y: t.clientY,
+      baseX: getCurrentBaseX(),
+      startedAt: Date.now(),
+      target,
+      locked: null,
+    };
     dragging = false;
     dragDx = 0;
-  });
+  }, { passive: true });
 
-  viewport.addEventListener('pointermove', ev => {
-    if (!dragStart || isOverview) return;
-    const dx = ev.clientX - dragStart.x;
-    const dy = ev.clientY - dragStart.y;
-    if (!dragging) {
-      if (Math.abs(dx) < 10) return;
-      if (Math.abs(dx) <= Math.abs(dy) * 1.35) { dragStart = null; return; }
-      dragging = true;
-      track.classList.add('is-dragging');
+  viewport.addEventListener('touchmove', ev => {
+    if (!touchState || isOverview || !ev.touches) return;
+    let t = null;
+    for (let i = 0; i < ev.touches.length; i += 1) {
+      if (ev.touches[i].identifier === touchState.id) { t = ev.touches[i]; break; }
     }
+    if (!t) return;
+    const dx = t.clientX - touchState.x;
+    const dy = t.clientY - touchState.y;
+    if (touchState.locked === 'y') return;
+    if (touchState.locked === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.15 && !canScrollHorizontally(touchState.target, dx)) {
+        touchState.locked = 'x';
+        dragging = true;
+        track.classList.add('is-dragging');
+      } else if (Math.abs(dy) >= 10 || canScrollHorizontally(touchState.target, dx)) {
+        touchState.locked = 'y';
+        return;
+      } else {
+        return;
+      }
+    }
+    if (ev.cancelable) ev.preventDefault();
     dragDx = dx;
-    track.style.transform = `translate3d(${dragStart.baseX + dx}px, 0, 0)`;
-  });
+    track.style.transform = `translate3d(${touchState.baseX + dx}px, 0, 0)`;
+  }, { passive: false });
 
-  function finishDrag() {
-    if (!dragStart) return;
-    const wasDragging = dragging;
+  function finishTouch(ev) {
+    if (!touchState) return;
+    const st = touchState;
+    let ended = true;
+    if (ev && ev.type === 'touchend' && ev.touches) {
+      for (let i = 0; i < ev.touches.length; i += 1) {
+        if (ev.touches[i].identifier === st.id) { ended = false; break; }
+      }
+    }
+    if (!ended) return;
+    const wasDragging = dragging && st.locked === 'x';
     const dx = dragDx;
-    dragStart = null;
+    touchState = null;
     dragging = false;
     dragDx = 0;
     track.classList.remove('is-dragging');
     if (wasDragging) {
-      justDragged = true;
-      setTimeout(() => { justDragged = false; }, 60);
-      if (dx < -48 && currentIdx < total - 1) goToCard(currentIdx + 1);
-      else if (dx > 48 && currentIdx > 0) goToCard(currentIdx - 1);
-      else centerCard(currentIdx, true);
+      markJustDragged();
+      commitSwipe(dx, st.startedAt);
     }
   }
-  viewport.addEventListener('pointerup', finishDrag);
-  viewport.addEventListener('pointercancel', finishDrag);
+  viewport.addEventListener('touchend', finishTouch, { passive: true });
+  viewport.addEventListener('touchcancel', finishTouch, { passive: true });
+
+  // Pointer Events for mouse / pen (touch is handled above)
+  viewport.addEventListener('pointerdown', ev => {
+    if (isOverview || ev.pointerType === 'touch') return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    const ignoreSel = ev.pointerType === 'pen' ? TOUCH_DRAG_IGNORE_SELECTOR : MOUSE_DRAG_IGNORE_SELECTOR;
+    if (ev.target && ev.target.closest && ev.target.closest(ignoreSel)) return;
+    pointerState = {
+      id: ev.pointerId,
+      x: ev.clientX,
+      y: ev.clientY,
+      baseX: getCurrentBaseX(),
+      startedAt: Date.now(),
+      target: ev.target,
+      locked: null,
+    };
+    dragging = false;
+    dragDx = 0;
+  });
+
+  window.addEventListener('pointermove', ev => {
+    if (!pointerState || ev.pointerId !== pointerState.id || isOverview) return;
+    const dx = ev.clientX - pointerState.x;
+    const dy = ev.clientY - pointerState.y;
+    if (pointerState.locked === 'y') return;
+    if (pointerState.locked === null) {
+      if (Math.abs(dx) < 10) return;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.35 || canScrollHorizontally(pointerState.target, dx)) {
+        pointerState = null;
+        return;
+      }
+      pointerState.locked = 'x';
+      dragging = true;
+      track.classList.add('is-dragging');
+    }
+    dragDx = dx;
+    track.style.transform = `translate3d(${pointerState.baseX + dx}px, 0, 0)`;
+  });
+
+  function finishPointer(ev) {
+    if (!pointerState || (ev && ev.pointerId !== pointerState.id)) return;
+    const st = pointerState;
+    const wasDragging = dragging && st.locked === 'x';
+    const dx = dragDx;
+    pointerState = null;
+    dragging = false;
+    dragDx = 0;
+    track.classList.remove('is-dragging');
+    if (wasDragging) {
+      markJustDragged();
+      commitSwipe(dx, st.startedAt);
+    }
+  }
+  window.addEventListener('pointerup', finishPointer);
+  window.addEventListener('pointercancel', finishPointer);
+
+  // Guard against accidental clicks firing right after a swipe gesture
+  viewport.addEventListener('click', ev => {
+    if (justDragged) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  }, true);
 
   // Keyboard shortcuts
   document.addEventListener('keydown', ev => {
@@ -3569,6 +3949,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (document.activeElement && document.activeElement.isContentEditable);
 
     if (ev.key === 'Escape') {
+      if (soundPopover && !soundPopover.hidden) {
+        ev.preventDefault();
+        closeSoundPopover();
+        return;
+      }
       if (!deckDrawer.hidden || !rescueDrawer.hidden) {
         ev.preventDefault();
         playSfx('tap');
@@ -3616,6 +4001,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
   window.addEventListener('resize', () => {
     if (!isOverview) centerCard(currentIdx, false);
+  });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => { if (!isOverview) centerCard(currentIdx, false); }, 120);
   });
   viewport.addEventListener('scroll', () => {
     if (!isOverview && viewport.scrollLeft !== 0) viewport.scrollLeft = 0;

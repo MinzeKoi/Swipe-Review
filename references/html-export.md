@@ -35,7 +35,7 @@ python3 scripts/render_study_html.py --schema day
      - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标）。
    - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "dialogue": [...], "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装。
    - `units[].examples`：可选 `opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
-   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/对照/折叠提示与解析，右侧保留完整的作答工作区（「Typst 输入 / 答案在图片上」、三态自评）。
+   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/对照/折叠提示与解析，右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、三态自评；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
    - 参考完整示例：[`examples/day-lesson.json`](../examples/day-lesson.json)。
 4. **`errors`（错题本）**：直接从第一条错题开始，支持筛选、复做日期结果记录、内联复做题与深色模式。
 
@@ -54,5 +54,5 @@ python3 scripts/render_study_html.py --schema day
 - `U`：打开当前卡的「没听懂」双层救援抽屉。
 - `O`：一键在「左右滑卡流」与「展开全部（截图模式）」之间切换。
 - `Esc`：关闭目录或救援抽屉。
-- 顶部 `🔊` / `🔇`：一键开启/关闭 Web Audio 按钮音效与警告双脉冲提示音（记住选择至 `localStorage["swipe-review:sound"]`）。
+- 顶部 `🔊` / `🔉` / `🔈` / `🔇`：点击或悬停展开音量调节滑块（0%–100%）与一键静音/恢复按钮，统一作用于卡片切换、按钮反馈、答题提示等所有交互音效（静音与音量偏好分别记住至 `localStorage["swipe-review:sound"]` 与 `localStorage["swipe-review:sound-volume"]`）。
 - 顶部 `🌓`：切换温暖纸感浅色主题 / 护眼深色主题（记住选择至 `localStorage["swipe-review:theme"]`）。

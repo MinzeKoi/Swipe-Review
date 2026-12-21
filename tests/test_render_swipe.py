@@ -206,6 +206,7 @@ class TestSwipeDayRenderer(unittest.TestCase):
 
         # Exercise features preserved
         self.assertIn("Typst 输入", out)
+        self.assertIn("LaTeX 输入", out)
         self.assertIn("答案在图片上", out)
         self.assertIn("展开逐步解析与答案", out)
 
@@ -489,6 +490,242 @@ class TestDemoSiteAssets(unittest.TestCase):
         ):
             self.assertIn(required, homepage, f"Missing homepage marker: {required}")
         check_inline_js(homepage)
+
+
+class TestIssueFixes(unittest.TestCase):
+    def test_issue_6_ordered_lists_stay_continuous_and_preserve_start(self) -> None:
+        # list[str] inputs (joined with blank lines) render as a single <ol>
+        items = [
+            "1. 第一步：求左极限。",
+            "2. 第二步：求右极限。",
+            "3. 第三步：比较并下结论。",
+        ]
+        out_list = study.render_rich_block(items)
+        self.assertEqual(out_list.count("<ol"), 1)
+        self.assertEqual(out_list.count("</ol>"), 1)
+        self.assertEqual(out_list.count("<li>"), 3)
+        self.assertNotIn('start="', out_list)
+
+        # Loose markdown string with blank lines renders as a single <ol>
+        loose = "1. 项 A\n\n2. 项 B\n\n\n3. 项 C"
+        out_loose = study.render_rich_block(loose)
+        self.assertEqual(out_loose.count("<ol"), 1)
+        self.assertEqual(out_loose.count("<li>"), 3)
+
+        # Intervening display math block closes first <ol> and starts next at 2
+        with_math = "1. 先写出公式：\n\n$$x^2 = 1$$\n\n2. 解得 $x = \\pm 1$。\n\n3. 验算。"
+        out_math = study.render_rich_block(with_math)
+        self.assertIn("<ol>\n<li>先写出公式：</li>\n</ol>", out_math)
+        self.assertIn('<div class="math-block">$$x^2 = 1$$</div>', out_math)
+        self.assertIn('<ol start="2">\n<li>解得', out_math)
+
+        # Full-width period with optional space & non-1 starting number
+        fw = "3．第三条\n4． 第四条"
+        out_fw = study.render_rich_block(fw)
+        self.assertIn('<ol start="3">', out_fw)
+        self.assertEqual(out_fw.count("<li>"), 2)
+
+        # Loose unordered list stays a single <ul>
+        ul_loose = "- 苹果\n\n- 香蕉\n\n- 橙子"
+        out_ul = study.render_rich_block(ul_loose)
+        self.assertEqual(out_ul.count("<ul"), 1)
+        self.assertEqual(out_ul.count("<li>"), 3)
+
+        # Standard markdown repeating "1." inside a tight/loose list stays single <ol>
+        repeated = "1. 甲\n\n1. 乙\n\n1. 丙"
+        out_rep = study.render_rich_block(repeated)
+        self.assertEqual(out_rep.count("<ol"), 1)
+        self.assertEqual(out_rep.count("<li>"), 3)
+        self.assertNotIn("value=", out_rep)
+
+        # Example lesson exercise V1 solution renders as a single 3-item <ol>
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out_day = swipe.render_day_swipe_html(data)
+        v1_card = out_day.split('data-ex-id="V1"', 1)[1].split("</article>", 1)[0]
+        sol_section = v1_card.split("展开逐步解析与答案", 1)[1]
+        self.assertEqual(sol_section.count("<ol"), 1)
+        self.assertEqual(sol_section.count("<li>"), 3)
+
+    def test_issue_5_latex_input_mode_and_runtime_helpers(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        swipe_out = swipe.render_day_swipe_html(data)
+        classic_out = study.build_html("day", data)
+        errors_out = study.build_html("errors", study.SCHEMAS["errors"])
+
+        for label, html_text in (
+            ("swipe", swipe_out),
+            ("classic", classic_out),
+            ("errors", errors_out),
+        ):
+            for marker in (
+                'data-mode="typst"',
+                'data-mode="latex"',
+                'data-mode="image"',
+                "Typst 输入",
+                "LaTeX 输入",
+                "swipe-review:math-input-mode",
+                "getPreferredMathMode",
+                "setPreferredMathMode",
+                "normalizeAnswerMode",
+                "renderLatexSegment",
+                "looksLikePureLatexMath",
+                "renderFormulaPreview",
+                "renderTypstPreview",
+                "refreshAllTypstPreviews",
+                "getExerciseFeedbackSyntaxNote",
+            ):
+                self.assertIn(marker, html_text, f"Missing LaTeX input marker {marker!r} in {label}")
+            check_inline_js(html_text)
+
+        node = shutil.which("node")
+        if node:
+            # Extract shared JS helper block from the rendered HTML and verify behavior directly
+            script_blocks = [
+                m.group("body")
+                for m in SCRIPT_TAG_RE.finditer(swipe_out)
+                if not re.search(r"\bsrc\s*=", m.group("attrs"), re.IGNORECASE)
+                and not re.search(r'type\s*=\s*["\']application/json["\']', m.group("attrs"), re.IGNORECASE)
+            ]
+            shared_js = next(
+                b for b in script_blocks if "MATH_INPUT_MODE_KEY" in b
+            ).split("document.addEventListener('DOMContentLoaded'", 1)[0]
+            harness = f"""
+const assert = require('assert');
+const store = {{}};
+const localStorage = {{
+  getItem: k => (k in store ? store[k] : null),
+  setItem: (k, v) => {{ store[k] = String(v); }},
+}};
+const window = {{
+  katex: {{
+    renderToString: (tex, opts) => `<KATEX:${{opts.displayMode ? 'D' : 'I'}}>${{tex}}</KATEX>`,
+  }},
+  typst2tex: code => `T2L(${{code}})`,
+}};
+const document = {{
+  querySelectorAll: () => [],
+  documentElement: {{ dataset: {{}} }},
+}};
+{shared_js}
+assert.strictEqual(getPreferredMathMode(), 'typst');
+setPreferredMathMode('latex');
+assert.strictEqual(getPreferredMathMode(), 'latex');
+assert.strictEqual(normalizeAnswerMode('latex', 'typst'), 'latex');
+assert.strictEqual(normalizeAnswerMode('unknown', 'latex'), 'latex');
+assert.strictEqual(getExerciseFeedbackSyntaxNote(['typst']), '（公式采用 Typst 语法）');
+assert.strictEqual(getExerciseFeedbackSyntaxNote(['latex']), '（公式采用 LaTeX 语法）');
+assert.strictEqual(getExerciseFeedbackSyntaxNote(['typst', 'latex']), '（公式含 Typst 与 LaTeX，详见各题标注）');
+
+assert.strictEqual(looksLikePureLatexMath('\\\\lim_{{x \\\\to 2^+}} (x^2 + 1) = 5'), true);
+assert.strictEqual(looksLikePureLatexMath('\\\\begin{{cases}} x, & x > 0 \\\\\\\\ 0, & x \\\\le 0 \\\\end{{cases}}'), true);
+assert.strictEqual(looksLikePureLatexMath('x^2 + 1 = 5'), true);
+assert.strictEqual(looksLikePureLatexMath('这是一段普通中文说明'), false);
+assert.strictEqual(looksLikePureLatexMath('\\\\text{{解：}} x = 1'), true);
+
+function makeMockTa(value, mode) {{
+  const preview = {{ hidden: true }};
+  const body = {{ innerHTML: '' }};
+  const label = {{ textContent: '' }};
+  const wrap = {{
+    querySelector: sel => ({{ '.scratch-preview': preview, '.scratch-preview-body': body, '.scratch-preview-label': label }}[sel] || null),
+  }};
+  const card = {{ dataset: {{ answerMode: mode }} }};
+  return {{
+    ta: {{ value, closest: sel => (sel === '.scratch-wrap' ? wrap : (sel === '.exercise-card' ? card : null)) }},
+    preview, body, label,
+  }};
+}}
+
+// LaTeX delimited preview ($$...$$, $...$, \\[...\\], \\(...\\))
+const d1 = makeMockTa('先算 $x+1$ 再看 $$\\\\frac{{1}}{{2}}$$ 以及 \\\\[a^2\\\\] 和 \\\\(b^2\\\\)', 'latex');
+renderFormulaPreview(d1.ta);
+assert.strictEqual(d1.preview.hidden, false);
+assert.strictEqual(d1.label.textContent, 'LaTeX 公式预览');
+assert.ok(d1.body.innerHTML.includes('<KATEX:I>x+1</KATEX>'));
+assert.ok(d1.body.innerHTML.includes('<KATEX:D>\\\\frac{{1}}{{2}}</KATEX>'));
+assert.ok(d1.body.innerHTML.includes('<KATEX:D>a^2</KATEX>'));
+assert.ok(d1.body.innerHTML.includes('<KATEX:I>b^2</KATEX>'));
+
+// Pure LaTeX without delimiters
+const d2 = makeMockTa('\\\\lim_{{x \\\\to 2^+}} (x^2 + 1) = 5', 'latex');
+renderFormulaPreview(d2.ta);
+assert.strictEqual(d2.preview.hidden, false);
+assert.ok(d2.body.innerHTML.includes('<KATEX:D>\\\\lim_{{x \\\\to 2^+}} (x^2 + 1) = 5</KATEX>'));
+
+// Plain Chinese in LaTeX mode keeps preview hidden
+const d3 = makeMockTa('我觉得这道题要先讨论左右极限', 'latex');
+renderFormulaPreview(d3.ta);
+assert.strictEqual(d3.preview.hidden, true);
+
+// Typst mode still converts via typst2tex
+const d4 = makeMockTa('答案 $frac(1, 2)$', 'typst');
+renderFormulaPreview(d4.ta);
+assert.strictEqual(d4.preview.hidden, false);
+assert.strictEqual(d4.label.textContent, 'Typst 公式预览');
+assert.ok(d4.body.innerHTML.includes('<KATEX:I>T2L(frac(1, 2))</KATEX>'));
+
+// Unclosed LaTeX delimiter shows hint
+const d5 = makeMockTa('$$x + 1', 'latex');
+renderFormulaPreview(d5.ta);
+assert.strictEqual(d5.preview.hidden, false);
+assert.ok(d5.body.innerHTML.includes('请补全配对'));
+console.log('OK');
+"""
+            with tempfile.TemporaryDirectory() as tmp:
+                js_path = Path(tmp) / "latex_check.js"
+                js_path.write_text(harness, encoding="utf-8")
+                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, f"JS behavior test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_7_sound_volume_popover_and_persistence(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        for marker in (
+            'id="sound-control"',
+            'id="sound-toggle-btn"',
+            'id="sound-popover"',
+            'id="sound-mute-btn"',
+            'id="sound-volume-slider"',
+            'id="sound-volume-value"',
+            'min="0" max="100"',
+            "swipe-review:sound",
+            "swipe-review:sound-volume",
+            "setVolume",
+            "getVolumeIcon",
+            "Math.pow(volume, 1.35)",
+        ):
+            self.assertIn(marker, out, f"Missing sound volume marker: {marker}")
+        check_inline_js(out)
+
+    def test_issue_8_mobile_touch_swipe_and_widget_guard(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        for marker in (
+            "TOUCH_DRAG_IGNORE_SELECTOR",
+            "MOUSE_DRAG_IGNORE_SELECTOR",
+            "addEventListener('touchstart'",
+            "addEventListener('touchmove'",
+            "passive: false",
+            "canScrollHorizontally",
+            "getCurrentBaseX",
+            "orientationchange",
+            "ev.pointerType === 'touch'",
+        ):
+            self.assertIn(marker, out, f"Missing mobile swipe marker: {marker}")
+
+        m = re.search(r"const TOUCH_DRAG_IGNORE_SELECTOR = '([^']+)';", out)
+        self.assertIsNotNone(m)
+        touch_sel = m.group(1)
+        for allowed_swipe in (".custom-widget", "svg", ".board-block", ".chat-bubble", "button", ".cloze-chip"):
+            self.assertNotIn(allowed_swipe, touch_sel, f"{allowed_swipe} should not block touch swipes")
+        for blocked_control in ("textarea", "input", "select"):
+            self.assertIn(blocked_control, touch_sel, f"{blocked_control} should block touch swipes")
+
+        # Scrollable panes allow vertical pan without blocking horizontal swipe handling
+        for pane_rule in (".card-split {", ".board-pane {", ".chat-pane {"):
+            chunk = out.split(pane_rule, 1)[1].split("}", 1)[0]
+            self.assertIn("touch-action: pan-y;", chunk, f"Missing touch-action: pan-y on {pane_rule}")
+        check_inline_js(out)
 
 
 if __name__ == "__main__":
