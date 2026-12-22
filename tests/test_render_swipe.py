@@ -1226,6 +1226,114 @@ console.log('OK');
         self.assertIn(r"==r(\theta)\sin\theta==", raw_text)
         self.assertNotIn(r"\swipeCloze", raw_text)
 
+    def test_issue_11_global_persistent_timer_markup_and_audio_boundary(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        for marker in (
+            'id="timer-control"',
+            'id="timer-toggle-btn"',
+            'id="timer-readout"',
+            'id="timer-dot"',
+            'id="timer-inline-toggle"',
+            'id="timer-inline-hide"',
+            'id="timer-popover"',
+            'id="timer-mode-countdown"',
+            'id="timer-mode-stopwatch"',
+            'data-timer-preset="5"',
+            'data-timer-preset="15"',
+            'data-timer-preset="30"',
+            'data-timer-preset="60"',
+            'id="timer-custom-min"',
+            'id="timer-custom-apply"',
+            'id="timer-start-pause-btn"',
+            'id="timer-reset-btn"',
+            'id="timer-hide-btn"',
+            'id="timer-collapse-btn"',
+            'id="timer-alert-banner"',
+            'id="zen-timer-chip"',
+            "window.SwipeTimer",
+            "[data-timer-start]",
+            "[data-timer-mode=\"stopwatch\"]",
+            "[data-timer-display]",
+            "swipe-timer:change",
+            "swipe-timer:complete",
+            "SwipeAudio.play('mid')",
+            "SwipeAudio.play('success')",
+            "Math.pow(v, 1.35)",
+            "@keyframes timer-gentle-pulse",
+            ".timer-toggle-btn.is-finished { animation: none !important; }",
+        ):
+            self.assertIn(marker, out, f"Missing global timer marker: {marker}")
+
+        # Verify timer popover sits inside fixed topbar (persistent across cards and overview-mode)
+        header_match = re.search(r'<header class="swipe-topbar">([\s\S]*?)</header>', out)
+        self.assertIsNotNone(header_match)
+        self.assertIn('id="timer-control"', header_match.group(1))
+        self.assertIn('id="timer-popover"', header_match.group(1))
+
+        # Esc handler closes timer popover before drawers, and open popover guards global shortcuts
+        esc_idx = out.index("if (ev.key === 'Escape')")
+        esc_block = out[esc_idx : esc_idx + 600]
+        self.assertIn("closeTimerPopover()", esc_block)
+        self.assertIn("(timerPopover && !timerPopover.hidden)", esc_block)
+
+        check_inline_js(out)
+
+    def test_issue_11_global_timer_legacy_json_compatibility(self) -> None:
+        legacy = {
+            "kind": "day",
+            "doc_id": "legacy-timer-check",
+            "title": "旧版 JSON 自动附带全局计时器",
+            "units": [
+                {
+                    "id": "u1",
+                    "title": "概念",
+                    "explanation": ["**核心公式**：$E = mc^2$"],
+                    "examples": [],
+                    "exercises": [],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(legacy)
+        self.assertIn('id="timer-control"', out)
+        self.assertIn("window.SwipeTimer", out)
+        check_inline_js(out)
+
+    def test_issue_11_global_timer_formatting_and_state_logic(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        fn_match = re.search(r"(function formatTimerMs\(ms, mode\) \{[\s\S]*?\n  \})", out)
+        self.assertIsNotNone(fn_match, "Expected formatTimerMs helper in rendered JS")
+        harness = f"""
+const assert = require('assert');
+{fn_match.group(1)}
+
+assert.strictEqual(formatTimerMs(0, 'countdown'), '00:00');
+assert.strictEqual(formatTimerMs(1, 'countdown'), '00:01');
+assert.strictEqual(formatTimerMs(1000, 'countdown'), '00:01');
+assert.strictEqual(formatTimerMs(15 * 60 * 1000, 'countdown'), '15:00');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000, 'countdown'), '60:00');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000 - 1, 'countdown'), '60:00');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000 - 1000, 'countdown'), '59:59');
+assert.strictEqual(formatTimerMs(90 * 60 * 1000, 'countdown'), '1:30:00');
+assert.strictEqual(formatTimerMs(-500, 'countdown'), '00:00');
+
+assert.strictEqual(formatTimerMs(0, 'stopwatch'), '00:00');
+assert.strictEqual(formatTimerMs(999, 'stopwatch'), '00:00');
+assert.strictEqual(formatTimerMs(1000, 'stopwatch'), '00:01');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000, 'stopwatch'), '60:00');
+assert.strictEqual(formatTimerMs(3601 * 1000, 'stopwatch'), '1:00:01');
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "timer_format.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"Timer format test failed:\n{proc.stdout}\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()
