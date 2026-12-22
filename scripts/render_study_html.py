@@ -2066,6 +2066,16 @@ a:hover { border-bottom-color: var(--accent); }
 .cloze-chip[data-revealed="true"] .cloze-inner {
   filter: none; opacity: 1;
 }
+.katex-html {
+  isolation: isolate;
+}
+.katex .vlist-t2 > .vlist-r:nth-child(2),
+.katex .vlist-t2 > .vlist-r:nth-child(2) .vlist,
+.katex .vlist-s,
+.katex .strut,
+.katex .pstrut {
+  pointer-events: none;
+}
 .katex .cloze-chip.cloze-math {
   display: inline-block;
   vertical-align: baseline;
@@ -2074,6 +2084,8 @@ a:hover { border-bottom-color: var(--accent); }
   border-radius: 6px;
   line-height: 1.15;
   text-align: center;
+  pointer-events: auto;
+  z-index: 1;
 }
 .katex .cloze-chip.cloze-math[data-revealed="false"] {
   min-width: 2.8em;

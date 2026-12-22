@@ -930,6 +930,113 @@ console.log('OK');
                 proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
                 self.assertEqual(proc.returncode, 0, f"JS rescue inline test failed:\n{proc.stdout}\n{proc.stderr}")
 
+    def test_issue_10_multiline_math_cloze_pointer_and_stacking(self) -> None:
+        cases_repro = (
+            "$$\n"
+            "\\begin{cases}\n"
+            "x(\\theta) = ==r(\\theta)\\cos\\theta== \\\\\n"
+            "y(\\theta) = ==r(\\theta)\\sin\\theta==\n"
+            "\\end{cases}\n"
+            "$$"
+        )
+        cases_3row = (
+            "$$\n"
+            "\\begin{cases}\n"
+            "x = ==\\rho\\sin\\varphi\\cos\\theta== \\\\\n"
+            "y = ==\\rho\\sin\\varphi\\sin\\theta== \\\\\n"
+            "z = ==\\rho\\cos\\varphi==\n"
+            "\\end{cases}\n"
+            "$$"
+        )
+        aligned_multi = (
+            "$$\n"
+            "\\begin{aligned}\n"
+            "f(x) &= ==a_1 x== + ==b_1== \\\\\n"
+            "g(x) &= ==a_2 x== + ==b_2==\n"
+            "\\end{aligned}\n"
+            "$$"
+        )
+        frac_stacked = r"$$K = \frac{==x_1 + x_2==}{==y_1 + y_2==}$$"
+
+        for src, expected_count in (
+            (cases_repro, 2),
+            (cases_3row, 3),
+            (aligned_multi, 4),
+            (frac_stacked, 2),
+        ):
+            rendered = study.render_rich_block(src)
+            self.assertIn('<div class="math-block">', rendered)
+            self.assertEqual(rendered.count(r"\swipeCloze{"), expected_count)
+            self.assertNotIn("==", rendered)
+
+        lesson = {
+            "kind": "day",
+            "doc_id": "issue-10-multiline-cloze",
+            "title": "多行公式挖空测试",
+            "date": "2026-12-22",
+            "mode": "复习",
+            "duration": "10 分钟",
+            "goals": ["验证多行公式上下排列挖空均可独立点击"],
+            "prerequisites": [],
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "参数方程",
+                    "explanation": [
+                        {
+                            "title": "极坐标转直角坐标",
+                            "board": [{"label": "复现公式", "content": cases_repro}],
+                            "dialogue": [{"role": "teacher", "text": "逐行点击验证"}],
+                        }
+                    ],
+                }
+            ],
+        }
+        classic_lesson = {
+            **lesson,
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "参数方程",
+                    "explanation": [cases_repro],
+                }
+            ],
+        }
+        swipe_out = swipe.render_day_swipe_html(lesson)
+        classic_out = study.build_html("day", classic_lesson)
+
+        for label, html_text in (("swipe", swipe_out), ("classic", classic_out)):
+            # KaTeX stacking isolation & depth-spacer pointer-events pass-through
+            katex_html_rule = html_text.split(".katex-html {", 1)[1].split("}", 1)[0]
+            self.assertIn("isolation: isolate;", katex_html_rule, f"Missing isolation in {label}")
+            for spacer_sel in (
+                ".katex .vlist-t2 > .vlist-r:nth-child(2),",
+                ".katex .vlist-t2 > .vlist-r:nth-child(2) .vlist,",
+                ".katex .vlist-s,",
+                ".katex .strut,",
+                ".katex .pstrut {",
+            ):
+                self.assertIn(spacer_sel, html_text, f"Missing spacer selector {spacer_sel!r} in {label}")
+            spacer_rule = html_text.split(".katex .vlist-t2 > .vlist-r:nth-child(2),", 1)[1].split("}", 1)[0]
+            self.assertIn("pointer-events: none;", spacer_rule, f"Missing pointer-events: none in {label}")
+
+            chip_rule = html_text.split(".katex .cloze-chip.cloze-math {", 1)[1].split("}", 1)[0]
+            self.assertIn("pointer-events: auto;", chip_rule, f"Missing pointer-events: auto in {label}")
+            self.assertIn("z-index: 1;", chip_rule, f"Missing z-index: 1 in {label}")
+
+            self.assertIn(r"{\swipeCloze{r(\theta)\cos\theta}}", html_text)
+            self.assertIn(r"{\swipeCloze{r(\theta)\sin\theta}}", html_text)
+            check_inline_js(html_text)
+
+        self.assertIn("card-cloze-toggle", swipe_out)
+        m = CTX_DATA_RE.search(swipe_out)
+        self.assertIsNotNone(m)
+        ctx = json.loads(m.group(1).replace("<\\/", "</"))
+        raw_text = ctx["card-U1-concept-1"]["rawText"]
+        self.assertIn(r"==r(\theta)\cos\theta==", raw_text)
+        self.assertIn(r"==r(\theta)\sin\theta==", raw_text)
+        self.assertNotIn(r"\swipeCloze", raw_text)
+
 
 if __name__ == "__main__":
     unittest.main()
