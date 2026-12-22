@@ -727,6 +727,209 @@ console.log('OK');
             self.assertIn("touch-action: pan-y;", chunk, f"Missing touch-action: pan-y on {pane_rule}")
         check_inline_js(out)
 
+    def test_issue_9_markdown_bold_cjk_math_cloze_and_code(self) -> None:
+        # 1. CJK punctuation boundaries inside and around **...**
+        cjk_cases = [
+            ("**“马克思主义中国化”**", "<strong>“马克思主义中国化”</strong>"),
+            ("**内容（说明）**紧接中文", "<strong>内容（说明）</strong>紧接中文"),
+            ("**《书名》**是经典", "<strong>《书名》</strong>是经典"),
+            ("**……**", "<strong>……</strong>"),
+            ("他说**“你好”**，然后走了。", "他说<strong>“你好”</strong>，然后走了。"),
+            ("“**引用加粗**”", "“<strong>引用加粗</strong>”"),
+            ("**加粗**和**再加粗**", "<strong>加粗</strong>和<strong>再加粗</strong>"),
+            ("**a****b**", "<strong>a</strong><strong>b</strong>"),
+        ]
+        for src, expected in cjk_cases:
+            with self.subTest(src=src):
+                self.assertEqual(study.render_inline(src), expected)
+
+        # 2. Bold wrapping inline code, math, math-clozes, and links
+        self.assertEqual(
+            study.render_inline("**含有 `code` 的加粗**"),
+            "<strong>含有 <code>code</code> 的加粗</strong>",
+        )
+        self.assertEqual(
+            study.render_inline("**含有 `a == b` 和 `a**b` 的加粗**"),
+            "<strong>含有 <code>a == b</code> 和 <code>a**b</code> 的加粗</strong>",
+        )
+        self.assertEqual(
+            study.render_inline("**含有 $x+1$ 的加粗**"),
+            '<strong>含有 <span class="math-tex">$x+1$</span> 的加粗</strong>',
+        )
+        self.assertEqual(
+            study.render_inline("**$f(x)$**"),
+            '<strong><span class="math-tex">$f(x)$</span></strong>',
+        )
+        self.assertEqual(
+            study.render_inline("**公式 $x = ==1==$ 加粗**"),
+            r'<strong>公式 <span class="math-tex">$x = {\swipeCloze{1}}$</span> 加粗</strong>',
+        )
+        self.assertEqual(
+            study.render_inline("紧挨$x$**加粗**$y$测试"),
+            '紧挨<span class="math-tex">$x$</span><strong>加粗</strong><span class="math-tex">$y$</span>测试',
+        )
+        self.assertEqual(
+            study.render_inline("[**加粗链接** $x$](https://example.com/a**b**c)"),
+            '<a href="https://example.com/a**b**c" target="_blank" rel="noopener"><strong>加粗链接</strong> <span class="math-tex">$x$</span></a>',
+        )
+        self.assertEqual(
+            study.render_inline("**链接 [文字](https://example.com) 加粗**"),
+            '<strong>链接 <a href="https://example.com" target="_blank" rel="noopener">文字</a> 加粗</strong>',
+        )
+        self.assertEqual(
+            study.render_inline("[参数](https://example.com?a==1&b==2)"),
+            '<a href="https://example.com?a==1&amp;b==2" target="_blank" rel="noopener">参数</a>',
+        )
+
+        # 3. Bold combined with ==cloze== spans (both directions & multiple single-char clozes)
+        bold_cloze = study.render_inline("**==挖空加粗==**")
+        self.assertTrue(bold_cloze.startswith('<strong><span class="cloze-chip"'))
+        self.assertTrue(bold_cloze.endswith("</span></strong>"))
+        self.assertNotIn("**", bold_cloze)
+
+        cloze_bold = study.render_inline("==**加粗挖空**==")
+        self.assertTrue(cloze_bold.startswith('<span class="cloze-chip"'))
+        self.assertIn('<span class="cloze-inner"><strong>加粗挖空</strong></span>', cloze_bold)
+        self.assertNotIn("**", cloze_bold)
+
+        two_bold_clozes = study.render_inline("**==a==**，**==b==**")
+        self.assertEqual(two_bold_clozes.count("<strong>"), 2)
+        self.assertEqual(two_bold_clozes.count('class="cloze-chip"'), 2)
+        self.assertNotIn("**", two_bold_clozes)
+
+        nested_two_clozes = study.render_inline("**==a== 和 ==b==**")
+        self.assertEqual(nested_two_clozes.count("<strong>"), 1)
+        self.assertEqual(nested_two_clozes.count('class="cloze-chip"'), 2)
+        self.assertNotIn("**", nested_two_clozes)
+
+        # 4. Bold interacting with single asterisks, bold-italic, and stray *
+        self.assertEqual(study.render_inline("**a *b* c**"), "<strong>a <em>b</em> c</strong>")
+        self.assertEqual(study.render_inline("**a*b**"), "<strong>a*b</strong>")
+        self.assertEqual(study.render_inline("***粗斜体***"), "<em><strong>粗斜体</strong></em>")
+        self.assertEqual(study.render_inline("**a *b***"), "<strong>a <em>b</em></strong>")
+        self.assertEqual(study.render_inline("*a **b***"), "<em>a <strong>b</strong></em>")
+        self.assertEqual(study.render_inline("a*b**c**"), "a*b<strong>c</strong>")
+        self.assertEqual(
+            study.render_inline("一个 *孤立星号 和 **合法加粗**"),
+            "一个 *孤立星号 和 <strong>合法加粗</strong>",
+        )
+        self.assertEqual(study.render_inline("2 * 3 = 6，且 4 * 5 = 20"), "2 * 3 = 6，且 4 * 5 = 20")
+
+        # 5. Negative cases: code, math, unmatched **, empty ****, whitespace inside **, HTML escaping, sentinel collision
+        self.assertEqual(study.render_inline("`**not bold**`"), "<code>**not bold**</code>")
+        self.assertEqual(study.render_inline("$$a**b$$"), '<span class="math-tex">$$a**b$$</span>')
+        self.assertEqual(study.render_inline("$a**b$"), '<span class="math-tex">$a**b$</span>')
+        self.assertEqual(study.render_inline("**未闭合"), "**未闭合")
+        self.assertEqual(study.render_inline("****"), "****")
+        self.assertEqual(study.render_inline("** **"), "** **")
+        self.assertEqual(study.render_inline("** a**"), "** a**")
+        self.assertEqual(study.render_inline("**a **"), "**a **")
+        self.assertEqual(
+            study.render_inline("**<x>**"),
+            "<strong>&lt;x&gt;</strong>",
+        )
+        sentinel_src = "含 \x00SWIPE0\x00 的 **$x$** 与 `y`"
+        sentinel_out = study.render_inline(sentinel_src)
+        self.assertIn("\x00SWIPE0\x00", sentinel_out)
+        self.assertIn('<strong><span class="math-tex">$x$</span></strong>', sentinel_out)
+        self.assertIn("<code>y</code>", sentinel_out)
+
+        # 6. Full Swipe-Review deck + #deck-context-data stays raw Markdown/LaTeX (</ escaped)
+        lesson = {
+            "kind": "day",
+            "doc_id": "bold-fix-test",
+            "title": "加粗渲染修复测试",
+            "date": "2026-12-22",
+            "mode": "复习",
+            "duration": "10 分钟",
+            "goals": ["验证 **“核心结论”** 和 **$f(x)$**"],
+            "prerequisites": [],
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "单元 1",
+                    "explanation": [
+                        {
+                            "title": "含公式和挖空的加粗",
+                            "board": [
+                                {
+                                    "label": "重点",
+                                    "content": (
+                                        "**“关键定理（一）”**紧接中文：当 **$x \\to 0$** 时，"
+                                        "**代码 `a**b` 不加粗**，且 **==重点==** 与 **公式 $x = ==1==$ 结论**。"
+                                        "另含 `**not bold**`、$$a**b$$ 和 </script>。"
+                                    ),
+                                }
+                            ],
+                            "dialogue": [
+                                {
+                                    "role": "teacher",
+                                    "text": "一个 *孤立星号 和 **“合法加粗”**，紧接 **$y = x^2$**。",
+                                }
+                            ],
+                            "plain": "通俗总结：**“核心词”** 与 **$x+1$**，代码 `**raw**`。",
+                            "analogy": "就像 **《说明》** 里写的那样。",
+                        }
+                    ],
+                }
+            ],
+            "review_points": ["**结论**：记住 **$a+b$**"],
+        }
+        out = swipe.render_day_swipe_html(lesson)
+        card = out.split('id="card-U1-concept-1"', 1)[1].split("</article>", 1)[0]
+        # Strip protected code/math spans before checking for leaked **
+        card_visible = re.sub(r"<code>[\s\S]*?</code>|<span class=\"math-tex\">[\s\S]*?</span>", "", card)
+        self.assertNotIn("**", card_visible)
+        self.assertIn("<strong>“关键定理（一）”</strong>紧接中文", card)
+        self.assertIn('<strong><span class="math-tex">$x \\to 0$</span></strong>', card)
+        self.assertIn("<strong>代码 <code>a**b</code> 不加粗</strong>", card)
+        self.assertIn("<code>**not bold**</code>", card)
+        self.assertIn('<span class="math-tex">$$a**b$$</span>', card)
+        self.assertIn(r'<strong>公式 <span class="math-tex">$x = {\swipeCloze{1}}$</span> 结论</strong>', card)
+
+        # Verify #deck-context-data preserves raw Markdown/LaTeX and escapes </
+        m = CTX_DATA_RE.search(out)
+        self.assertIsNotNone(m)
+        raw_json_str = m.group(1)
+        self.assertNotIn("</script>", raw_json_str)
+        ctx = json.loads(raw_json_str.replace("<\\/", "</"))
+        self.assertIn("**“关键定理（一）”**", ctx["card-U1-concept-1"]["rawText"])
+        self.assertIn("</script>", ctx["card-U1-concept-1"]["rawText"])
+        self.assertIn("**“核心词”**", ctx["card-U1-concept-1"]["plain"])
+
+        check_inline_js(out)
+
+        # 7. Verify JS renderRescueInline behavior in Node.js if available
+        node = shutil.which("node")
+        if node:
+            js_start = out.index("  function renderRescueInline(raw) {")
+            js_end = out.index("  function openRescueDrawer(", js_start)
+            rescue_fn = out[js_start:js_end]
+            harness = f"""
+const assert = require('assert');
+function escapeHtml(s) {{
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}}
+{rescue_fn}
+assert.strictEqual(renderRescueInline('**“核心”**紧接中文'), '<strong>“核心”</strong>紧接中文');
+assert.strictEqual(renderRescueInline('**含 $x+1$ 加粗**'), '<strong>含 <span class="math-tex">$x+1$</span> 加粗</strong>');
+assert.strictEqual(renderRescueInline('`**not bold**`'), '<code>**not bold**</code>');
+assert.strictEqual(renderRescueInline('$$a**b$$'), '<span class="math-tex">$$a**b$$</span>');
+assert.strictEqual(renderRescueInline('**a** 和 **b**'), '<strong>a</strong> 和 <strong>b</strong>');
+assert.strictEqual(renderRescueInline('**a****b**'), '<strong>a</strong><strong>b</strong>');
+assert.strictEqual(renderRescueInline('**a*b**'), '<strong>a*b</strong>');
+assert.strictEqual(renderRescueInline('**未闭合'), '**未闭合');
+assert.strictEqual(renderRescueInline('****'), '****');
+assert.strictEqual(renderRescueInline('**<x>**'), '<strong>&lt;x&gt;</strong>');
+assert.strictEqual(renderRescueInline('**a **b**'), '**a <strong>b</strong>');
+console.log('OK');
+"""
+            with tempfile.TemporaryDirectory() as tmp:
+                js_path = Path(tmp) / "rescue_bold_check.js"
+                js_path.write_text(harness, encoding="utf-8")
+                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, f"JS rescue inline test failed:\n{proc.stdout}\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

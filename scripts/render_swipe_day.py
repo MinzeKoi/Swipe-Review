@@ -3259,6 +3259,27 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     return lines.join('\n');
   }
 
+  function renderRescueInline(raw) {
+    const src = String(raw ?? '');
+    const slots = [];
+    let prefix = '\u0000SR';
+    while (src.includes(prefix)) prefix += 'X';
+    const stash = html => {
+      const idx = slots.length;
+      slots.push(html);
+      return `${prefix}${idx}\u0000`;
+    };
+    let text = src.replace(/(`[^`\n]+?`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g, tok => {
+      if (tok.startsWith('`') && tok.endsWith('`')) {
+        return stash(`<code>${escapeHtml(tok.slice(1, -1))}</code>`);
+      }
+      return stash(`<span class="math-tex">${escapeHtml(tok)}</span>`);
+    });
+    text = escapeHtml(text).replace(/\*\*([^\s*](?:(?:\*(?!\*)|[^*\n])*?[^\s*])??)\*\*/g, '<strong>$1</strong>');
+    const slotRe = new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\d+)\\u0000', 'g');
+    return text.replace(slotRe, (_m, i) => slots[Number(i)]);
+  }
+
   function openRescueDrawer(cardId, stepNum = null, bubbleIdx = null) {
     const info = CTX[cardId];
     if (!info) return;
@@ -3300,8 +3321,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       rescueTier1.hidden = false;
       rescueTier2.hidden = true;
       let htmlParts = '';
-      if (plainText) htmlParts += `<p>${escapeHtml(plainText).replace(/\n/g, '<br>')}</p>`;
-      if (analogyText) htmlParts += `<div class="analogy-line"><strong>直觉类比：</strong>${escapeHtml(analogyText)}</div>`;
+      if (plainText) htmlParts += `<p>${renderRescueInline(plainText).replace(/\n/g, '<br>')}</p>`;
+      if (analogyText) htmlParts += `<div class="analogy-line"><strong>直觉类比：</strong>${renderRescueInline(analogyText)}</div>`;
       rescuePlainContent.innerHTML = htmlParts;
       renderMathSafe(rescuePlainContent);
     } else {
