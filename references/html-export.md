@@ -54,5 +54,5 @@ python3 scripts/render_study_html.py --schema day
 - `U`：打开当前卡的「没听懂」双层救援抽屉。
 - `O`：一键在「左右滑卡流」与「展开全部（截图模式）」之间切换。
 - `Esc`：关闭目录或救援抽屉。
-- 顶部 `🔊` / `🔉` / `🔈` / `🔇`：点击或悬停展开音量调节滑块（0%–100%）与一键静音/恢复按钮，统一作用于卡片切换、按钮反馈、答题提示等所有交互音效（静音与音量偏好分别记住至 `localStorage["swipe-review:sound"]` 与 `localStorage["swipe-review:sound-volume"]`）。
+- 顶部 `🔊` / `🔉` / `🔈` / `🔇`：点击或悬停展开音量调节滑块（0%–100%）、一键静音/恢复按钮、可选「久未操作提醒」（`关 / 3分 / 5分 / 10分`）以及可折叠的「🎵 自定义音效」面板（支持为**翻页 / 做对 / 按键 / 提醒** 4 类动作分别选择 4 种 Web Audio 合成音效并即时试听、一键恢复默认），统一作用于卡片切换、按钮反馈、答题提示等所有交互音效；久未操作时按当前提醒音效发出提醒并弹出底部提醒条（页面切到后台或停留在收尾复盘卡时自动暂停，最多连续提醒 2 次后等待下次交互重置）。偏好分别记住至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`、`localStorage["swipe-review:idle-remind-min"]` 与 `localStorage["swipe-review:sound-presets"]`。
 - 顶部 `🌓`：切换温暖纸感浅色主题 / 护眼深色主题（记住选择至 `localStorage["swipe-review:theme"]`）。
