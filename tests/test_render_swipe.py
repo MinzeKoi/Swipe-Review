@@ -727,6 +727,65 @@ console.log('OK');
             self.assertIn("touch-action: pan-y;", chunk, f"Missing touch-action: pan-y on {pane_rule}")
         check_inline_js(out)
 
+    def test_idle_focus_reminder_controls_sound_and_persistence(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        for marker in (
+            'id="idle-reminder-row"',
+            'id="idle-opt-group"',
+            'data-idle-minutes="0"',
+            'data-idle-minutes="3"',
+            'data-idle-minutes="5"',
+            'data-idle-minutes="10"',
+            'id="idle-reminder-toast"',
+            'id="idle-resume-btn"',
+            'id="idle-disable-btn"',
+            ".sound-popover[hidden]",
+            ".idle-reminder-toast[hidden]",
+            "swipe-review:idle-remind-min",
+            "IDLE_REMIND_OPTIONS",
+            "MAX_IDLE_BEEPS",
+            "normalizeIdleMinutes",
+            "idleRemind",
+            "visibilitychange",
+            "isOnFinalReviewCard",
+            "has-idle-remind",
+        ):
+            self.assertIn(marker, out, f"Missing idle focus reminder marker: {marker}")
+
+        # Popover styling still keeps volume controls intact
+        self.assertIn('id="sound-volume-slider"', out)
+        self.assertIn('id="sound-mute-btn"', out)
+        check_inline_js(out)
+
+    def test_custom_sound_presets_controls_and_persistence(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        for marker in (
+            'id="sound-style-details"',
+            'id="sound-style-list"',
+            'id="sound-style-reset-btn"',
+            "swipe-review:sound-presets",
+            "SOUND_PRESETS",
+            "normalizeSoundPresets",
+            "playNoise",
+            "setPreset",
+            "resetPresets",
+        ):
+            self.assertIn(marker, out, f"Missing sound preset marker: {marker}")
+
+        expected_presets = {
+            "nav": ("default", "paper", "marimba", "bubble"),
+            "success": ("default", "chime", "arcade", "bell"),
+            "tap": ("default", "mech", "wood", "drop"),
+            "idle": ("default", "chime", "soft", "radar"),
+        }
+        for cat, styles in expected_presets.items():
+            for style in styles:
+                needle = f'data-sfx-cat="{cat}" data-sfx-style="{style}"'
+                self.assertIn(needle, out, f"Missing preset button: {needle}")
+        check_inline_js(out)
+
 
 if __name__ == "__main__":
     unittest.main()
