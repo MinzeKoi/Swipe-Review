@@ -196,22 +196,26 @@ body.swipe-deck-mode.overview-mode {
 }
 .sound-mute-btn:hover { border-color: var(--accent); }
 .sound-volume-slider {
-  width: 108px;
+  width: 124px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
 }
 .sound-volume-value {
-  min-width: 34px;
+  min-width: 40px;
   text-align: right;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--muted);
   user-select: none;
 }
+.sound-volume-value.is-boost {
+  color: var(--accent);
+}
 @media (max-width: 480px) {
-  .sound-volume-slider { width: 88px; }
+  .sound-volume-slider { width: 100px; }
 }
 .stuck-pill-count {
   display: inline-flex;
@@ -1389,8 +1393,8 @@ body.overview-mode .deck-segbar {
   .topbar-btn { padding: 3px 9px; font-size: 0.75rem; }
   .sound-popover { padding: 4px 8px; gap: 6px; top: calc(100% + 6px); }
   .sound-mute-btn { width: 24px; height: 24px; font-size: 0.82rem; }
-  .sound-volume-slider { width: 84px; }
-  .sound-volume-value { font-size: 0.72rem; min-width: 30px; }
+  .sound-volume-slider { width: 96px; }
+  .sound-volume-value { font-size: 0.72rem; min-width: 36px; }
   .deck-segbar { padding: 0 10px; }
   body:not(.overview-mode) .deck-track { padding: 4px 0 6px; }
   .swipe-card { border-radius: 14px; }
@@ -2536,7 +2540,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       <button type="button" class="topbar-btn sound-toggle-btn" id="sound-toggle-btn" title="音效音量调节" aria-haspopup="true" aria-expanded="false" aria-controls="sound-popover" aria-pressed="true">🔊</button>
       <div class="sound-popover" id="sound-popover" role="dialog" aria-label="音效音量调节" hidden>
         <button type="button" class="sound-mute-btn" id="sound-mute-btn" title="一键静音/恢复" aria-label="一键静音或恢复音效" aria-pressed="false">🔊</button>
-        <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="100" step="1" value="100" aria-label="音效音量">
+        <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="200" step="1" value="100" list="sound-volume-ticks" aria-label="音效音量">
+        <datalist id="sound-volume-ticks"><option value="100"></option></datalist>
         <span class="sound-volume-value" id="sound-volume-value">100%</span>
       </div>
     </div>
@@ -2690,19 +2695,38 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const SwipeAudio = (() => {
     const SOUND_KEY = 'swipe-review:sound';
     const VOLUME_KEY = 'swipe-review:sound-volume';
+    const MAX_VOLUME = 2.0;
+    const BASE_GAIN = 2.8;
+    const MASTER_CEILING = 0.92;
     let ctx = null;
+    let masterOut = null;
+    let masterOutCtx = null;
     let enabled = true;
     let volume = 1.0;
     let lastNonZeroVolume = 1.0;
+
+    function parseSavedVolume(raw) {
+      const parsed = parseFloat(raw);
+      if (!Number.isFinite(parsed)) return null;
+      const isBoostFloat = parsed > 1 && parsed <= MAX_VOLUME && !Number.isInteger(parsed);
+      const normalized = (parsed > 1 && !isBoostFloat) ? parsed / 100 : parsed;
+      return Math.min(MAX_VOLUME, Math.max(0, normalized));
+    }
+
+    function volumeScale(v) {
+      if (v <= 0) return 0;
+      if (v <= 1) return Math.pow(v, 1.35);
+      return v;
+    }
+
     try {
       const saved = localStorage.getItem(SOUND_KEY);
       if (saved === 'off') enabled = false;
       const savedVol = localStorage.getItem(VOLUME_KEY);
       if (savedVol !== null && savedVol !== '') {
-        const parsed = parseFloat(savedVol);
-        if (Number.isFinite(parsed)) {
-          const normalized = parsed > 1 ? parsed / 100 : parsed;
-          volume = Math.min(1, Math.max(0, normalized));
+        const parsedVol = parseSavedVolume(savedVol);
+        if (parsedVol !== null) {
+          volume = parsedVol;
           if (volume > 0) lastNonZeroVolume = volume;
           else enabled = false;
         }
@@ -2720,18 +2744,41 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       return ctx;
     }
 
+    function getMasterBus(c) {
+      if (masterOut && masterOutCtx === c) return masterOut;
+      masterOutCtx = c;
+      if (typeof c.createDynamicsCompressor === 'function') {
+        try {
+          const comp = c.createDynamicsCompressor();
+          comp.threshold.setValueAtTime(-6, c.currentTime);
+          comp.knee.setValueAtTime(10, c.currentTime);
+          comp.ratio.setValueAtTime(6, c.currentTime);
+          comp.attack.setValueAtTime(0.003, c.currentTime);
+          comp.release.setValueAtTime(0.1, c.currentTime);
+          comp.connect(c.destination);
+          masterOut = comp;
+          return masterOut;
+        } catch (_e) {}
+      }
+      masterOut = c.destination;
+      return masterOut;
+    }
+
     function playTone(c, type, freqStart, freqEnd, startOffset, dur, vol, useFilter) {
       const t0 = c.currentTime + startOffset;
       const osc = c.createOscillator();
       const gain = c.createGain();
-      const scaledVol = Math.max(0.0001, vol * Math.pow(volume, 1.35));
+      const scaledVol = Math.min(MASTER_CEILING, Math.max(0.0001, vol * BASE_GAIN * volumeScale(volume)));
       osc.type = type;
       osc.frequency.setValueAtTime(freqStart, t0);
       if (freqEnd && freqEnd !== freqStart) {
         osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
       }
+      const attackDur = Math.min(0.008, dur * 0.2);
+      const holdEnd = t0 + Math.max(attackDur, Math.min(dur * 0.42, 0.045));
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(scaledVol, t0 + Math.min(0.012, dur * 0.25));
+      gain.gain.linearRampToValueAtTime(scaledVol, t0 + attackDur);
+      gain.gain.setValueAtTime(scaledVol, holdEnd);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
       if (useFilter) {
@@ -2743,7 +2790,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       } else {
         osc.connect(gain);
       }
-      gain.connect(c.destination);
+      gain.connect(getMasterBus(c));
       osc.start(t0);
       osc.stop(t0 + dur + 0.02);
     }
@@ -2803,23 +2850,30 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const active = enabled && volume > 0;
       const pct = active ? Math.round(volume * 100) : 0;
       const icon = getVolumeIcon();
+      const boostHint = pct > 100 ? '（增益）' : '';
       if (soundToggleBtn) {
         soundToggleBtn.textContent = icon;
         soundToggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        soundToggleBtn.setAttribute('title', active ? `音效音量 ${pct}%（点击调节）` : '已静音（点击调节或恢复）');
+        soundToggleBtn.setAttribute('title', active ? `音效音量 ${pct}%${boostHint}（点击调节）` : '已静音（点击调节或恢复）');
       }
       if (soundMuteBtn) {
         soundMuteBtn.textContent = icon;
         soundMuteBtn.setAttribute('aria-pressed', active ? 'false' : 'true');
         soundMuteBtn.setAttribute('title', active ? '一键静音' : '恢复音效');
       }
-      if (soundVolumeSlider) soundVolumeSlider.value = String(pct);
-      if (soundVolumeValue) soundVolumeValue.textContent = `${pct}%`;
+      if (soundVolumeSlider) {
+        soundVolumeSlider.value = String(pct);
+        soundVolumeSlider.setAttribute('aria-valuetext', active ? `${pct}%${boostHint}` : '已静音');
+      }
+      if (soundVolumeValue) {
+        soundVolumeValue.textContent = `${pct}%`;
+        soundVolumeValue.classList.toggle('is-boost', pct > 100);
+      }
     }
 
     function setVolume(v01) {
       const num = parseFloat(v01);
-      const next = Number.isFinite(num) ? Math.min(1, Math.max(0, num)) : 1;
+      const next = Number.isFinite(num) ? Math.min(MAX_VOLUME, Math.max(0, num)) : 1;
       volume = next;
       if (next > 0) {
         lastNonZeroVolume = next;
@@ -2922,6 +2976,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     soundVolumeSlider.addEventListener('input', ev => {
       ev.stopPropagation();
       SwipeAudio.setVolume(Number(soundVolumeSlider.value) / 100);
+    });
+    soundVolumeSlider.addEventListener('change', ev => {
+      ev.stopPropagation();
+      if (SwipeAudio.isEnabled()) SwipeAudio.play('tap');
     });
   }
 

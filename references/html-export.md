@@ -54,5 +54,5 @@ python3 scripts/render_study_html.py --schema day
 - `U`：打开当前卡的「没听懂」双层救援抽屉。
 - `O`：一键在「左右滑卡流」与「展开全部（截图模式）」之间切换。
 - `Esc`：关闭目录或救援抽屉。
-- 顶部 `🔊` / `🔉` / `🔈` / `🔇`：点击或悬停展开音量调节滑块（0%–100%）与一键静音/恢复按钮，统一作用于卡片切换、按钮反馈、答题提示等所有交互音效（静音与音量偏好分别记住至 `localStorage["swipe-review:sound"]` 与 `localStorage["swipe-review:sound-volume"]`）。
+- 顶部 `🔊` / `🔉` / `🔈` / `🔇`：点击或悬停展开音量调节滑块（0%–200%，100% 刻度为默认清晰音量，101%–200% 为增益档且内置柔和压缩防爆音）与一键静音/恢复按钮，统一作用于卡片切换、按钮反馈、答题提示等所有交互音效（静音与音量偏好分别记住至 `localStorage["swipe-review:sound"]` 与 `localStorage["swipe-review:sound-volume"]`，兼容旧版 0–1 小数与 0–100 百分比记录）。
 - 顶部 `🌓`：切换温暖纸感浅色主题 / 护眼深色主题（记住选择至 `localStorage["swipe-review:theme"]`）。

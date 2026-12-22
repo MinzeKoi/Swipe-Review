@@ -687,15 +687,204 @@ console.log('OK');
             'id="sound-mute-btn"',
             'id="sound-volume-slider"',
             'id="sound-volume-value"',
-            'min="0" max="100"',
+            'id="sound-volume-ticks"',
+            'min="0" max="200"',
             "swipe-review:sound",
             "swipe-review:sound-volume",
             "setVolume",
             "getVolumeIcon",
-            "Math.pow(volume, 1.35)",
+            "parseSavedVolume",
+            "volumeScale",
+            "createDynamicsCompressor",
+            "Math.pow(v, 1.35)",
         ):
             self.assertIn(marker, out, f"Missing sound volume marker: {marker}")
         check_inline_js(out)
+
+    def test_issue_12_sound_volume_boost_and_gain_curve(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+
+        # Extract the real SwipeAudio IIFE from the generated HTML and test its behavior
+        m = re.search(r"const SwipeAudio = \(\(\) => \{.*?\n  \}\)\(\);", out, re.S)
+        self.assertIsNotNone(m, "Could not extract SwipeAudio IIFE")
+        swipe_audio_js = m.group(0)
+
+        harness = r"""
+const assert = require('assert');
+function runCase(savedSound, savedVol, hasCompressor = true) {
+  const storage = {};
+  if (savedSound !== null) storage['swipe-review:sound'] = savedSound;
+  if (savedVol !== null) storage['swipe-review:sound-volume'] = savedVol;
+  const localStorage = {
+    getItem: k => (k in storage ? storage[k] : null),
+    setItem: (k, v) => { storage[k] = String(v); },
+  };
+  const makeEl = () => ({
+    textContent: '',
+    value: '',
+    attrs: {},
+    classes: new Set(),
+    classList: {
+      toggle(name, force) { if (force) this._s.add(name); else this._s.delete(name); },
+    },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+  });
+  const soundToggleBtn = makeEl(); soundToggleBtn.classList._s = soundToggleBtn.classes;
+  const soundMuteBtn = makeEl(); soundMuteBtn.classList._s = soundMuteBtn.classes;
+  const soundVolumeSlider = makeEl(); soundVolumeSlider.classList._s = soundVolumeSlider.classes;
+  const soundVolumeValue = makeEl(); soundVolumeValue.classList._s = soundVolumeValue.classes;
+
+  const events = { compressors: [], gains: [], oscs: [], connections: [] };
+  const makeParam = () => ({
+    ops: [],
+    setValueAtTime(v, t) { this.ops.push(['set', v, t]); },
+    linearRampToValueAtTime(v, t) { this.ops.push(['lin', v, t]); },
+    exponentialRampToValueAtTime(v, t) { this.ops.push(['exp', v, t]); },
+  });
+  function FakeAudioContext() {
+    this.currentTime = 1.0;
+    this.state = 'running';
+    this.destination = { kind: 'destination' };
+    this.resume = () => Promise.resolve();
+    this.createOscillator = () => {
+      const o = { kind: 'osc', type: '', frequency: makeParam(), start() {}, stop() {}, connect(dest) { events.connections.push(['osc', dest.kind]); } };
+      events.oscs.push(o);
+      return o;
+    };
+    this.createGain = () => {
+      const g = { kind: 'gain', gain: makeParam(), connect(dest) { events.connections.push(['gain', dest.kind]); } };
+      events.gains.push(g);
+      return g;
+    };
+    this.createBiquadFilter = () => ({
+      kind: 'filter', type: '', frequency: makeParam(),
+      connect(dest) { events.connections.push(['filter', dest.kind]); },
+    });
+    if (hasCompressor) {
+      this.createDynamicsCompressor = () => {
+        const comp = {
+          kind: 'compressor',
+          threshold: makeParam(),
+          knee: makeParam(),
+          ratio: makeParam(),
+          attack: makeParam(),
+          release: makeParam(),
+          connect(dest) { events.connections.push(['compressor', dest.kind]); },
+        };
+        events.compressors.push(comp);
+        return comp;
+      };
+    }
+  }
+  const window = { AudioContext: FakeAudioContext };
+  """ + swipe_audio_js + r"""
+  return { SwipeAudio, storage, soundToggleBtn, soundMuteBtn, soundVolumeSlider, soundVolumeValue, events };
+}
+
+function peakOf(gainNode) {
+  const ops = gainNode.gain.ops;
+  const lin = ops.find(op => op[0] === 'lin');
+  return lin ? lin[1] : 0;
+}
+
+// 1. Default 100%: louder than legacy 0.08 tap peak and routed through DynamicsCompressor
+{
+  const c = runCase(null, null);
+  assert.strictEqual(c.SwipeAudio.getVolume(), 1.0);
+  assert.strictEqual(c.SwipeAudio.isEnabled(), true);
+  assert.strictEqual(c.soundVolumeValue.textContent, '100%');
+  assert.strictEqual(c.soundVolumeValue.classes.has('is-boost'), false);
+  c.SwipeAudio.play('tap');
+  const tapPeak100 = peakOf(c.events.gains[0]);
+  assert.ok(tapPeak100 >= 0.2, `Expected louder default tap peak >= 0.2, got ${tapPeak100}`);
+  assert.strictEqual(c.events.compressors.length, 1);
+  assert.ok(c.events.connections.some(([src, dst]) => src === 'gain' && dst === 'compressor'));
+  assert.ok(c.events.connections.some(([src, dst]) => src === 'compressor' && dst === 'destination'));
+
+  // Hold-before-decay envelope present (setValueAtTime at peak after linearRamp)
+  const ops = c.events.gains[0].gain.ops;
+  assert.strictEqual(ops.length, 4, `Expected attack+hold+decay envelope (4 ops), got ${ops.length}`);
+  assert.strictEqual(ops[1][0], 'lin');
+  assert.strictEqual(ops[2][0], 'set');
+  assert.strictEqual(ops[2][1], ops[1][1]);
+  assert.ok(ops[2][2] > ops[1][2]);
+
+  // 200% boost is strictly louder than 100% and capped under 0.95
+  c.SwipeAudio.setVolume(2.0);
+  assert.strictEqual(c.SwipeAudio.getVolume(), 2.0);
+  assert.strictEqual(c.storage['swipe-review:sound-volume'], '200');
+  assert.strictEqual(c.soundVolumeSlider.value, '200');
+  assert.strictEqual(c.soundVolumeValue.textContent, '200%');
+  assert.strictEqual(c.soundVolumeValue.classes.has('is-boost'), true);
+  c.SwipeAudio.play('tap');
+  const tapPeak200 = peakOf(c.events.gains[1]);
+  assert.ok(tapPeak200 > tapPeak100 * 1.8, `Expected 200% peak >> 100%, got ${tapPeak200} vs ${tapPeak100}`);
+  assert.ok(tapPeak200 <= 0.95);
+
+  // Turning up past 200% clamps to 2.0
+  c.SwipeAudio.setVolume(3.5);
+  assert.strictEqual(c.SwipeAudio.getVolume(), 2.0);
+
+  // Turning down to 50% stays gentler than 100%
+  c.SwipeAudio.setVolume(0.5);
+  c.SwipeAudio.play('tap');
+  const tapPeak50 = peakOf(c.events.gains[2]);
+  assert.ok(tapPeak50 < tapPeak100 * 0.5, `Expected 50% perceptual taper, got ${tapPeak50} vs ${tapPeak100}`);
+  assert.strictEqual(c.soundVolumeValue.classes.has('is-boost'), false);
+
+  // warn at 200% stays capped safely below 1.0 even per-oscillator
+  c.SwipeAudio.setVolume(2.0);
+  c.SwipeAudio.play('warn');
+  for (const g of c.events.gains.slice(3)) {
+    assert.ok(peakOf(g) <= 0.92, `warn gain exceeded ceiling: ${peakOf(g)}`);
+  }
+}
+
+// 2. Backward compatibility with legacy localStorage values
+{
+  assert.strictEqual(runCase('on', '0.5').SwipeAudio.getVolume(), 0.5);
+  assert.strictEqual(runCase('on', '1').SwipeAudio.getVolume(), 1.0);
+  assert.strictEqual(runCase('on', '2').SwipeAudio.getVolume(), 0.02);
+  assert.strictEqual(runCase('on', '75').SwipeAudio.getVolume(), 0.75);
+  assert.strictEqual(runCase('on', '100').SwipeAudio.getVolume(), 1.0);
+  assert.strictEqual(runCase('on', '1.5').SwipeAudio.getVolume(), 1.5);
+  assert.strictEqual(runCase('on', '150').SwipeAudio.getVolume(), 1.5);
+  assert.strictEqual(runCase('on', '200').SwipeAudio.getVolume(), 2.0);
+  assert.strictEqual(runCase('on', '999').SwipeAudio.getVolume(), 2.0);
+  assert.strictEqual(runCase('on', '-5').SwipeAudio.getVolume(), 0);
+  assert.strictEqual(runCase('on', '0').SwipeAudio.isEnabled(), false);
+
+  // Saved muted with 150% restores 150% on toggle
+  const muted = runCase('off', '150');
+  assert.strictEqual(muted.SwipeAudio.isEnabled(), false);
+  assert.strictEqual(muted.SwipeAudio.getVolume(), 0);
+  muted.SwipeAudio.toggle();
+  assert.strictEqual(muted.SwipeAudio.isEnabled(), true);
+  assert.strictEqual(muted.SwipeAudio.getVolume(), 1.5);
+  assert.strictEqual(muted.storage['swipe-review:sound'], 'on');
+  assert.strictEqual(muted.storage['swipe-review:sound-volume'], '150');
+}
+
+// 3. Fallback when DynamicsCompressorNode is unavailable
+{
+  const c = runCase('on', '100', false);
+  c.SwipeAudio.play('tap');
+  assert.strictEqual(c.events.gains.length, 1);
+  assert.ok(c.events.connections.some(([src, dst]) => src === 'gain' && dst === 'destination'));
+}
+console.log('SwipeAudio issue #12 checks passed');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "swipe_audio_check.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"SwipeAudio JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
     def test_issue_8_mobile_touch_swipe_and_widget_guard(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
