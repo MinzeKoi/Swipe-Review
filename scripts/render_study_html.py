@@ -20,12 +20,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-CLOZE_SPAN_RE = re.compile(r"==[^=\n](?:[^\n]*?[^=\n])?==")
+CLOZE_SPAN_RE = re.compile(r"==[^=\n](?:[^\n]*?[^=\n])??==")
 MATH_OR_CODE_RE = re.compile(r"(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|`[^`\n]+?`)")
 CLOZE_GUARD_RE = re.compile(
-    r"(`[^`\n]+?`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|==[^=\n](?:[^\n]*?[^=\n])?==)"
+    r"(`[^`\n]+?`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|==[^=\n](?:[^\n]*?[^=\n])??==)"
 )
-INLINE_MD_RE = re.compile(r"(\*\*[^*]+?\*\*|\*[^*\n]+?\*|\[[^\]]+\]\([^)]*\))")
+INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]*)\)")
+STAR_RUN_RE = re.compile(r"\*+")
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
 ORDERED_RE = re.compile(r"^(\d+)(?:\.\s+|．\s*)(.*)$")
 UNORDERED_RE = re.compile(r"^[-*]\s+(.*)$")
@@ -361,82 +362,186 @@ def _preprocess_math_clozes(math_token: str) -> str:
     return f"{delim}{CLOZE_SPAN_RE.sub(replace_cloze, body)}{delim}"
 
 
+def _make_slot_prefix(text: str) -> str:
+    prefix = "\x00SWIPE"
+    while prefix in text:
+        prefix += "X"
+    return prefix
+
+
+def _restore_slots(
+    text: str,
+    slots: list[tuple[str, str]],
+    slot_re: re.Pattern[str],
+    *,
+    raw: bool = False,
+) -> str:
+    if not slots:
+        return text
+    idx = 1 if raw else 0
+    return slot_re.sub(lambda m: slots[int(m.group(1))][idx], text)
+
+
+def _apply_emphasis(text: str) -> str:
+    """Parse **strong** and *em* with CJK-friendly flanking rules.
+
+    Atomic spans (code, math, cloze, links) must already be replaced with
+    non-whitespace, asterisk-free placeholders before calling this helper.
+    """
+    if "*" not in text:
+        return html.escape(text, quote=False)
+
+    nodes: list[str | dict[str, Any]] = []
+    pos = 0
+    for match in STAR_RUN_RE.finditer(text):
+        start, end = match.span()
+        if start > pos:
+            nodes.append(html.escape(text[pos:start], quote=False))
+        prev_ch = text[start - 1] if start > 0 else ""
+        next_ch = text[end] if end < len(text) else ""
+        nodes.append(
+            {
+                "rem": end - start,
+                "can_open": bool(next_ch) and not next_ch.isspace(),
+                "can_close": bool(prev_ch) and not prev_ch.isspace(),
+                "before": [],
+                "after": [],
+            }
+        )
+        pos = end
+    if pos < len(text):
+        nodes.append(html.escape(text[pos:], quote=False))
+
+    openers: list[int] = []
+    for idx, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            continue
+        while node["can_close"] and node["rem"] > 0 and openers:
+            rem = node["rem"]
+            top = nodes[openers[-1]]
+            assert isinstance(top, dict)
+            if rem == 1:
+                target_pos = -1
+                for k in range(len(openers) - 1, -1, -1):
+                    cand = nodes[openers[k]]
+                    assert isinstance(cand, dict)
+                    if cand["rem"] % 2 == 1:
+                        target_pos = k
+                        break
+                if target_pos < 0:
+                    break
+                use = 1
+            elif rem % 2 == 1 and top["rem"] == 1:
+                target_pos = len(openers) - 1
+                use = 1
+            else:
+                target_pos = -1
+                for k in range(len(openers) - 1, -1, -1):
+                    cand = nodes[openers[k]]
+                    assert isinstance(cand, dict)
+                    if cand["rem"] >= 2:
+                        target_pos = k
+                        break
+                if target_pos < 0:
+                    break
+                use = 2
+
+            opener = nodes[openers[target_pos]]
+            assert isinstance(opener, dict)
+            if use == 2:
+                opener["after"].insert(0, "<strong>")
+                node["before"].append("</strong>")
+            else:
+                opener["after"].insert(0, "<em>")
+                node["before"].append("</em>")
+
+            opener["rem"] -= use
+            node["rem"] -= use
+            del openers[target_pos + 1 :]
+            if opener["rem"] == 0:
+                openers.pop(target_pos)
+
+        if node["can_open"] and node["rem"] > 0:
+            openers.append(idx)
+
+    out: list[str] = []
+    for node in nodes:
+        if isinstance(node, str):
+            out.append(node)
+        else:
+            out.extend(node["before"])
+            if node["rem"] > 0:
+                out.append("*" * node["rem"])
+            out.extend(node["after"])
+    return "".join(out)
+
+
+def _render_inline(text: str, *, allow_cloze: bool) -> str:
+    if not text:
+        return ""
+
+    slots: list[tuple[str, str]] = []
+    prefix = _make_slot_prefix(text)
+    slot_re = re.compile(re.escape(prefix) + r"(\d+)\x00")
+
+    def stash(rendered: str, raw: str) -> str:
+        idx = len(slots)
+        slots.append((rendered, raw))
+        return f"{prefix}{idx}\x00"
+
+    pattern = CLOZE_GUARD_RE if allow_cloze else MATH_OR_CODE_RE
+
+    def protect_atom(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if allow_cloze and token.startswith("==") and token.endswith("=="):
+            if len(token) > 4 and token[2:-2].strip():
+                inner = _render_inline(token[2:-2], allow_cloze=False)
+                return stash(
+                    '<span class="cloze-chip" role="button" tabindex="0" '
+                    'aria-label="点击揭晓挖空内容" data-revealed="false" '
+                    'title="点击揭晓（或按空格）">'
+                    f'<span class="cloze-inner">{inner}</span></span>',
+                    token,
+                )
+            return stash(html.escape(token, quote=False), token)
+        if token.startswith("`") and token.endswith("`"):
+            return stash(f"<code>{html.escape(token[1:-1], quote=False)}</code>", token)
+        if token.startswith("$"):
+            processed = _preprocess_math_clozes(token) if allow_cloze else token
+            return stash(f'<span class="math-tex">{html.escape(processed, quote=False)}</span>', token)
+        return stash(html.escape(token, quote=False), token)
+
+    protected = pattern.sub(protect_atom, text)
+
+    def protect_link(match: re.Match[str]) -> str:
+        raw_href = _restore_slots(match.group(2), slots, slot_re, raw=True)
+        href = html.escape(raw_href, quote=True)
+        label = _restore_slots(_apply_emphasis(match.group(1)), slots, slot_re)
+        raw_link = _restore_slots(match.group(0), slots, slot_re, raw=True)
+        return stash(f'<a href="{href}" target="_blank" rel="noopener">{label}</a>', raw_link)
+
+    protected = INLINE_LINK_RE.sub(protect_link, protected)
+    return _restore_slots(_apply_emphasis(protected), slots, slot_re)
+
+
 def _render_inline_no_cloze(text: str) -> str:
     """Render inline markdown while keeping $...$, $$...$$, and `...` intact."""
-    out: list[str] = []
-    pos = 0
-    for match in MATH_OR_CODE_RE.finditer(text):
-        out.append(_render_plain_inline(text[pos : match.start()]))
-        token = match.group(0)
-        if token.startswith("`") and token.endswith("`"):
-            out.append(f"<code>{html.escape(token[1:-1], quote=False)}</code>")
-        else:
-            # Escape <, >, & inside math so HTML parsing never breaks;
-            # KaTeX reads element textContent and restores them cleanly.
-            out.append(f'<span class="math-tex">{html.escape(token, quote=False)}</span>')
-        pos = match.end()
-    out.append(_render_plain_inline(text[pos:]))
-    return "".join(out)
+    return _render_inline(text, allow_cloze=False)
 
 
 def render_inline(text: str) -> str:
     """Render inline markdown, math, code, and interactive ==cloze== spans.
 
     Inline code (`...`), display math ($$...$$), inline math ($...$), and
-    ==...== are matched in one top-level pass so:
-    - code such as `a == b` is never treated as a cloze marker,
-    - outer ==$...$== wraps the whole inline formula as a cloze chip, and
+    ==...== are protected as atomic spans before emphasis pairing so:
+    - code such as `a == b` or `**x**` is never parsed as cloze or bold,
+    - outer ==$...$== wraps the whole inline formula as a cloze chip,
     - inner ==...== inside $...$ / $$...$$ becomes \\swipeCloze{...} without
-      splitting math delimiters.
+      splitting math delimiters, and
+    - **bold** wrapping code, math, clozes, links, or CJK punctuation renders
+      cleanly as <strong> without leaking raw **.
     """
-    out: list[str] = []
-    pos = 0
-    for match in CLOZE_GUARD_RE.finditer(text):
-        out.append(_render_inline_no_cloze(text[pos : match.start()]))
-        token = match.group(0)
-        if token.startswith("==") and token.endswith("==") and len(token) > 4 and token[2:-2].strip():
-            inner = _render_inline_no_cloze(token[2:-2])
-            out.append(
-                '<span class="cloze-chip" role="button" tabindex="0" '
-                'aria-label="点击揭晓挖空内容" data-revealed="false" '
-                'title="点击揭晓（或按空格）">'
-                f'<span class="cloze-inner">{inner}</span></span>'
-            )
-        elif token.startswith("`") and token.endswith("`"):
-            out.append(f"<code>{html.escape(token[1:-1], quote=False)}</code>")
-        elif token.startswith("$"):
-            processed = _preprocess_math_clozes(token)
-            out.append(f'<span class="math-tex">{html.escape(processed, quote=False)}</span>')
-        else:
-            out.append(html.escape(token, quote=False))
-        pos = match.end()
-    out.append(_render_inline_no_cloze(text[pos:]))
-    return "".join(out)
-
-
-def _render_plain_inline(text: str) -> str:
-    if not text:
-        return ""
-    out: list[str] = []
-    pos = 0
-    for match in INLINE_MD_RE.finditer(text):
-        out.append(html.escape(text[pos : match.start()], quote=False))
-        token = match.group(0)
-        if token.startswith("**") and token.endswith("**"):
-            out.append(f"<strong>{render_inline(token[2:-2])}</strong>")
-        elif token.startswith("*") and token.endswith("*"):
-            out.append(f"<em>{render_inline(token[1:-1])}</em>")
-        else:
-            link = re.fullmatch(r"\[([^\]]+)\]\(([^)]*)\)", token)
-            if link:
-                href = html.escape(link.group(2), quote=True)
-                label = render_inline(link.group(1))
-                out.append(f'<a href="{href}" target="_blank" rel="noopener">{label}</a>')
-            else:
-                out.append(html.escape(token, quote=False))
-        pos = match.end()
-    out.append(html.escape(text[pos:], quote=False))
-    return "".join(out)
+    return _render_inline(text, allow_cloze=True)
 
 
 def render_rich_block(value: Any) -> str:
@@ -1961,6 +2066,16 @@ a:hover { border-bottom-color: var(--accent); }
 .cloze-chip[data-revealed="true"] .cloze-inner {
   filter: none; opacity: 1;
 }
+.katex-html {
+  isolation: isolate;
+}
+.katex .vlist-t2 > .vlist-r:nth-child(2),
+.katex .vlist-t2 > .vlist-r:nth-child(2) .vlist,
+.katex .vlist-s,
+.katex .strut,
+.katex .pstrut {
+  pointer-events: none;
+}
 .katex .cloze-chip.cloze-math {
   display: inline-block;
   vertical-align: baseline;
@@ -1969,6 +2084,8 @@ a:hover { border-bottom-color: var(--accent); }
   border-radius: 6px;
   line-height: 1.15;
   text-align: center;
+  pointer-events: auto;
+  z-index: 1;
 }
 .katex .cloze-chip.cloze-math[data-revealed="false"] {
   min-width: 2.8em;

@@ -4680,6 +4680,430 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     });
   }
 
+  function getTimerSnapshot() {
+    const ms = getTimerDisplayMs();
+    return {
+      mode: timerState.mode,
+      status: timerState.status,
+      durationMs: timerState.durationMs,
+      displayMs: ms,
+      formatted: formatTimerMs(ms, timerState.mode),
+      collapsed: timerState.collapsed,
+      label: timerState.label,
+    };
+  }
+
+  function persistTimer() {
+    state.timer = Object.assign({}, timerState);
+    saveState(state);
+  }
+
+  function clearTimerTick() {
+    if (timerTickId !== null) {
+      clearInterval(timerTickId);
+      timerTickId = null;
+    }
+  }
+
+  function cancelTimerChime() {
+    if (timerChimeId !== null) {
+      clearTimeout(timerChimeId);
+      timerChimeId = null;
+    }
+  }
+
+  function playCompletionChime() {
+    cancelTimerChime();
+    SwipeAudio.play('mid');
+    timerChimeId = setTimeout(() => {
+      timerChimeId = null;
+      SwipeAudio.play('success');
+    }, 380);
+  }
+
+  function ensureTimerTick() {
+    if (timerState.status === 'running') {
+      if (timerTickId === null) {
+        timerTickId = setInterval(() => syncTimerTick(), 250);
+      }
+    } else {
+      clearTimerTick();
+    }
+  }
+
+  function emitTimerEvent(name) {
+    try {
+      window.dispatchEvent(new CustomEvent(name, { detail: getTimerSnapshot() }));
+    } catch (_e) {}
+  }
+
+  function renderTimerUi(force = false) {
+    const now = Date.now();
+    const displayMs = getTimerDisplayMs(now);
+    const formatted = formatTimerMs(displayMs, timerState.mode);
+    const isActive = timerState.status !== 'idle';
+    const isRunning = timerState.status === 'running';
+    const isPaused = timerState.status === 'paused';
+    const isFinished = timerState.status === 'finished';
+    const showReadout = isActive && !timerState.collapsed;
+
+    if (force || formatted !== lastFormattedTime) {
+      lastFormattedTime = formatted;
+      if (timerReadout) timerReadout.textContent = formatted;
+      if (timerDisplayMain) timerDisplayMain.textContent = formatted;
+      if (zenTimerText) zenTimerText.textContent = formatted;
+      document.querySelectorAll('[data-timer-display]').forEach(el => {
+        el.textContent = formatted;
+      });
+    }
+
+    if (timerToggleBtn) {
+      timerToggleBtn.classList.toggle('is-active-readout', showReadout);
+      timerToggleBtn.classList.toggle('is-running', isRunning);
+      timerToggleBtn.classList.toggle('is-paused', isPaused);
+      timerToggleBtn.classList.toggle('is-finished', isFinished);
+      const stateText = isFinished ? '时间到' : isRunning ? '计时中' : isPaused ? '已暂停' : '未开始';
+      const titleSuffix = timerState.label ? ` · ${timerState.label}` : '';
+      timerToggleBtn.setAttribute('title', isActive ? `计时器 ${formatted}（${stateText}${titleSuffix}）` : '计时器（点击展开）');
+      timerToggleBtn.setAttribute('aria-label', isActive ? `计时器 ${formatted}，${stateText}` : '打开计时器');
+    }
+    if (timerReadout) timerReadout.hidden = !showReadout;
+    if (timerDot) {
+      timerDot.hidden = !(isActive && timerState.collapsed);
+      timerDot.classList.toggle('is-paused', isPaused);
+      timerDot.classList.toggle('is-finished', isFinished);
+    }
+    if (timerInlineToggle) {
+      timerInlineToggle.hidden = !(showReadout && (isRunning || isPaused));
+      timerInlineToggle.textContent = isRunning ? '⏸' : '▶';
+      timerInlineToggle.setAttribute('title', isRunning ? '暂停计时' : '继续计时');
+      timerInlineToggle.setAttribute('aria-label', isRunning ? '暂停计时' : '继续计时');
+    }
+    if (timerInlineHide) {
+      timerInlineHide.hidden = !showReadout;
+    }
+    if (zenTimerChip) {
+      zenTimerChip.hidden = !isActive;
+      zenTimerChip.classList.toggle('is-running', isRunning);
+      zenTimerChip.classList.toggle('is-paused', isPaused);
+      zenTimerChip.classList.toggle('is-finished', isFinished);
+    }
+
+    if (timerModeCountdown && timerModeStopwatch) {
+      const cd = timerState.mode === 'countdown';
+      timerModeCountdown.classList.toggle('active', cd);
+      timerModeCountdown.setAttribute('aria-selected', cd ? 'true' : 'false');
+      timerModeStopwatch.classList.toggle('active', !cd);
+      timerModeStopwatch.setAttribute('aria-selected', !cd ? 'true' : 'false');
+    }
+    if (timerCountdownCfg) timerCountdownCfg.hidden = timerState.mode !== 'countdown';
+    if (timerDisplayBox) {
+      timerDisplayBox.classList.toggle('is-running', isRunning);
+      timerDisplayBox.classList.toggle('is-paused', isPaused);
+      timerDisplayBox.classList.toggle('is-finished', isFinished);
+    }
+    if (timerDisplayStatus) {
+      const baseLabel = isFinished ? '时间到' : isRunning ? '计时中' : isPaused ? '已暂停' : (timerState.mode === 'countdown' ? '倒计时待开始' : '正计时待开始');
+      timerDisplayStatus.textContent = timerState.label ? `${baseLabel} · ${timerState.label}` : baseLabel;
+    }
+    const activeMin = timerState.durationMs / 60000;
+    timerPresetBtns.forEach(btn => {
+      const preset = parseFloat(btn.dataset.timerPreset);
+      btn.classList.toggle('active', timerState.mode === 'countdown' && Math.abs(preset - activeMin) < 1e-6);
+    });
+    if (timerStartPauseBtn) {
+      timerStartPauseBtn.textContent = isRunning ? '暂停' : isPaused ? '继续' : isFinished ? '重新开始' : '开始';
+    }
+    if (timerResetBtn) {
+      timerResetBtn.disabled = !isActive;
+    }
+    if (timerHideBtn) {
+      timerHideBtn.hidden = !isActive;
+      timerHideBtn.textContent = timerState.collapsed ? '显示顶栏读数' : '隐藏顶栏读数';
+    }
+    if (timerAlertBanner) {
+      const showAlert = isFinished && !timerState.alertDismissed;
+      timerAlertBanner.hidden = !showAlert;
+      if (showAlert && timerAlertText) {
+        timerAlertText.textContent = timerState.label ? `⏰ 时间到 · ${timerState.label}` : '⏰ 时间到';
+      }
+    }
+  }
+
+  function finishCountdown() {
+    clearTimerTick();
+    timerState.status = 'finished';
+    timerState.remainingMs = 0;
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.alertDismissed = false;
+    persistTimer();
+    renderTimerUi(true);
+    playCompletionChime();
+    emitTimerEvent('swipe-timer:complete');
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function syncTimerTick() {
+    if (timerState.status !== 'running') {
+      clearTimerTick();
+      return;
+    }
+    if (timerState.mode === 'countdown' && timerState.endAt && Date.now() >= timerState.endAt) {
+      finishCountdown();
+      return;
+    }
+    renderTimerUi(false);
+  }
+
+  function setTimerMode(mode) {
+    const nextMode = mode === 'stopwatch' ? 'stopwatch' : 'countdown';
+    if (timerState.mode === nextMode && timerState.status === 'idle') return;
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.mode = nextMode;
+    timerState.status = 'idle';
+    timerState.remainingMs = timerState.durationMs;
+    timerState.elapsedMs = 0;
+    timerState.startedAt = null;
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function applyCountdownMinutes(minutes, autoStart = false, label = undefined) {
+    const num = parseFloat(minutes);
+    if (!Number.isFinite(num) || num <= 0) return false;
+    const clamped = Math.min(TIMER_MAX_MIN, num);
+    const durMs = Math.round(clamped * 60 * 1000);
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.mode = 'countdown';
+    timerState.durationMs = durMs;
+    timerState.remainingMs = durMs;
+    timerState.elapsedMs = 0;
+    timerState.startedAt = null;
+    timerState.endAt = autoStart ? Date.now() + durMs : null;
+    timerState.status = autoStart ? 'running' : 'idle';
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    if (typeof label === 'string') timerState.label = label.trim().slice(0, 32);
+    persistTimer();
+    ensureTimerTick();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+    return true;
+  }
+
+  function startStopwatch(label = undefined) {
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.mode = 'stopwatch';
+    timerState.status = 'running';
+    timerState.elapsedMs = 0;
+    timerState.startedAt = Date.now();
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    if (typeof label === 'string') timerState.label = label.trim().slice(0, 32);
+    persistTimer();
+    ensureTimerTick();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function pauseTimer() {
+    if (timerState.status !== 'running') return;
+    const now = Date.now();
+    if (timerState.mode === 'countdown') {
+      timerState.remainingMs = timerState.endAt ? Math.max(0, timerState.endAt - now) : timerState.remainingMs;
+      timerState.endAt = null;
+    } else {
+      timerState.elapsedMs = timerState.startedAt ? timerState.elapsedMs + Math.max(0, now - timerState.startedAt) : timerState.elapsedMs;
+      timerState.startedAt = null;
+    }
+    timerState.status = 'paused';
+    clearTimerTick();
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function resumeTimer() {
+    cancelTimerChime();
+    const now = Date.now();
+    if (timerState.status === 'running') return;
+    if (timerState.status === 'finished') {
+      timerState.remainingMs = timerState.durationMs;
+      timerState.elapsedMs = 0;
+    }
+    if (timerState.mode === 'countdown') {
+      if (timerState.remainingMs <= 0) timerState.remainingMs = timerState.durationMs;
+      timerState.endAt = now + timerState.remainingMs;
+    } else {
+      timerState.startedAt = now;
+    }
+    timerState.status = 'running';
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    persistTimer();
+    ensureTimerTick();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function toggleTimer() {
+    if (timerState.status === 'running') pauseTimer();
+    else resumeTimer();
+  }
+
+  function resetTimer() {
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.status = 'idle';
+    timerState.remainingMs = timerState.durationMs;
+    timerState.elapsedMs = 0;
+    timerState.startedAt = null;
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.label = '';
+    timerState.alertDismissed = true;
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function setTimerCollapsed(collapsed) {
+    timerState.collapsed = Boolean(collapsed);
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function dismissTimerAlert() {
+    cancelTimerChime();
+    timerState.alertDismissed = true;
+    persistTimer();
+    renderTimerUi(true);
+  }
+
+  if (timerToggleBtn) {
+    timerToggleBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (!timerPopover) return;
+      setTimerPopoverOpen(timerPopover.hidden);
+    });
+  }
+  if (timerInlineToggle) {
+    timerInlineToggle.addEventListener('click', ev => {
+      ev.stopPropagation();
+      toggleTimer();
+    });
+  }
+  if (timerInlineHide) {
+    timerInlineHide.addEventListener('click', ev => {
+      ev.stopPropagation();
+      closeTimerPopover();
+      setTimerCollapsed(true);
+    });
+  }
+  if (timerModeCountdown) timerModeCountdown.addEventListener('click', () => setTimerMode('countdown'));
+  if (timerModeStopwatch) timerModeStopwatch.addEventListener('click', () => setTimerMode('stopwatch'));
+  timerPresetBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mins = parseFloat(btn.dataset.timerPreset);
+      if (timerCustomMin) timerCustomMin.value = '';
+      applyCountdownMinutes(mins, false);
+    });
+  });
+  function handleCustomMinutes() {
+    if (!timerCustomMin) return;
+    const val = parseFloat(timerCustomMin.value);
+    if (!Number.isFinite(val) || val <= 0) {
+      timerCustomMin.focus();
+      return;
+    }
+    applyCountdownMinutes(val, false);
+    timerCustomMin.value = '';
+  }
+  if (timerCustomApply) timerCustomApply.addEventListener('click', handleCustomMinutes);
+  if (timerCustomMin) {
+    timerCustomMin.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        handleCustomMinutes();
+      }
+    });
+  }
+  if (timerStartPauseBtn) timerStartPauseBtn.addEventListener('click', toggleTimer);
+  if (timerResetBtn) timerResetBtn.addEventListener('click', resetTimer);
+  if (timerHideBtn) {
+    timerHideBtn.addEventListener('click', () => {
+      const nextCollapsed = !timerState.collapsed;
+      setTimerCollapsed(nextCollapsed);
+      if (nextCollapsed) closeTimerPopover();
+    });
+  }
+  if (timerCollapseBtn) timerCollapseBtn.addEventListener('click', closeTimerPopover);
+  if (timerAlertPlus5) {
+    timerAlertPlus5.addEventListener('click', () => {
+      applyCountdownMinutes(5, true, timerState.label);
+    });
+  }
+  if (timerAlertReset) timerAlertReset.addEventListener('click', resetTimer);
+  if (timerAlertDismiss) timerAlertDismiss.addEventListener('click', dismissTimerAlert);
+  if (zenTimerChip) {
+    zenTimerChip.addEventListener('click', ev => {
+      ev.stopPropagation();
+      document.documentElement.classList.remove('landscape-zen');
+      userExitedZen = true;
+      syncZenUi(true);
+      setTimerPopoverOpen(true);
+    });
+  }
+  if (timerControl && timerPopover) {
+    document.addEventListener('click', ev => {
+      if (!timerPopover.hidden && !timerControl.contains(ev.target) && (!zenTimerChip || !zenTimerChip.contains(ev.target))) {
+        closeTimerPopover();
+      }
+    });
+  }
+  // Declarative sync hook for card-level / widget timers
+  document.addEventListener('click', ev => {
+    const startEl = ev.target && ev.target.closest ? ev.target.closest('[data-timer-start]') : null;
+    if (startEl) {
+      const mins = parseFloat(startEl.dataset.timerStart);
+      if (applyCountdownMinutes(mins, true, startEl.dataset.timerLabel || '')) {
+        return;
+      }
+    }
+    const modeEl = ev.target && ev.target.closest ? ev.target.closest('[data-timer-mode="stopwatch"]') : null;
+    if (modeEl) {
+      startStopwatch(modeEl.dataset.timerLabel || '');
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncTimerTick();
+  });
+
+  window.SwipeTimer = {
+    startCountdown: (minutes, label = '') => applyCountdownMinutes(minutes, true, label),
+    startStopwatch: (label = '') => startStopwatch(label),
+    pause: pauseTimer,
+    resume: resumeTimer,
+    toggle: toggleTimer,
+    reset: resetTimer,
+    open: () => setTimerPopoverOpen(true),
+    close: closeTimerPopover,
+    setCollapsed: setTimerCollapsed,
+    getState: getTimerSnapshot,
+  };
+  ensureTimerTick();
+  renderTimerUi(true);
+
   const WARN_SFX_SELECTOR = '.dock-btn-stuck, .card-stuck-inline, .bubble-stuck-btn, .step-stuck-btn, .qc-stuck-btn, .rescue-chip, #rescue-show-tier2-btn, [data-sfx="warn"]';
   document.addEventListener('click', ev => {
     if (ev === lastSfxEvent) return;
