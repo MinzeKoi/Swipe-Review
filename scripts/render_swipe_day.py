@@ -334,16 +334,19 @@ body.swipe-deck-mode.overview-mode {
 }
 .idle-reminder-toast {
   position: fixed;
-  left: 50%;
+  left: 12px;
+  right: 12px;
   bottom: calc(var(--dock-h) + 14px);
-  transform: translateX(-50%);
+  width: fit-content;
+  max-width: calc(100vw - 24px);
+  margin: 0 auto;
+  transform: none;
   z-index: 55;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px 12px;
-  max-width: calc(100vw - 24px);
   padding: 9px 14px;
   border-radius: 999px;
   background: var(--surface-elevated);
@@ -413,22 +416,401 @@ html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
 }
 .sound-mute-btn:hover { border-color: var(--accent); }
 .sound-volume-slider {
-  width: 108px;
+  width: 124px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
 }
 .sound-volume-value {
-  min-width: 34px;
+  min-width: 40px;
   text-align: right;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--muted);
   user-select: none;
 }
+.sound-volume-value.is-boost {
+  color: var(--accent);
+}
 @media (max-width: 480px) {
-  .sound-volume-slider { width: 88px; }
+  .sound-volume-slider { width: 100px; }
+}
+
+/* Global persistent timer */
+.timer-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.timer-pill-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border-radius: 999px;
+}
+.timer-toggle-btn {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+.timer-toggle-btn.is-active-readout {
+  padding-left: 9px;
+  padding-right: 10px;
+}
+.timer-toggle-btn.is-running {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.timer-toggle-btn.is-paused {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.timer-toggle-btn.is-finished {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  animation: timer-gentle-pulse 1.8s ease-in-out infinite;
+}
+.timer-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.79rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.timer-readout[hidden] { display: none; }
+.timer-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--surface-elevated);
+}
+.timer-dot[hidden] { display: none; }
+.timer-dot.is-paused { background: var(--amber); }
+.timer-dot.is-finished { background: var(--warn); }
+.timer-inline-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  border-radius: 999px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin-left: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.timer-inline-btn:hover { border-color: var(--accent); color: var(--accent); }
+.timer-inline-btn[hidden] { display: none; }
+@keyframes timer-gentle-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 0%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 26%, transparent); }
+}
+.timer-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 52;
+  width: 268px;
+  max-width: calc(100vw - 20px);
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-active);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.timer-popover[hidden] { display: none; }
+.timer-mode-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+}
+.timer-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.timer-mode-btn.active {
+  background: var(--surface-elevated);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+:root[data-theme="dark"] .timer-mode-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+.timer-display-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+.timer-display-box.is-running {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.timer-display-box.is-paused {
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+}
+.timer-display-box.is-finished {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+}
+.timer-display-main {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.timer-display-status {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timer-display-box.is-running .timer-display-status { color: var(--accent); }
+.timer-display-box.is-paused .timer-display-status { color: var(--amber); }
+.timer-display-box.is-finished .timer-display-status { color: var(--warn); }
+.timer-countdown-cfg {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.timer-countdown-cfg[hidden] { display: none; }
+.timer-preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.timer-preset-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+.timer-preset-btn:hover { border-color: var(--accent); color: var(--accent); }
+.timer-preset-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.timer-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.timer-custom-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-family: inherit;
+}
+.timer-custom-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.timer-custom-apply {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.timer-custom-apply:hover { border-color: var(--accent); color: var(--accent); }
+.timer-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.timer-action-btn {
+  flex: 1;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.timer-action-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.timer-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.timer-action-primary {
+  flex: 1.4;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.timer-action-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
+}
+:root[data-theme="dark"] .timer-action-primary { color: #102018; }
+:root[data-theme="dark"] .timer-action-primary:hover:not(:disabled) { color: #102018; }
+.timer-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+  border-top: 1px dashed var(--border);
+}
+.timer-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: inherit;
+  padding: 3px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.timer-link-btn:hover { color: var(--accent); background: var(--surface-soft); }
+.timer-link-btn[hidden] { display: none; }
+.timer-alert-banner {
+  position: fixed;
+  top: calc(var(--topbar-h) + 10px);
+  right: 16px;
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--warn);
+  box-shadow: var(--shadow-active);
+  color: var(--text);
+  font-size: 0.84rem;
+}
+.timer-alert-banner[hidden] { display: none; }
+.timer-alert-text {
+  font-weight: 700;
+  color: var(--warn);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.timer-alert-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+.timer-alert-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.timer-alert-btn:hover { border-color: var(--accent); color: var(--accent); }
+.timer-alert-btn-primary {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.zen-timer-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  gap: 3px;
+}
+.zen-timer-chip.is-running { color: var(--accent); }
+.zen-timer-chip.is-paused { color: var(--amber); }
+.zen-timer-chip.is-finished { color: var(--warn); }
+@media (max-width: 640px) {
+  .swipe-topbar { padding: 0 10px; gap: 6px; }
+  .topbar-actions { gap: 4px; }
+  .topbar-btn { padding: 4px 8px; font-size: 0.75rem; gap: 3px; }
+  .topbar-counter { font-size: 0.72rem; padding: 2px 6px; }
+  .timer-inline-btn { display: none !important; }
+  .timer-readout { font-size: 0.72rem; }
+  .timer-popover {
+    position: fixed;
+    top: calc(var(--topbar-h) + 6px);
+    right: 10px;
+    left: auto;
+    width: min(280px, calc(100vw - 20px));
+  }
+  .timer-alert-banner {
+    right: 10px;
+    left: 10px;
+    max-width: none;
+  }
+}
+@media (max-width: 480px) {
+  .topbar-title { display: none; }
 }
 .stuck-pill-count {
   display: inline-flex;
@@ -1614,8 +1996,12 @@ body.overview-mode .deck-segbar {
   .sound-style-cat { font-size: 0.7rem; min-width: 24px; }
   .sfx-preset-btn { padding: 1px 6px; font-size: 0.69rem; }
   .sound-mute-btn { width: 24px; height: 24px; font-size: 0.82rem; }
-  .sound-volume-slider { width: 84px; }
-  .sound-volume-value { font-size: 0.72rem; min-width: 30px; }
+  .sound-volume-slider { width: 96px; }
+  .sound-volume-value { font-size: 0.72rem; min-width: 36px; }
+  .timer-inline-btn { width: 22px; height: 22px; font-size: 0.68rem; }
+  .timer-readout { font-size: 0.72rem; }
+  .timer-popover { top: calc(100% + 6px); padding: 10px; gap: 8px; }
+  .timer-display-main { font-size: 1.45rem; }
   .deck-segbar { padding: 0 10px; }
   body:not(.overview-mode) .deck-track { padding: 4px 0 6px; }
   .swipe-card { border-radius: 14px; }
@@ -1694,10 +2080,14 @@ body.overview-mode .deck-segbar {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn {
+  .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn,
+  .idle-opt-btn, .sfx-preset-btn, .sound-style-summary, .sound-style-summary::after,
+  .sound-style-reset-btn, .idle-toast-btn,
+  .timer-mode-btn, .timer-preset-btn, .timer-action-btn, .timer-inline-btn {
     transition: none !important;
   }
-  .is-just-revealed { animation: none !important; }
+  .is-just-revealed,
+  .timer-toggle-btn.is-finished { animation: none !important; }
 }
 """
 SWIPE_CSS = SWIPE_CSS.replace("__LANDSCAPE_COMPACT_MQ__", LANDSCAPE_COMPACT_MQ)
@@ -2757,21 +3147,63 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   <div class="topbar-actions">
     <button type="button" class="topbar-btn" id="open-toc-btn">目录 <span class="stuck-pill-count" id="topbar-stuck-count" hidden>0</span></button>
     <button type="button" class="topbar-btn" id="toggle-overview-btn">展开全部</button>
+    <div class="timer-control" id="timer-control">
+      <div class="timer-pill-group">
+        <button type="button" class="topbar-btn timer-toggle-btn" id="timer-toggle-btn" title="计时器（点击展开）" aria-haspopup="true" aria-expanded="false" aria-controls="timer-popover">
+          <span class="timer-icon" aria-hidden="true">⏱</span>
+          <span class="timer-readout" id="timer-readout" hidden>15:00</span>
+          <span class="timer-dot" id="timer-dot" hidden aria-hidden="true"></span>
+        </button>
+        <button type="button" class="timer-inline-btn" id="timer-inline-toggle" title="暂停/继续" aria-label="暂停或继续计时" hidden>⏸</button>
+        <button type="button" class="timer-inline-btn" id="timer-inline-hide" title="收起显示（后台继续计时）" aria-label="收起计时显示" hidden>×</button>
+      </div>
+      <div class="timer-popover" id="timer-popover" role="dialog" aria-label="全局计时器" hidden>
+        <div class="timer-mode-row" role="tablist" aria-label="计时模式">
+          <button type="button" class="timer-mode-btn active" id="timer-mode-countdown" role="tab" aria-selected="true" data-timer-set-mode="countdown">倒计时</button>
+          <button type="button" class="timer-mode-btn" id="timer-mode-stopwatch" role="tab" aria-selected="false" data-timer-set-mode="stopwatch">正计时</button>
+        </div>
+        <div class="timer-display-box" id="timer-display-box">
+          <div class="timer-display-main" id="timer-display-main" aria-live="off">15:00</div>
+          <div class="timer-display-status" id="timer-display-status">未开始</div>
+        </div>
+        <div class="timer-countdown-cfg" id="timer-countdown-cfg">
+          <div class="timer-preset-row">
+            <button type="button" class="timer-preset-btn" data-timer-preset="5">5分</button>
+            <button type="button" class="timer-preset-btn active" data-timer-preset="15">15分</button>
+            <button type="button" class="timer-preset-btn" data-timer-preset="30">30分</button>
+            <button type="button" class="timer-preset-btn" data-timer-preset="60">60分</button>
+          </div>
+          <div class="timer-custom-row">
+            <input type="number" class="timer-custom-input" id="timer-custom-min" min="1" max="300" step="1" placeholder="自定义分钟（1–300）" aria-label="自定义倒计时分钟数">
+            <button type="button" class="timer-custom-apply" id="timer-custom-apply">设定</button>
+          </div>
+        </div>
+        <div class="timer-actions-row">
+          <button type="button" class="timer-action-btn timer-action-primary" id="timer-start-pause-btn">开始</button>
+          <button type="button" class="timer-action-btn" id="timer-reset-btn" disabled>重置</button>
+        </div>
+        <div class="timer-foot-row">
+          <button type="button" class="timer-link-btn" id="timer-hide-btn" hidden>隐藏顶栏读数</button>
+          <button type="button" class="timer-link-btn" id="timer-collapse-btn" style="margin-left:auto;">收起 Esc</button>
+        </div>
+      </div>
+    </div>
     <div class="sound-control" id="sound-control">
       <button type="button" class="topbar-btn sound-toggle-btn" id="sound-toggle-btn" title="音效音量调节" aria-haspopup="true" aria-expanded="false" aria-controls="sound-popover" aria-pressed="true">🔊</button>
       <div class="sound-popover" id="sound-popover" role="dialog" aria-label="音效与学习提醒设置" hidden>
         <div class="sound-popover-row">
           <button type="button" class="sound-mute-btn" id="sound-mute-btn" title="一键静音/恢复" aria-label="一键静音或恢复音效" aria-pressed="false">🔊</button>
-          <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="100" step="1" value="100" aria-label="音效音量">
+          <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="200" step="1" value="100" list="sound-volume-ticks" aria-label="音效音量">
+          <datalist id="sound-volume-ticks"><option value="100"></option></datalist>
           <span class="sound-volume-value" id="sound-volume-value">100%</span>
         </div>
         <div class="sound-popover-row idle-reminder-row" id="idle-reminder-row">
           <span class="idle-reminder-label">⏱ 久未操作提醒</span>
-          <div class="idle-opt-group" id="idle-opt-group" role="radiogroup" aria-label="久未操作提醒时长">
-            <button type="button" class="idle-opt-btn" data-idle-minutes="0" role="radio" aria-checked="true">关</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="3" role="radio" aria-checked="false">3分</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="5" role="radio" aria-checked="false">5分</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="10" role="radio" aria-checked="false">10分</button>
+          <div class="idle-opt-group" id="idle-opt-group" role="group" aria-label="久未操作提醒时长">
+            <button type="button" class="idle-opt-btn" data-idle-minutes="0" aria-pressed="true">关</button>
+            <button type="button" class="idle-opt-btn" data-idle-minutes="3" aria-pressed="false">3分</button>
+            <button type="button" class="idle-opt-btn" data-idle-minutes="5" aria-pressed="false">5分</button>
+            <button type="button" class="idle-opt-btn" data-idle-minutes="10" aria-pressed="false">10分</button>
           </div>
         </div>
         <details class="sound-style-details" id="sound-style-details">
@@ -2779,38 +3211,38 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
           <div class="sound-style-list" id="sound-style-list">
             <div class="sound-style-row" data-sfx-row="nav">
               <span class="sound-style-cat">翻页</span>
-              <div class="sfx-opt-group" role="radiogroup" aria-label="翻页音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="default" role="radio" aria-checked="true">柔和</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="paper" role="radio" aria-checked="false">纸张</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="marimba" role="radio" aria-checked="false">木琴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="bubble" role="radio" aria-checked="false">水滴</button>
+              <div class="sfx-opt-group" role="group" aria-label="翻页音效">
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="default" aria-pressed="true">柔和</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="paper" aria-pressed="false">纸张</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="marimba" aria-pressed="false">木琴</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="bubble" aria-pressed="false">水滴</button>
               </div>
             </div>
             <div class="sound-style-row" data-sfx-row="success">
               <span class="sound-style-cat">做对</span>
-              <div class="sfx-opt-group" role="radiogroup" aria-label="做对音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="default" role="radio" aria-checked="true">三和弦</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="chime" role="radio" aria-checked="false">风铃</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="arcade" role="radio" aria-checked="false">游戏</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="bell" role="radio" aria-checked="false">钢琴</button>
+              <div class="sfx-opt-group" role="group" aria-label="做对音效">
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="default" aria-pressed="true">三和弦</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="chime" aria-pressed="false">风铃</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="arcade" aria-pressed="false">游戏</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="bell" aria-pressed="false">钢琴</button>
               </div>
             </div>
             <div class="sound-style-row" data-sfx-row="tap">
               <span class="sound-style-cat">按键</span>
-              <div class="sfx-opt-group" role="radiogroup" aria-label="按键音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="default" role="radio" aria-checked="true">轻点</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="mech" role="radio" aria-checked="false">机械轴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="wood" role="radio" aria-checked="false">木鱼</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="drop" role="radio" aria-checked="false">露珠</button>
+              <div class="sfx-opt-group" role="group" aria-label="按键音效">
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="default" aria-pressed="true">轻点</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="mech" aria-pressed="false">机械轴</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="wood" aria-pressed="false">木鱼</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="drop" aria-pressed="false">露珠</button>
               </div>
             </div>
             <div class="sound-style-row" data-sfx-row="idle">
               <span class="sound-style-cat">提醒</span>
-              <div class="sfx-opt-group" role="radiogroup" aria-label="久未操作提醒音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="default" role="radio" aria-checked="true">滴滴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="chime" role="radio" aria-checked="false">钟声</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="soft" role="radio" aria-checked="false">轻唤</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="radar" role="radio" aria-checked="false">三连滴</button>
+              <div class="sfx-opt-group" role="group" aria-label="久未操作提醒音效">
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="default" aria-pressed="true">滴滴</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="chime" aria-pressed="false">钟声</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="soft" aria-pressed="false">轻唤</button>
+                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="radar" aria-pressed="false">三连滴</button>
               </div>
             </div>
             <div class="sound-style-foot">
@@ -2823,6 +3255,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     <button type="button" class="topbar-btn theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
 </header>
+
+<div class="timer-alert-banner" id="timer-alert-banner" role="status" aria-live="polite" hidden>
+  <span class="timer-alert-text" id="timer-alert-text">⏰ 时间到</span>
+  <div class="timer-alert-actions">
+    <button type="button" class="timer-alert-btn" id="timer-alert-plus5">+5分钟</button>
+    <button type="button" class="timer-alert-btn" id="timer-alert-reset">重置</button>
+    <button type="button" class="timer-alert-btn timer-alert-btn-primary" id="timer-alert-dismiss">知道了</button>
+  </div>
+</div>
 
 <div class="deck-segbar" id="deck-segbar" role="tablist" aria-label="课程卡片进度">
   {"".join(segs_dom)}
@@ -2841,6 +3282,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 </footer>
 
 <div id="landscape-zen-pill" class="landscape-zen-pill" role="toolbar" aria-label="横屏快捷栏">
+  <button type="button" class="zen-pill-btn zen-timer-chip" id="zen-timer-chip" title="打开计时器" aria-label="打开计时器" hidden>⏱ <span id="zen-timer-text">15:00</span></button>
   <button type="button" class="zen-pill-btn zen-nav-btn" id="zen-prev-btn" title="上一张" aria-label="上一张">‹</button>
   <button type="button" class="zen-pill-btn zen-nav-btn" id="zen-next-btn" title="下一张" aria-label="下一张">›</button>
   <button type="button" class="zen-pill-btn" id="zen-fs-btn" title="进入全屏" aria-label="切换全屏" aria-pressed="false">⛶</button>
@@ -2983,6 +3425,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const sfxPresetBtns = soundPopover ? [...soundPopover.querySelectorAll('.sfx-preset-btn')] : [];
   const soundStyleResetBtn = document.getElementById('sound-style-reset-btn');
   let onSoundButtonSync = null;
+  let onTimerRunningChangeForIdle = null;
+  let onIdleContextChange = null;
+  let lastTimerRunningForIdle = false;
 
   const SOUND_PRESETS_KEY = 'swipe-review:sound-presets';
   const SOUND_PRESETS = {
@@ -3001,28 +3446,92 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     return out;
   }
 
+  const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
+  const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
+  const MAX_IDLE_BEEPS = 2;
+  function normalizeIdleMinutes(raw) {
+    const n = Number(raw);
+    return IDLE_REMIND_OPTIONS.includes(n) ? n : 0;
+  }
+  function shouldPauseIdleReminder(ctx) {
+    if (!ctx || ctx.idleMinutes <= 0 || ctx.hidden || ctx.timerRunning) return true;
+    if (ctx.cardKind === 'review' || ctx.cardKind === 'exercise') return true;
+    if (ctx.cardKind === 'quick_check' && !ctx.quizAnswered) return true;
+    return false;
+  }
+  const timerControl = document.getElementById('timer-control');
+  const timerToggleBtn = document.getElementById('timer-toggle-btn');
+  const timerReadout = document.getElementById('timer-readout');
+  const timerDot = document.getElementById('timer-dot');
+  const timerInlineToggle = document.getElementById('timer-inline-toggle');
+  const timerInlineHide = document.getElementById('timer-inline-hide');
+  const timerPopover = document.getElementById('timer-popover');
+  const timerModeCountdown = document.getElementById('timer-mode-countdown');
+  const timerModeStopwatch = document.getElementById('timer-mode-stopwatch');
+  const timerDisplayBox = document.getElementById('timer-display-box');
+  const timerDisplayMain = document.getElementById('timer-display-main');
+  const timerDisplayStatus = document.getElementById('timer-display-status');
+  const timerCountdownCfg = document.getElementById('timer-countdown-cfg');
+  const timerPresetBtns = [...document.querySelectorAll('[data-timer-preset]')];
+  const timerCustomMin = document.getElementById('timer-custom-min');
+  const timerCustomApply = document.getElementById('timer-custom-apply');
+  const timerStartPauseBtn = document.getElementById('timer-start-pause-btn');
+  const timerResetBtn = document.getElementById('timer-reset-btn');
+  const timerHideBtn = document.getElementById('timer-hide-btn');
+  const timerCollapseBtn = document.getElementById('timer-collapse-btn');
+  const timerAlertBanner = document.getElementById('timer-alert-banner');
+  const timerAlertText = document.getElementById('timer-alert-text');
+  const timerAlertPlus5 = document.getElementById('timer-alert-plus5');
+  const timerAlertReset = document.getElementById('timer-alert-reset');
+  const timerAlertDismiss = document.getElementById('timer-alert-dismiss');
+  const zenTimerChip = document.getElementById('zen-timer-chip');
+  const zenTimerText = document.getElementById('zen-timer-text');
+
   // Lightweight zero-dependency Web Audio synthesizer for button & warning cues
   const SwipeAudio = (() => {
     const SOUND_KEY = 'swipe-review:sound';
     const VOLUME_KEY = 'swipe-review:sound-volume';
+    const MAX_VOLUME = 2.0;
+    const BASE_GAIN = 2.8;
+    const MASTER_CEILING = 0.92;
     let ctx = null;
+    let masterOut = null;
+    let masterOutCtx = null;
+    let cachedNoiseBuf = null;
+    let cachedNoiseCtx = null;
     let enabled = true;
     let volume = 1.0;
     let lastNonZeroVolume = 1.0;
     let presets = normalizeSoundPresets(null);
+
+    function parseSavedVolume(raw) {
+      const parsed = parseFloat(raw);
+      if (!Number.isFinite(parsed)) return null;
+      const isBoostFloat = parsed > 1 && parsed <= MAX_VOLUME && !Number.isInteger(parsed);
+      const normalized = (parsed > 1 && !isBoostFloat) ? parsed / 100 : parsed;
+      return Math.min(MAX_VOLUME, Math.max(0, normalized));
+    }
+
+    function volumeScale(v) {
+      if (v <= 0) return 0;
+      if (v <= 1) return Math.pow(v, 1.35);
+      return v;
+    }
+
     try {
       const saved = localStorage.getItem(SOUND_KEY);
       if (saved === 'off') enabled = false;
       const savedVol = localStorage.getItem(VOLUME_KEY);
       if (savedVol !== null && savedVol !== '') {
-        const parsed = parseFloat(savedVol);
-        if (Number.isFinite(parsed)) {
-          const normalized = parsed > 1 ? parsed / 100 : parsed;
-          volume = Math.min(1, Math.max(0, normalized));
+        const parsedVol = parseSavedVolume(savedVol);
+        if (parsedVol !== null) {
+          volume = parsedVol;
           if (volume > 0) lastNonZeroVolume = volume;
           else enabled = false;
         }
       }
+    } catch (_e) {}
+    try {
       const savedPresets = localStorage.getItem(SOUND_PRESETS_KEY);
       if (savedPresets) {
         presets = normalizeSoundPresets(JSON.parse(savedPresets));
@@ -3040,18 +3549,41 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       return ctx;
     }
 
+    function getMasterBus(c) {
+      if (masterOut && masterOutCtx === c) return masterOut;
+      masterOutCtx = c;
+      if (typeof c.createDynamicsCompressor === 'function') {
+        try {
+          const comp = c.createDynamicsCompressor();
+          comp.threshold.setValueAtTime(-6, c.currentTime);
+          comp.knee.setValueAtTime(10, c.currentTime);
+          comp.ratio.setValueAtTime(6, c.currentTime);
+          comp.attack.setValueAtTime(0.003, c.currentTime);
+          comp.release.setValueAtTime(0.1, c.currentTime);
+          comp.connect(c.destination);
+          masterOut = comp;
+          return masterOut;
+        } catch (_e) {}
+      }
+      masterOut = c.destination;
+      return masterOut;
+    }
+
     function playTone(c, type, freqStart, freqEnd, startOffset, dur, vol, useFilter) {
       const t0 = c.currentTime + startOffset;
       const osc = c.createOscillator();
       const gain = c.createGain();
-      const scaledVol = Math.max(0.0001, vol * Math.pow(volume, 1.35));
+      const scaledVol = Math.min(MASTER_CEILING, Math.max(0.0001, vol * BASE_GAIN * volumeScale(volume)));
       osc.type = type;
       osc.frequency.setValueAtTime(freqStart, t0);
       if (freqEnd && freqEnd !== freqStart) {
         osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
       }
+      const attackDur = Math.min(0.008, dur * 0.2);
+      const holdEnd = t0 + Math.max(attackDur, Math.min(dur * 0.42, 0.045));
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(scaledVol, t0 + Math.min(0.012, dur * 0.25));
+      gain.gain.linearRampToValueAtTime(scaledVol, t0 + attackDur);
+      gain.gain.setValueAtTime(scaledVol, holdEnd);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
       if (useFilter) {
@@ -3063,18 +3595,26 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       } else {
         osc.connect(gain);
       }
-      gain.connect(c.destination);
+      gain.connect(getMasterBus(c));
       osc.start(t0);
       osc.stop(t0 + dur + 0.02);
     }
 
-    function playNoise(c, dur, freqStart, freqEnd, q, startOffset, vol) {
-      const len = Math.max(1, Math.floor(c.sampleRate * dur));
+    function getNoiseBuffer(c) {
+      if (cachedNoiseBuf && cachedNoiseCtx === c) return cachedNoiseBuf;
+      const len = Math.max(1, Math.floor(c.sampleRate * 0.25));
       const buf = c.createBuffer(1, len, c.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < len; i += 1) {
-        data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        data[i] = Math.random() * 2 - 1;
       }
+      cachedNoiseBuf = buf;
+      cachedNoiseCtx = c;
+      return buf;
+    }
+
+    function playNoise(c, dur, freqStart, freqEnd, q, startOffset, vol) {
+      const buf = getNoiseBuffer(c);
       const t0 = c.currentTime + startOffset;
       const src = c.createBufferSource();
       src.buffer = buf;
@@ -3086,15 +3626,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         filter.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
       }
       const gain = c.createGain();
-      const scaledVol = Math.max(0.0001, vol * Math.pow(volume, 1.35));
+      const scaledVol = Math.min(MASTER_CEILING, Math.max(0.0001, vol * BASE_GAIN * volumeScale(volume)));
       gain.gain.setValueAtTime(0.0001, t0);
       gain.gain.linearRampToValueAtTime(scaledVol, t0 + Math.min(0.015, dur * 0.2));
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(c.destination);
-      src.start(t0);
-      src.stop(t0 + dur + 0.02);
+      gain.connect(getMasterBus(c));
+      src.start(t0, 0, Math.min(dur, buf.duration));
+      src.stop(t0 + Math.min(dur, buf.duration) + 0.02);
     }
 
     function play(kind = 'tap') {
@@ -3109,7 +3649,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         if (!c) return;
         if (kind === 'tap') {
           if (presets.tap === 'mech') {
-            playNoise(c, 0.028, 2200, 900, 1.8, 0, 0.09);
+            playNoise(c, 0.028, 2200, 900, 1.8, 0, 0.045);
             playTone(c, 'triangle', 190, 95, 0, 0.026, 0.06, true);
           } else if (presets.tap === 'wood') {
             playTone(c, 'sine', 340, 260, 0, 0.048, 0.1, true);
@@ -3121,7 +3661,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
           }
         } else if (kind === 'step') {
           if (presets.tap === 'mech') {
-            playNoise(c, 0.032, 2600, 1100, 1.9, 0, 0.09);
+            playNoise(c, 0.032, 2600, 1100, 1.9, 0, 0.045);
             playTone(c, 'triangle', 260, 340, 0, 0.04, 0.06, true);
           } else if (presets.tap === 'wood') {
             playTone(c, 'sine', 392, 460, 0, 0.06, 0.095, true);
@@ -3133,7 +3673,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         } else if (kind === 'navNext' || kind === 'navPrev') {
           const isNext = kind === 'navNext';
           if (presets.nav === 'paper') {
-            playNoise(c, 0.11, isNext ? 1400 : 2400, isNext ? 2600 : 1200, 0.9, 0, 0.11);
+            playNoise(c, 0.11, isNext ? 1400 : 2400, isNext ? 2600 : 1200, 0.9, 0, 0.06);
           } else if (presets.nav === 'marimba') {
             playTone(c, 'sine', isNext ? 440 : 660, isNext ? 440 : 660, 0, 0.065, 0.09, false);
             playTone(c, 'sine', isNext ? 660 : 440, isNext ? 660 : 440, 0.048, 0.085, 0.085, false);
@@ -3173,7 +3713,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
           playTone(c, 'triangle', 587, 587, 0.08, 0.09, 0.08, false);
         } else if (kind === 'tick') {
           if (presets.tap === 'mech') {
-            playNoise(c, 0.016, 2600, 1400, 2.2, 0, 0.045);
+            playNoise(c, 0.016, 2600, 1400, 2.2, 0, 0.025);
           } else if (presets.tap === 'wood') {
             playTone(c, 'sine', 420, 340, 0, 0.022, 0.04, true);
           } else if (presets.tap === 'drop') {
@@ -3225,7 +3765,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         const style = btn.dataset.sfxStyle;
         const active = Boolean(cat && presets[cat] === style);
         btn.classList.toggle('active', active);
-        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
     }
 
@@ -3252,24 +3792,31 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const active = enabled && volume > 0;
       const pct = active ? Math.round(volume * 100) : 0;
       const icon = getVolumeIcon();
+      const boostHint = pct > 100 ? '（增益）' : '';
       if (soundToggleBtn) {
         soundToggleBtn.textContent = icon;
         soundToggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        soundToggleBtn.setAttribute('title', active ? `音效音量 ${pct}%（点击调节）` : '已静音（点击调节或恢复）');
+        soundToggleBtn.setAttribute('title', active ? `音效音量 ${pct}%${boostHint}（点击调节）` : '已静音（点击调节或恢复）');
       }
       if (soundMuteBtn) {
         soundMuteBtn.textContent = icon;
         soundMuteBtn.setAttribute('aria-pressed', active ? 'false' : 'true');
         soundMuteBtn.setAttribute('title', active ? '一键静音' : '恢复音效');
       }
-      if (soundVolumeSlider) soundVolumeSlider.value = String(pct);
-      if (soundVolumeValue) soundVolumeValue.textContent = `${pct}%`;
+      if (soundVolumeSlider) {
+        soundVolumeSlider.value = String(pct);
+        soundVolumeSlider.setAttribute('aria-valuetext', active ? `${pct}%${boostHint}` : '已静音');
+      }
+      if (soundVolumeValue) {
+        soundVolumeValue.textContent = `${pct}%`;
+        soundVolumeValue.classList.toggle('is-boost', pct > 100);
+      }
       if (typeof onSoundButtonSync === 'function') onSoundButtonSync();
     }
 
     function setVolume(v01) {
       const num = parseFloat(v01);
-      const next = Number.isFinite(num) ? Math.min(1, Math.max(0, num)) : 1;
+      const next = Number.isFinite(num) ? Math.min(MAX_VOLUME, Math.max(0, num)) : 1;
       volume = next;
       if (next > 0) {
         lastNonZeroVolume = next;
@@ -3320,6 +3867,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   function setSoundPopoverOpen(open, pinned = false) {
     if (!soundPopover || !soundToggleBtn) return;
     if (soundHoverTimer) { clearTimeout(soundHoverTimer); soundHoverTimer = null; }
+    if (open && typeof closeTimerPopover === 'function') closeTimerPopover();
     soundPopover.hidden = !open;
     soundPopoverPinned = open ? Boolean(pinned) : false;
     soundToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -3377,6 +3925,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       ev.stopPropagation();
       SwipeAudio.setVolume(Number(soundVolumeSlider.value) / 100);
     });
+    soundVolumeSlider.addEventListener('change', ev => {
+      ev.stopPropagation();
+      if (SwipeAudio.isEnabled()) SwipeAudio.play('tap');
+    });
   }
   if (soundStyleDetails) {
     soundStyleDetails.addEventListener('toggle', () => {
@@ -3399,34 +3951,543 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     });
   }
 
-  const WARN_SFX_SELECTOR = '.dock-btn-stuck, .card-stuck-inline, .bubble-stuck-btn, .step-stuck-btn, .qc-stuck-btn, .rescue-chip, #rescue-show-tier2-btn, [data-sfx="warn"]';
-  document.addEventListener('click', ev => {
-    if (ev === lastSfxEvent) return;
-    const target = ev.target && ev.target.closest ? ev.target.closest('button, summary, .cloze-chip, [role="button"]') : null;
-    if (!target || target === soundToggleBtn || target === soundMuteBtn || target.disabled) return;
-    const explicit = target.dataset ? target.dataset.sfx : '';
-    if (explicit) {
-      playSfx(explicit, ev);
-    } else if (target.matches(WARN_SFX_SELECTOR)) {
-      playSfx('warn', ev);
+  // Global persistent timer (countdown & stopwatch), synced with localStorage and optional card hooks
+  const TIMER_DEFAULT_MIN = 15;
+  const TIMER_MAX_MIN = 600;
+  let timerTickId = null;
+  let timerChimeId = null;
+  let lastFormattedTime = '';
+
+  function closeTimerPopover() {
+    if (!timerPopover || !timerToggleBtn) return;
+    timerPopover.hidden = true;
+    timerToggleBtn.setAttribute('aria-expanded', 'false');
+  }
+  function setTimerPopoverOpen(open) {
+    if (!timerPopover || !timerToggleBtn) return;
+    if (open) closeSoundPopover();
+    timerPopover.hidden = !open;
+    timerToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && timerState.collapsed && timerState.status !== 'idle') {
+      timerState.collapsed = false;
+      persistTimer();
+      renderTimerUi(true);
+    }
+  }
+
+  function formatTimerMs(ms, mode) {
+    const safeMs = Math.max(0, Number.isFinite(ms) ? ms : 0);
+    const totalSec = mode === 'countdown' ? Math.ceil(safeMs / 1000) : Math.floor(safeMs / 1000);
+    if (totalSec > 3600) {
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function defaultTimerState() {
+    const dur = TIMER_DEFAULT_MIN * 60 * 1000;
+    return {
+      mode: 'countdown',
+      status: 'idle',
+      durationMs: dur,
+      remainingMs: dur,
+      elapsedMs: 0,
+      startedAt: null,
+      endAt: null,
+      collapsed: false,
+      label: '',
+      alertDismissed: true,
+    };
+  }
+
+  const timerState = (() => {
+    const base = defaultTimerState();
+    const saved = state.timer && typeof state.timer === 'object' ? state.timer : null;
+    if (!saved) return base;
+    const mode = saved.mode === 'stopwatch' ? 'stopwatch' : 'countdown';
+    const dur = Number.isFinite(saved.durationMs) && saved.durationMs > 0
+      ? Math.min(TIMER_MAX_MIN * 60 * 1000, saved.durationMs)
+      : base.durationMs;
+    const status = ['idle', 'running', 'paused', 'finished'].includes(saved.status) ? saved.status : 'idle';
+    const out = {
+      mode,
+      status,
+      durationMs: dur,
+      remainingMs: Number.isFinite(saved.remainingMs) ? Math.max(0, saved.remainingMs) : dur,
+      elapsedMs: Number.isFinite(saved.elapsedMs) ? Math.max(0, saved.elapsedMs) : 0,
+      startedAt: Number.isFinite(saved.startedAt) ? saved.startedAt : null,
+      endAt: Number.isFinite(saved.endAt) ? saved.endAt : null,
+      collapsed: Boolean(saved.collapsed),
+      label: typeof saved.label === 'string' ? saved.label : '',
+      alertDismissed: Boolean(saved.alertDismissed),
+    };
+    const now = Date.now();
+    if (out.status === 'running' && out.mode === 'countdown') {
+      if (!out.endAt) {
+        out.status = 'idle';
+        out.remainingMs = out.durationMs;
+      } else if (out.endAt <= now) {
+        // Expired while page was closed: land cleanly on finished without blasting audio on reload
+        out.status = 'finished';
+        out.remainingMs = 0;
+        out.endAt = null;
+        out.collapsed = false;
+      }
+    } else if (out.status === 'running' && out.mode === 'stopwatch' && !out.startedAt) {
+      out.status = 'idle';
+      out.elapsedMs = 0;
+    }
+    return out;
+  })();
+
+  function getTimerDisplayMs(now = Date.now()) {
+    if (timerState.mode === 'countdown') {
+      if (timerState.status === 'running' && timerState.endAt) {
+        return Math.max(0, timerState.endAt - now);
+      }
+      if (timerState.status === 'finished') return 0;
+      return Math.max(0, timerState.remainingMs);
+    }
+    if (timerState.status === 'running' && timerState.startedAt) {
+      return Math.max(0, timerState.elapsedMs + (now - timerState.startedAt));
+    }
+    return Math.max(0, timerState.elapsedMs);
+  }
+
+  function getTimerSnapshot() {
+    const ms = getTimerDisplayMs();
+    return {
+      mode: timerState.mode,
+      status: timerState.status,
+      durationMs: timerState.durationMs,
+      displayMs: ms,
+      formatted: formatTimerMs(ms, timerState.mode),
+      collapsed: timerState.collapsed,
+      label: timerState.label,
+    };
+  }
+
+  function persistTimer() {
+    state.timer = Object.assign({}, timerState);
+    saveState(state);
+  }
+
+  function clearTimerTick() {
+    if (timerTickId !== null) {
+      clearInterval(timerTickId);
+      timerTickId = null;
+    }
+  }
+
+  function cancelTimerChime() {
+    if (timerChimeId !== null) {
+      clearTimeout(timerChimeId);
+      timerChimeId = null;
+    }
+  }
+
+  function playCompletionChime() {
+    cancelTimerChime();
+    SwipeAudio.play('mid');
+    timerChimeId = setTimeout(() => {
+      timerChimeId = null;
+      SwipeAudio.play('success');
+    }, 380);
+  }
+
+  function ensureTimerTick() {
+    if (timerState.status === 'running') {
+      if (timerTickId === null) {
+        timerTickId = setInterval(() => syncTimerTick(), 250);
+      }
     } else {
-      playSfx('tap', ev);
+      clearTimerTick();
+    }
+  }
+
+  function emitTimerEvent(name) {
+    try {
+      window.dispatchEvent(new CustomEvent(name, { detail: getTimerSnapshot() }));
+    } catch (_e) {}
+  }
+
+  function renderTimerUi(force = false) {
+    const now = Date.now();
+    const displayMs = getTimerDisplayMs(now);
+    const formatted = formatTimerMs(displayMs, timerState.mode);
+    const isActive = timerState.status !== 'idle';
+    const isRunning = timerState.status === 'running';
+    const isPaused = timerState.status === 'paused';
+    const isFinished = timerState.status === 'finished';
+    const showReadout = isActive && !timerState.collapsed;
+
+    if (force || formatted !== lastFormattedTime) {
+      lastFormattedTime = formatted;
+      if (timerReadout) timerReadout.textContent = formatted;
+      if (timerDisplayMain) timerDisplayMain.textContent = formatted;
+      if (zenTimerText) zenTimerText.textContent = formatted;
+      document.querySelectorAll('[data-timer-display]').forEach(el => {
+        el.textContent = formatted;
+      });
+    }
+
+    if (timerToggleBtn) {
+      timerToggleBtn.classList.toggle('is-active-readout', showReadout);
+      timerToggleBtn.classList.toggle('is-running', isRunning);
+      timerToggleBtn.classList.toggle('is-paused', isPaused);
+      timerToggleBtn.classList.toggle('is-finished', isFinished);
+      const stateText = isFinished ? '时间到' : isRunning ? '计时中' : isPaused ? '已暂停' : '未开始';
+      const titleSuffix = timerState.label ? ` · ${timerState.label}` : '';
+      timerToggleBtn.setAttribute('title', isActive ? `计时器 ${formatted}（${stateText}${titleSuffix}）` : '计时器（点击展开）');
+      timerToggleBtn.setAttribute('aria-label', isActive ? `计时器 ${formatted}，${stateText}` : '打开计时器');
+    }
+    if (timerReadout) timerReadout.hidden = !showReadout;
+    if (timerDot) {
+      timerDot.hidden = !(isActive && timerState.collapsed);
+      timerDot.classList.toggle('is-paused', isPaused);
+      timerDot.classList.toggle('is-finished', isFinished);
+    }
+    if (timerInlineToggle) {
+      timerInlineToggle.hidden = !(showReadout && (isRunning || isPaused));
+      timerInlineToggle.textContent = isRunning ? '⏸' : '▶';
+      timerInlineToggle.setAttribute('title', isRunning ? '暂停计时' : '继续计时');
+      timerInlineToggle.setAttribute('aria-label', isRunning ? '暂停计时' : '继续计时');
+    }
+    if (timerInlineHide) {
+      timerInlineHide.hidden = !showReadout;
+    }
+    if (zenTimerChip) {
+      zenTimerChip.hidden = !isActive;
+      zenTimerChip.classList.toggle('is-running', isRunning);
+      zenTimerChip.classList.toggle('is-paused', isPaused);
+      zenTimerChip.classList.toggle('is-finished', isFinished);
+    }
+
+    if (timerModeCountdown && timerModeStopwatch) {
+      const cd = timerState.mode === 'countdown';
+      timerModeCountdown.classList.toggle('active', cd);
+      timerModeCountdown.setAttribute('aria-selected', cd ? 'true' : 'false');
+      timerModeStopwatch.classList.toggle('active', !cd);
+      timerModeStopwatch.setAttribute('aria-selected', !cd ? 'true' : 'false');
+    }
+    if (timerCountdownCfg) timerCountdownCfg.hidden = timerState.mode !== 'countdown';
+    if (timerDisplayBox) {
+      timerDisplayBox.classList.toggle('is-running', isRunning);
+      timerDisplayBox.classList.toggle('is-paused', isPaused);
+      timerDisplayBox.classList.toggle('is-finished', isFinished);
+    }
+    if (timerDisplayStatus) {
+      const baseLabel = isFinished ? '时间到' : isRunning ? '计时中' : isPaused ? '已暂停' : (timerState.mode === 'countdown' ? '倒计时待开始' : '正计时待开始');
+      timerDisplayStatus.textContent = timerState.label ? `${baseLabel} · ${timerState.label}` : baseLabel;
+    }
+    const activeMin = timerState.durationMs / 60000;
+    timerPresetBtns.forEach(btn => {
+      const preset = parseFloat(btn.dataset.timerPreset);
+      btn.classList.toggle('active', timerState.mode === 'countdown' && Math.abs(preset - activeMin) < 1e-6);
+    });
+    if (timerStartPauseBtn) {
+      timerStartPauseBtn.textContent = isRunning ? '暂停' : isPaused ? '继续' : isFinished ? '重新开始' : '开始';
+    }
+    if (timerResetBtn) {
+      timerResetBtn.disabled = !isActive;
+    }
+    if (timerHideBtn) {
+      timerHideBtn.hidden = !isActive;
+      timerHideBtn.textContent = timerState.collapsed ? '显示顶栏读数' : '隐藏顶栏读数';
+    }
+    if (timerAlertBanner) {
+      const showAlert = isFinished && !timerState.alertDismissed;
+      timerAlertBanner.hidden = !showAlert;
+      if (showAlert && timerAlertText) {
+        timerAlertText.textContent = timerState.label ? `⏰ 时间到 · ${timerState.label}` : '⏰ 时间到';
+      }
+    }
+    if (isRunning !== lastTimerRunningForIdle) {
+      lastTimerRunningForIdle = isRunning;
+      if (typeof onTimerRunningChangeForIdle === 'function') onTimerRunningChangeForIdle();
+    }
+  }
+
+  function finishCountdown() {
+    clearTimerTick();
+    timerState.status = 'finished';
+    timerState.remainingMs = 0;
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.alertDismissed = false;
+    persistTimer();
+    renderTimerUi(true);
+    playCompletionChime();
+    emitTimerEvent('swipe-timer:complete');
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function syncTimerTick() {
+    if (timerState.status !== 'running') {
+      clearTimerTick();
+      return;
+    }
+    if (timerState.mode === 'countdown' && timerState.endAt && Date.now() >= timerState.endAt) {
+      finishCountdown();
+      return;
+    }
+    renderTimerUi(false);
+  }
+
+  function setTimerMode(mode) {
+    const nextMode = mode === 'stopwatch' ? 'stopwatch' : 'countdown';
+    if (timerState.mode === nextMode && timerState.status === 'idle') return;
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.mode = nextMode;
+    timerState.status = 'idle';
+    timerState.remainingMs = timerState.durationMs;
+    timerState.elapsedMs = 0;
+    timerState.startedAt = null;
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function applyCountdownMinutes(minutes, autoStart = false, label = undefined) {
+    const num = parseFloat(minutes);
+    if (!Number.isFinite(num) || num <= 0) return false;
+    const clamped = Math.min(TIMER_MAX_MIN, num);
+    const durMs = Math.round(clamped * 60 * 1000);
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.mode = 'countdown';
+    timerState.durationMs = durMs;
+    timerState.remainingMs = durMs;
+    timerState.elapsedMs = 0;
+    timerState.startedAt = null;
+    timerState.endAt = autoStart ? Date.now() + durMs : null;
+    timerState.status = autoStart ? 'running' : 'idle';
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    if (typeof label === 'string') timerState.label = label.trim().slice(0, 32);
+    persistTimer();
+    ensureTimerTick();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+    return true;
+  }
+
+  function startStopwatch(label = undefined) {
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.mode = 'stopwatch';
+    timerState.status = 'running';
+    timerState.elapsedMs = 0;
+    timerState.startedAt = Date.now();
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    if (typeof label === 'string') timerState.label = label.trim().slice(0, 32);
+    persistTimer();
+    ensureTimerTick();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function pauseTimer() {
+    if (timerState.status !== 'running') return;
+    const now = Date.now();
+    if (timerState.mode === 'countdown') {
+      timerState.remainingMs = timerState.endAt ? Math.max(0, timerState.endAt - now) : timerState.remainingMs;
+      timerState.endAt = null;
+    } else {
+      timerState.elapsedMs = timerState.startedAt ? timerState.elapsedMs + Math.max(0, now - timerState.startedAt) : timerState.elapsedMs;
+      timerState.startedAt = null;
+    }
+    timerState.status = 'paused';
+    clearTimerTick();
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function resumeTimer() {
+    cancelTimerChime();
+    const now = Date.now();
+    if (timerState.status === 'running') return;
+    if (timerState.status === 'finished') {
+      timerState.remainingMs = timerState.durationMs;
+      timerState.elapsedMs = 0;
+    }
+    if (timerState.mode === 'countdown') {
+      if (timerState.remainingMs <= 0) timerState.remainingMs = timerState.durationMs;
+      timerState.endAt = now + timerState.remainingMs;
+    } else {
+      timerState.startedAt = now;
+    }
+    timerState.status = 'running';
+    timerState.collapsed = false;
+    timerState.alertDismissed = true;
+    persistTimer();
+    ensureTimerTick();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function toggleTimer() {
+    if (timerState.status === 'running') pauseTimer();
+    else resumeTimer();
+  }
+
+  function resetTimer() {
+    cancelTimerChime();
+    clearTimerTick();
+    timerState.status = 'idle';
+    timerState.remainingMs = timerState.durationMs;
+    timerState.elapsedMs = 0;
+    timerState.startedAt = null;
+    timerState.endAt = null;
+    timerState.collapsed = false;
+    timerState.label = '';
+    timerState.alertDismissed = true;
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function setTimerCollapsed(collapsed) {
+    timerState.collapsed = Boolean(collapsed);
+    persistTimer();
+    renderTimerUi(true);
+    emitTimerEvent('swipe-timer:change');
+  }
+
+  function dismissTimerAlert() {
+    cancelTimerChime();
+    timerState.alertDismissed = true;
+    persistTimer();
+    renderTimerUi(true);
+  }
+
+  if (timerToggleBtn) {
+    timerToggleBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (!timerPopover) return;
+      setTimerPopoverOpen(timerPopover.hidden);
+    });
+  }
+  if (timerInlineToggle) {
+    timerInlineToggle.addEventListener('click', ev => {
+      ev.stopPropagation();
+      toggleTimer();
+    });
+  }
+  if (timerInlineHide) {
+    timerInlineHide.addEventListener('click', ev => {
+      ev.stopPropagation();
+      closeTimerPopover();
+      setTimerCollapsed(true);
+    });
+  }
+  if (timerModeCountdown) timerModeCountdown.addEventListener('click', () => setTimerMode('countdown'));
+  if (timerModeStopwatch) timerModeStopwatch.addEventListener('click', () => setTimerMode('stopwatch'));
+  timerPresetBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mins = parseFloat(btn.dataset.timerPreset);
+      if (timerCustomMin) timerCustomMin.value = '';
+      applyCountdownMinutes(mins, false);
+    });
+  });
+  function handleCustomMinutes() {
+    if (!timerCustomMin) return;
+    const val = parseFloat(timerCustomMin.value);
+    if (!Number.isFinite(val) || val <= 0) {
+      timerCustomMin.focus();
+      return;
+    }
+    applyCountdownMinutes(val, false);
+    timerCustomMin.value = '';
+  }
+  if (timerCustomApply) timerCustomApply.addEventListener('click', handleCustomMinutes);
+  if (timerCustomMin) {
+    timerCustomMin.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        handleCustomMinutes();
+      }
+    });
+  }
+  if (timerStartPauseBtn) timerStartPauseBtn.addEventListener('click', toggleTimer);
+  if (timerResetBtn) timerResetBtn.addEventListener('click', resetTimer);
+  if (timerHideBtn) {
+    timerHideBtn.addEventListener('click', () => {
+      const nextCollapsed = !timerState.collapsed;
+      setTimerCollapsed(nextCollapsed);
+      if (nextCollapsed) closeTimerPopover();
+    });
+  }
+  if (timerCollapseBtn) timerCollapseBtn.addEventListener('click', closeTimerPopover);
+  if (timerAlertPlus5) {
+    timerAlertPlus5.addEventListener('click', () => {
+      applyCountdownMinutes(5, true, timerState.label);
+    });
+  }
+  if (timerAlertReset) timerAlertReset.addEventListener('click', resetTimer);
+  if (timerAlertDismiss) timerAlertDismiss.addEventListener('click', dismissTimerAlert);
+  if (zenTimerChip) {
+    zenTimerChip.addEventListener('click', ev => {
+      ev.stopPropagation();
+      document.documentElement.classList.remove('landscape-zen');
+      userExitedZen = true;
+      syncZenUi(true);
+      setTimerPopoverOpen(true);
+    });
+  }
+  if (timerControl && timerPopover) {
+    document.addEventListener('click', ev => {
+      if (!timerPopover.hidden && !timerControl.contains(ev.target) && (!zenTimerChip || !zenTimerChip.contains(ev.target))) {
+        closeTimerPopover();
+      }
+    });
+  }
+  // Declarative sync hook for card-level / widget timers
+  document.addEventListener('click', ev => {
+    const startEl = ev.target && ev.target.closest ? ev.target.closest('[data-timer-start]') : null;
+    if (startEl) {
+      const mins = parseFloat(startEl.dataset.timerStart);
+      if (applyCountdownMinutes(mins, true, startEl.dataset.timerLabel || '')) {
+        return;
+      }
+    }
+    const modeEl = ev.target && ev.target.closest ? ev.target.closest('[data-timer-mode="stopwatch"]') : null;
+    if (modeEl) {
+      startStopwatch(modeEl.dataset.timerLabel || '');
     }
   });
-
-  document.addEventListener('input', ev => {
-    const t = ev.target;
-    if (t && t.tagName === 'INPUT' && t.type === 'range') SwipeAudio.play('tick');
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncTimerTick();
   });
 
-  // Optional idle focus reminder ("di-di" double-beep + calm floating pill)
-  const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
-  const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
-  const MAX_IDLE_BEEPS = 2;
-  function normalizeIdleMinutes(raw) {
-    const n = Number(raw);
-    return IDLE_REMIND_OPTIONS.includes(n) ? n : 0;
-  }
+  window.SwipeTimer = {
+    startCountdown: (minutes, label = '') => applyCountdownMinutes(minutes, true, label),
+    startStopwatch: (label = '') => startStopwatch(label),
+    pause: pauseTimer,
+    resume: resumeTimer,
+    toggle: toggleTimer,
+    reset: resetTimer,
+    open: () => setTimerPopoverOpen(true),
+    close: closeTimerPopover,
+    setCollapsed: setTimerCollapsed,
+    getState: getTimerSnapshot,
+  };
+  ensureTimerTick();
+  renderTimerUi(true);
+
+  // Optional idle focus reminder (auto-pauses on exercise, unanswered quick_check, running SwipeTimer, review card, or hidden tab)
   const IdleFocusReminder = (() => {
     let idleMinutes = 0;
     try {
@@ -3437,9 +4498,21 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     let beepCount = 0;
     let lastPassiveResetAt = 0;
 
-    function isOnFinalReviewCard() {
+    function getCurrentContext() {
       const card = cards[currentIdx];
-      return Boolean(card && card.dataset && card.dataset.cardKind === 'review');
+      const cardId = card && card.dataset ? card.dataset.cardId : '';
+      const cardKind = card && card.dataset ? card.dataset.cardKind : '';
+      return {
+        idleMinutes,
+        hidden: Boolean(document.hidden),
+        timerRunning: Boolean(timerState && timerState.status === 'running'),
+        cardKind,
+        quizAnswered: Boolean(cardId && (cardId in state.quizAnswers)),
+      };
+    }
+
+    function isPaused() {
+      return shouldPauseIdleReminder(getCurrentContext());
     }
 
     function clearTimer() {
@@ -3466,7 +4539,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       idleOptBtns.forEach(btn => {
         const active = Number(btn.dataset.idleMinutes) === idleMinutes;
         btn.classList.toggle('active', active);
-        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
       if (soundToggleBtn) {
         const on = idleMinutes > 0;
@@ -3479,18 +4552,31 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
     function scheduleTimer() {
       clearTimer();
-      if (idleMinutes <= 0 || document.hidden || isOnFinalReviewCard()) return;
+      if (isPaused()) return;
       timerId = setTimeout(triggerReminder, idleMinutes * 60 * 1000);
     }
 
     function triggerReminder() {
       timerId = null;
-      if (idleMinutes <= 0 || document.hidden || isOnFinalReviewCard()) return;
+      if (isPaused()) return;
       beepCount += 1;
       SwipeAudio.play('idleRemind');
       showToast();
       if (beepCount < MAX_IDLE_BEEPS) {
         timerId = setTimeout(triggerReminder, idleMinutes * 60 * 1000);
+      }
+    }
+
+    function syncCardContext() {
+      if (isPaused()) {
+        clearTimer();
+        hideToast();
+        beepCount = 0;
+        return;
+      }
+      if (timerId === null && (!idleReminderToast || idleReminderToast.hidden)) {
+        beepCount = 0;
+        scheduleTimer();
       }
     }
 
@@ -3528,8 +4614,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
 
     onSoundButtonSync = syncUi;
+    onTimerRunningChangeForIdle = syncCardContext;
+    onIdleContextChange = syncCardContext;
+    lastTimerRunningForIdle = Boolean(timerState && timerState.status === 'running');
     syncUi();
-    scheduleTimer();
+    syncCardContext();
 
     document.addEventListener('pointerdown', ev => {
       if (idleReminderToast && idleReminderToast.contains(ev.target)) return;
@@ -3539,7 +4628,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (idleReminderToast && idleReminderToast.contains(ev.target)) return;
       recordActivity(true);
     }, { capture: true, passive: true });
-    document.addEventListener('keydown', () => recordActivity(true), true);
+    document.addEventListener('keydown', ev => {
+      if (ev.key !== 'Escape') {
+        if (idleReminderToast && !idleReminderToast.hidden) {
+          if (idleReminderToast.contains(ev.target)) return;
+          if (ev.key === 'Tab' || ev.key === 'Shift') return;
+        }
+        recordActivity(true);
+      }
+    }, true);
     document.addEventListener('wheel', () => recordActivity(false), { capture: true, passive: true });
     document.addEventListener('input', () => recordActivity(false), true);
     document.addEventListener('scroll', () => recordActivity(false), { capture: true, passive: true });
@@ -3547,8 +4644,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (document.hidden) {
         clearTimer();
       } else {
-        beepCount = 0;
-        scheduleTimer();
+        syncCardContext();
       }
     });
 
@@ -3556,6 +4652,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       setMinutes,
       dismiss,
       syncUi,
+      syncCardContext,
       getMinutes: () => idleMinutes,
     };
   })();
@@ -3582,6 +4679,26 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       IdleFocusReminder.setMinutes(0, true);
     });
   }
+
+  const WARN_SFX_SELECTOR = '.dock-btn-stuck, .card-stuck-inline, .bubble-stuck-btn, .step-stuck-btn, .qc-stuck-btn, .rescue-chip, #rescue-show-tier2-btn, [data-sfx="warn"]';
+  document.addEventListener('click', ev => {
+    if (ev === lastSfxEvent) return;
+    const target = ev.target && ev.target.closest ? ev.target.closest('button, summary, .cloze-chip, [role="button"]') : null;
+    if (!target || target === soundToggleBtn || target === soundMuteBtn || target.disabled) return;
+    const explicit = target.dataset ? target.dataset.sfx : '';
+    if (explicit) {
+      playSfx(explicit, ev);
+    } else if (target.matches(WARN_SFX_SELECTOR)) {
+      playSfx('warn', ev);
+    } else {
+      playSfx('tap', ev);
+    }
+  });
+
+  document.addEventListener('input', ev => {
+    const t = ev.target;
+    if (t && t.tagName === 'INPUT' && t.type === 'range') SwipeAudio.play('tick');
+  });
 
   function pad2(n) { return String(n).padStart(2, '0'); }
 
@@ -3772,6 +4889,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
     if (isOverview) cards[currentIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
     else centerCard(currentIdx, animate);
+    if (typeof onIdleContextChange === 'function') onIdleContextChange();
   }
 
   const dialogueControllers = new Map();
@@ -3897,6 +5015,27 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     return lines.join('\n');
   }
 
+  function renderRescueInline(raw) {
+    const src = String(raw ?? '');
+    const slots = [];
+    let prefix = '\u0000SR';
+    while (src.includes(prefix)) prefix += 'X';
+    const stash = html => {
+      const idx = slots.length;
+      slots.push(html);
+      return `${prefix}${idx}\u0000`;
+    };
+    let text = src.replace(/(`[^`\n]+?`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g, tok => {
+      if (tok.startsWith('`') && tok.endsWith('`')) {
+        return stash(`<code>${escapeHtml(tok.slice(1, -1))}</code>`);
+      }
+      return stash(`<span class="math-tex">${escapeHtml(tok)}</span>`);
+    });
+    text = escapeHtml(text).replace(/\*\*([^\s*](?:(?:\*(?!\*)|[^*\n])*?[^\s*])??)\*\*/g, '<strong>$1</strong>');
+    const slotRe = new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\d+)\\u0000', 'g');
+    return text.replace(slotRe, (_m, i) => slots[Number(i)]);
+  }
+
   function openRescueDrawer(cardId, stepNum = null, bubbleIdx = null) {
     const info = CTX[cardId];
     if (!info) return;
@@ -3938,8 +5077,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       rescueTier1.hidden = false;
       rescueTier2.hidden = true;
       let htmlParts = '';
-      if (plainText) htmlParts += `<p>${escapeHtml(plainText).replace(/\n/g, '<br>')}</p>`;
-      if (analogyText) htmlParts += `<div class="analogy-line"><strong>直觉类比：</strong>${escapeHtml(analogyText)}</div>`;
+      if (plainText) htmlParts += `<p>${renderRescueInline(plainText).replace(/\n/g, '<br>')}</p>`;
+      if (analogyText) htmlParts += `<div class="analogy-line"><strong>直觉类比：</strong>${renderRescueInline(analogyText)}</div>`;
       rescuePlainContent.innerHTML = htmlParts;
       renderMathSafe(rescuePlainContent);
     } else {
@@ -4242,6 +5381,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     state.quizAnswers[qcId] = selectedIdx;
     saveState(state);
     refreshIndicators();
+    if (typeof onIdleContextChange === 'function') onIdleContextChange();
   }
   document.querySelectorAll('.quick-check-box').forEach(box => {
     const qcId = box.dataset.qcId;
@@ -4593,6 +5733,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         IdleFocusReminder.dismiss();
         return;
       }
+      if (timerPopover && !timerPopover.hidden) {
+        ev.preventDefault();
+        closeTimerPopover();
+        return;
+      }
       if (soundPopover && !soundPopover.hidden) {
         ev.preventDefault();
         closeSoundPopover();
@@ -4605,7 +5750,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       }
       return;
     }
-    if (isTyping || !deckDrawer.hidden || !rescueDrawer.hidden) return;
+    if (isTyping || !deckDrawer.hidden || !rescueDrawer.hidden || (timerPopover && !timerPopover.hidden) || (soundPopover && !soundPopover.hidden && (soundPopoverPinned || (soundControl && soundControl.contains(document.activeElement))))) return;
 
     if (ev.key === 'ArrowRight' && !isOverview) {
       ev.preventDefault();
