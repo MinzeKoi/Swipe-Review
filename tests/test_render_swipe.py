@@ -51,6 +51,17 @@ def check_inline_js(html_text: str) -> None:
                 raise AssertionError(f"JS syntax error in inline script #{idx}:\n{proc.stderr}")
 
 
+def run_node_script(script: str, filename: str = "check.js") -> subprocess.CompletedProcess[str] | None:
+    """Write JS source to a temp file and run it with `node`; return None if node is unavailable."""
+    node = shutil.which("node")
+    if not node:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        js_path = Path(tmp) / filename
+        js_path.write_text(script, encoding="utf-8")
+        return subprocess.run([node, str(js_path)], capture_output=True, text=True)
+
+
 class TestClozeAndInline(unittest.TestCase):
     def test_cloze_wraps_inline_math_without_breaking_code_or_display_math(self) -> None:
         sample = (
@@ -880,11 +891,10 @@ function peakOf(gainNode) {
 }
 console.log('SwipeAudio issue #12 checks passed');
 """
-        with tempfile.TemporaryDirectory() as tmp:
-            js_path = Path(tmp) / "swipe_audio_check.js"
-            js_path.write_text(harness, encoding="utf-8")
-            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, f"SwipeAudio JS test failed:\n{proc.stdout}\n{proc.stderr}")
+        proc = run_node_script(harness, "swipe_audio_check.js")
+        if proc is None:
+            self.skipTest("node is not installed")
+        self.assertEqual(proc.returncode, 0, f"SwipeAudio JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
     def test_issue_8_mobile_touch_swipe_and_widget_guard(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
@@ -959,8 +969,7 @@ console.log('SwipeAudio issue #12 checks passed');
             self.assertIn(sel, rm_chunk, f"Missing reduced-motion transition reset for {sel}")
 
         # Node runtime behavior checks for pure helpers when node is available
-        node = shutil.which("node")
-        if node:
+        if shutil.which("node"):
             fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
             fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
             self.assertIsNotNone(fn_min)
@@ -977,25 +986,272 @@ assert.strictEqual(normalizeIdleMinutes(7), 0);
 assert.strictEqual(normalizeIdleMinutes('bad'), 0);
 
 // Paused when off, hidden, running timer, review, exercise, or unanswered quick_check
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 0, hidden: false, timerRunning: false, cardKind: 'concept', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: true, timerRunning: false, cardKind: 'concept', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: true, cardKind: 'concept', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'review', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'exercise', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'quick_check', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 0, hidden: false, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: true, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: true, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'review', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'exercise', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'quick_check', quizAnswered: false }}), true);
+
+// Overview mode ignores single-card kind/quizAnswered, still pauses for off/hidden/timerRunning
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: true, cardKind: 'review', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: true, cardKind: 'exercise', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: true, cardKind: 'quick_check', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 0, hidden: false, timerRunning: false, isOverview: true, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: true, timerRunning: false, isOverview: true, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: true, isOverview: true, cardKind: 'concept', quizAnswered: false }}), true);
 
 // Active on concept card and answered quick_check card when visible and timer not running
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'concept', quizAnswered: false }}), false);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'quick_check', quizAnswered: true }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'quick_check', quizAnswered: true }}), false);
 console.log('OK');
 """
-            with tempfile.TemporaryDirectory() as tmp:
-                js_path = Path(tmp) / "idle_check.js"
-                js_path.write_text(harness, encoding="utf-8")
-                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
-                self.assertEqual(proc.returncode, 0, f"Idle reminder JS test failed:\n{proc.stdout}\n{proc.stderr}")
+            proc = run_node_script(harness, "idle_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Idle reminder JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
         check_inline_js(out)
+
+    def test_idle_focus_reminder_runtime_behaviors(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+
+        fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
+        fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
+        iife_idle = re.search(r"const IdleFocusReminder = \(\(\) => \{[\s\S]*?\n  \}\)\(\);", out)
+        fn_overview = re.search(r"function setOverviewMode\(enabled\) \{[\s\S]*?\n  \}", out)
+        esc_block = re.search(r"if \(ev\.key === 'Escape'\) \{[\s\S]*?\n    \}", out)
+        self.assertIsNotNone(fn_min)
+        self.assertIsNotNone(fn_pause)
+        self.assertIsNotNone(iife_idle)
+        self.assertIsNotNone(fn_overview)
+        self.assertIsNotNone(esc_block)
+        self.assertIn("if (typeof onIdleContextChange === 'function') onIdleContextChange();", out)
+        self.assertIn("IdleFocusReminder.syncCardContext();", fn_overview.group(0))
+        self.assertNotIn("replace(/ · 久未操作提醒", out)
+
+        harness = (
+            r"""
+const assert = require('assert');
+const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
+const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
+const MAX_IDLE_BEEPS = 2;
+
+let fakeNow = 1000;
+const realDateNow = Date.now;
+Date.now = () => fakeNow;
+
+let nextTimerId = 1;
+const scheduled = new Map();
+function setTimeout(fn, ms) {
+  const id = nextTimerId++;
+  scheduled.set(id, { id, fn, ms });
+  return id;
+}
+function clearTimeout(id) {
+  scheduled.delete(id);
+}
+function fireNextTimer() {
+  const first = scheduled.entries().next();
+  if (first.done) return false;
+  const [id, entry] = first.value;
+  scheduled.delete(id);
+  entry.fn();
+  return true;
+}
+
+const storage = { 'swipe-review:idle-remind-min': '3' };
+const localStorage = {
+  getItem: k => (k in storage ? storage[k] : null),
+  setItem: (k, v) => { storage[k] = String(v); },
+};
+
+const listeners = new Map();
+const document = {
+  hidden: false,
+  body: { classList: { toggle() {} } },
+  addEventListener(type, fn) {
+    if (!listeners.has(type)) listeners.set(type, []);
+    listeners.get(type).push(fn);
+  },
+};
+function dispatch(type, ev = {}) {
+  for (const fn of listeners.get(type) || []) fn(ev);
+}
+
+const makeBtn = (extra = {}) => ({
+  attrs: {},
+  classes: new Set(),
+  textContent: '',
+  dataset: {},
+  classList: {
+    toggle(name, force) { if (force) this._s.add(name); else this._s.delete(name); },
+  },
+  setAttribute(k, v) { this.attrs[k] = String(v); },
+  getAttribute(k) { return this.attrs[k] ?? null; },
+  ...extra,
+});
+const soundToggleBtn = makeBtn(); soundToggleBtn.classList._s = soundToggleBtn.classes;
+soundToggleBtn.setAttribute('title', '音效音量 100%（点击调节）');
+const opt0 = makeBtn({ dataset: { idleMinutes: '0' } }); opt0.classList._s = opt0.classes;
+const opt3 = makeBtn({ dataset: { idleMinutes: '3' } }); opt3.classList._s = opt3.classes;
+const idleOptBtns = [opt0, opt3];
+const idleReminderToast = { hidden: true, contains: () => false };
+const idleReminderMsg = { textContent: '' };
+const overviewBtn = makeBtn(); overviewBtn.classList._s = overviewBtn.classes;
+
+const plays = [];
+const SwipeAudio = {
+  isEnabled: () => true,
+  play: kind => plays.push(kind),
+};
+
+const cards = [
+  { dataset: { cardId: 'c1', cardKind: 'concept' } },
+  { dataset: { cardId: 'ex1', cardKind: 'exercise' } },
+  { dataset: { cardId: 'rev1', cardKind: 'review' } },
+  { dataset: { cardId: 'qc1', cardKind: 'quick_check' } },
+];
+let currentIdx = 0;
+let isOverview = false;
+const timerState = { status: 'idle' };
+const state = { quizAnswers: {}, viewMode: 'deck' };
+const dialogueControllers = new Map();
+const saveState = () => {};
+const requestAnimationFrame = fn => fn();
+const centerCard = () => {};
+let onSoundButtonSync = null;
+let onTimerRunningChangeForIdle = null;
+let onIdleContextChange = null;
+let lastTimerRunningForIdle = false;
+
+"""
+            + fn_min.group(0)
+            + "\n"
+            + fn_pause.group(0)
+            + "\n"
+            + iife_idle.group(0)
+            + "\n"
+            + fn_overview.group(0)
+            + r"""
+
+// 1. Base sound title updates cleanly without regex stripping
+assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 100%（点击调节） · 久未操作提醒 3 分钟');
+onSoundButtonSync('音效音量 150%（增益）（点击调节）');
+assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 久未操作提醒 3 分钟');
+IdleFocusReminder.setMinutes(0, false);
+assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节）');
+IdleFocusReminder.setMinutes(3, false);
+assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 久未操作提醒 3 分钟');
+
+// 2. visibilitychange after 1st beep resumes cleanly for 2nd beep and caps at MAX_IDLE_BEEPS = 2
+plays.length = 0;
+assert.strictEqual(scheduled.size, 1);
+fireNextTimer(); // 1st beep
+assert.strictEqual(plays.filter(p => p === 'idleRemind').length, 1);
+assert.strictEqual(idleReminderToast.hidden, false);
+assert.strictEqual(scheduled.size, 1);
+
+document.hidden = true;
+dispatch('visibilitychange');
+assert.strictEqual(scheduled.size, 0);
+
+document.hidden = false;
+dispatch('visibilitychange');
+assert.strictEqual(scheduled.size, 1, 'Expected 2nd beep to be rescheduled after tab returns');
+fireNextTimer(); // 2nd beep
+assert.strictEqual(plays.filter(p => p === 'idleRemind').length, 2);
+assert.strictEqual(scheduled.size, 0, 'Expected no 3rd beep after reaching MAX_IDLE_BEEPS');
+
+// 3. Passive events while toast is visible must NOT reset beepCount or reschedule beyond cap
+fakeNow += 1000;
+dispatch('wheel');
+dispatch('scroll');
+dispatch('input');
+assert.strictEqual(scheduled.size, 0, 'Passive gestures while toast is visible must not reschedule timer');
+assert.strictEqual(idleReminderToast.hidden, false);
+
+// Direct gesture dismisses toast and starts fresh cycle
+dispatch('pointerdown', { target: {} });
+assert.strictEqual(idleReminderToast.hidden, true);
+assert.strictEqual(scheduled.size, 1);
+
+// Passive event while toast is hidden DOES reschedule
+const oldTimerId = scheduled.keys().next().value;
+fakeNow += 1000;
+dispatch('wheel');
+const newTimerId = scheduled.keys().next().value;
+assert.notStrictEqual(newTimerId, oldTimerId);
+
+// 4. Card transitions (exercise / review / quick_check unanswered vs answered / overview)
+currentIdx = 1; // exercise
+onIdleContextChange();
+assert.strictEqual(scheduled.size, 0, 'exercise card should pause idle reminder');
+
+setOverviewMode(true);
+assert.strictEqual(scheduled.size, 1, 'overview mode should unpause even on exercise card');
+
+setOverviewMode(false);
+assert.strictEqual(scheduled.size, 0, 'leaving overview back to exercise should pause');
+
+currentIdx = 2; // review
+onIdleContextChange();
+assert.strictEqual(scheduled.size, 0, 'review card should pause idle reminder');
+
+setOverviewMode(true);
+assert.strictEqual(scheduled.size, 1, 'overview mode should unpause even on review card');
+
+setOverviewMode(false);
+currentIdx = 3; // quick_check unanswered
+onIdleContextChange();
+assert.strictEqual(scheduled.size, 0, 'unanswered quick_check should pause idle reminder');
+
+setOverviewMode(true);
+assert.strictEqual(scheduled.size, 1, 'overview mode should unpause even on unanswered quick_check');
+
+setOverviewMode(false);
+assert.strictEqual(scheduled.size, 0);
+
+state.quizAnswers.qc1 = 0; // answered quick_check
+onIdleContextChange();
+assert.strictEqual(scheduled.size, 1, 'answered quick_check should resume idle reminder');
+
+// 5. Esc close order: toast -> timerPopover -> soundPopover -> drawer
+const order = [];
+const timerPopover = { hidden: false };
+const soundPopover = { hidden: false };
+const deckDrawer = { hidden: false };
+const rescueDrawer = { hidden: true };
+const escIdleToast = { hidden: false };
+function runEsc() {
+  const ev = { key: 'Escape', preventDefault() {} };
+  const idleReminderToast = escIdleToast;
+  const playSfx = kind => order.push(`sfx:${kind}`);
+  const IdleFocusReminder = { dismiss() { escIdleToast.hidden = true; order.push('toast'); } };
+  const closeTimerPopover = () => { timerPopover.hidden = true; order.push('timerPopover'); };
+  const closeSoundPopover = () => { soundPopover.hidden = true; order.push('soundPopover'); };
+  const closeAllDrawers = () => { deckDrawer.hidden = true; rescueDrawer.hidden = true; order.push('drawer'); };
+  """
+            + esc_block.group(0)
+            + r"""
+}
+runEsc();
+runEsc();
+runEsc();
+runEsc();
+assert.deepStrictEqual(order, ['sfx:tap', 'toast', 'timerPopover', 'soundPopover', 'sfx:tap', 'drawer']);
+
+Date.now = realDateNow;
+console.log('IdleFocusReminder runtime checks passed');
+"""
+        )
+        proc = run_node_script(harness, "idle_runtime_check.js")
+        self.assertIsNotNone(proc)
+        self.assertEqual(proc.returncode, 0, f"Idle runtime JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
     def test_custom_sound_presets_controls_and_persistence(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
@@ -1007,6 +1263,8 @@ console.log('OK');
             "swipe-review:sound-presets",
             "SOUND_PRESETS",
             "normalizeSoundPresets",
+            "TAP_PRESET_PLAYERS",
+            "onPresetSync",
             "cachedNoiseBuf",
             "getNoiseBuffer",
             "playNoise",
@@ -1035,11 +1293,12 @@ console.log('OK');
         # JSON.parse for saved presets is isolated in its own try/catch
         self.assertRegex(out, r"try\s*\{\s*const savedPresets = localStorage\.getItem\(SOUND_PRESETS_KEY\);")
 
-        # Node runtime behavior check for normalizeSoundPresets when node is available
-        node = shutil.which("node")
-        if node:
-            fn_presets = re.search(r"function normalizeSoundPresets\(raw\) \{[\s\S]*?\n  \}", out)
-            presets_const = re.search(r"const SOUND_PRESETS = \{[\s\S]*?\n  \};", out)
+        # Node runtime behavior check for normalizeSoundPresets + onPresetSync callback + tap lookup map
+        if shutil.which("node"):
+            m = re.search(r"const SwipeAudio = \(\(\) => \{.*?\n  \}\)\(\);", out, re.S)
+            self.assertIsNotNone(m)
+            fn_presets = re.search(r"function normalizeSoundPresets\(raw\) \{[\s\S]*?\n    \}", m.group(0))
+            presets_const = re.search(r"const SOUND_PRESETS = \{[\s\S]*?\n    \};", m.group(0))
             self.assertIsNotNone(fn_presets)
             self.assertIsNotNone(presets_const)
             harness = f"""
@@ -1049,13 +1308,52 @@ const assert = require('assert');
 
 assert.deepStrictEqual(normalizeSoundPresets(null), {{ nav: 'default', success: 'default', tap: 'default', idle: 'default' }});
 assert.deepStrictEqual(normalizeSoundPresets({{ nav: 'paper', success: 'invalid', tap: 123, idle: 'radar' }}), {{ nav: 'paper', success: 'default', tap: 'default', idle: 'radar' }});
+
+// Verify SwipeAudio IIFE works self-contained with onPresetSync and TAP_PRESET_PLAYERS
+const storage = {{}};
+const localStorage = {{
+  getItem: k => (k in storage ? storage[k] : null),
+  setItem: (k, v) => {{ storage[k] = String(v); }},
+}};
+const syncedPresets = [];
+const syncedTitles = [];
+const onPresetSync = p => syncedPresets.push(p);
+const onSoundButtonSync = t => syncedTitles.push(t);
+const played = [];
+function FakeAudioContext() {{
+  this.currentTime = 0;
+  this.sampleRate = 8000;
+  this.state = 'running';
+  this.destination = {{}};
+  this.createBuffer = (_ch, len) => ({{ duration: len / 8000, getChannelData: () => new Float32Array(len) }});
+  this.createBufferSource = () => ({{ buffer: null, connect() {{}}, start() {{ played.push('noise'); }}, stop() {{}} }});
+  this.createOscillator = () => ({{ type: '', frequency: {{ setValueAtTime() {{}}, exponentialRampToValueAtTime() {{}} }}, connect() {{}}, start() {{ played.push('tone'); }}, stop() {{}} }});
+  this.createGain = () => ({{ gain: {{ setValueAtTime() {{}}, linearRampToValueAtTime() {{}}, exponentialRampToValueAtTime() {{}} }}, connect() {{}} }});
+  this.createBiquadFilter = () => ({{ type: '', Q: {{ setValueAtTime() {{}} }}, frequency: {{ setValueAtTime() {{}}, exponentialRampToValueAtTime() {{}} }}, connect() {{}} }});
+}}
+const window = {{ AudioContext: FakeAudioContext }};
+const soundToggleBtn = null;
+const soundMuteBtn = null;
+const soundVolumeSlider = null;
+const soundVolumeValue = null;
+{m.group(0)}
+
+assert.strictEqual(syncedPresets.length, 1);
+assert.strictEqual(syncedTitles.length, 1);
+assert.match(syncedTitles[0], /100%/);
+SwipeAudio.setPreset('tap', 'mech', false);
+assert.strictEqual(syncedPresets[syncedPresets.length - 1].tap, 'mech');
+SwipeAudio.play('tap');
+SwipeAudio.play('step');
+SwipeAudio.play('tick');
+assert.ok(played.includes('noise'), 'mech tap/step/tick should route through noise lookup');
+SwipeAudio.resetPresets(false);
+assert.deepStrictEqual(SwipeAudio.getPresets(), {{ nav: 'default', success: 'default', tap: 'default', idle: 'default' }});
 console.log('OK');
 """
-            with tempfile.TemporaryDirectory() as tmp:
-                js_path = Path(tmp) / "presets_check.js"
-                js_path.write_text(harness, encoding="utf-8")
-                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
-                self.assertEqual(proc.returncode, 0, f"Sound presets JS test failed:\n{proc.stdout}\n{proc.stderr}")
+            proc = run_node_script(harness, "presets_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Sound presets JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
         check_inline_js(out)
 

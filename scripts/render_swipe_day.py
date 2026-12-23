@@ -3425,26 +3425,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const sfxPresetBtns = soundPopover ? [...soundPopover.querySelectorAll('.sfx-preset-btn')] : [];
   const soundStyleResetBtn = document.getElementById('sound-style-reset-btn');
   let onSoundButtonSync = null;
+  let onPresetSync = null;
   let onTimerRunningChangeForIdle = null;
   let onIdleContextChange = null;
   let lastTimerRunningForIdle = false;
-
-  const SOUND_PRESETS_KEY = 'swipe-review:sound-presets';
-  const SOUND_PRESETS = {
-    nav: ['default', 'paper', 'marimba', 'bubble'],
-    success: ['default', 'chime', 'arcade', 'bell'],
-    tap: ['default', 'mech', 'wood', 'drop'],
-    idle: ['default', 'chime', 'soft', 'radar'],
-  };
-  function normalizeSoundPresets(raw) {
-    const src = raw && typeof raw === 'object' ? raw : {};
-    const out = {};
-    Object.keys(SOUND_PRESETS).forEach(cat => {
-      const val = typeof src[cat] === 'string' ? src[cat] : 'default';
-      out[cat] = SOUND_PRESETS[cat].includes(val) ? val : 'default';
-    });
-    return out;
-  }
 
   const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
   const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
@@ -3455,6 +3439,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   }
   function shouldPauseIdleReminder(ctx) {
     if (!ctx || ctx.idleMinutes <= 0 || ctx.hidden || ctx.timerRunning) return true;
+    if (ctx.isOverview) return false;
     if (ctx.cardKind === 'review' || ctx.cardKind === 'exercise') return true;
     if (ctx.cardKind === 'quick_check' && !ctx.quizAnswered) return true;
     return false;
@@ -3491,9 +3476,25 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const SwipeAudio = (() => {
     const SOUND_KEY = 'swipe-review:sound';
     const VOLUME_KEY = 'swipe-review:sound-volume';
+    const SOUND_PRESETS_KEY = 'swipe-review:sound-presets';
+    const SOUND_PRESETS = {
+      nav: ['default', 'paper', 'marimba', 'bubble'],
+      success: ['default', 'chime', 'arcade', 'bell'],
+      tap: ['default', 'mech', 'wood', 'drop'],
+      idle: ['default', 'chime', 'soft', 'radar'],
+    };
     const MAX_VOLUME = 2.0;
     const BASE_GAIN = 2.8;
     const MASTER_CEILING = 0.92;
+    function normalizeSoundPresets(raw) {
+      const src = raw && typeof raw === 'object' ? raw : {};
+      const out = {};
+      Object.keys(SOUND_PRESETS).forEach(cat => {
+        const val = typeof src[cat] === 'string' ? src[cat] : 'default';
+        out[cat] = SOUND_PRESETS[cat].includes(val) ? val : 'default';
+      });
+      return out;
+    }
     let ctx = null;
     let masterOut = null;
     let masterOutCtx = null;
@@ -3637,6 +3638,55 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       src.stop(t0 + Math.min(dur, buf.duration) + 0.02);
     }
 
+    // `step` and `tick` intentionally share the `tap` preset category.
+    const TAP_PRESET_PLAYERS = {
+      tap: {
+        mech: c => {
+          playNoise(c, 0.028, 2200, 900, 1.8, 0, 0.045);
+          playTone(c, 'triangle', 190, 95, 0, 0.026, 0.06, true);
+        },
+        wood: c => {
+          playTone(c, 'sine', 340, 260, 0, 0.048, 0.1, true);
+          playTone(c, 'triangle', 680, 420, 0, 0.024, 0.04, true);
+        },
+        drop: c => {
+          playTone(c, 'sine', 520, 880, 0, 0.065, 0.075, false);
+        },
+        default: c => {
+          playTone(c, 'sine', 580, 420, 0, 0.055, 0.08, false);
+        },
+      },
+      step: {
+        mech: c => {
+          playNoise(c, 0.032, 2600, 1100, 1.9, 0, 0.045);
+          playTone(c, 'triangle', 260, 340, 0, 0.04, 0.06, true);
+        },
+        wood: c => {
+          playTone(c, 'sine', 392, 460, 0, 0.06, 0.095, true);
+        },
+        drop: c => {
+          playTone(c, 'sine', 560, 980, 0, 0.075, 0.08, false);
+        },
+        default: c => {
+          playTone(c, 'sine', 460, 640, 0, 0.075, 0.085, false);
+        },
+      },
+      tick: {
+        mech: c => {
+          playNoise(c, 0.016, 2600, 1400, 2.2, 0, 0.025);
+        },
+        wood: c => {
+          playTone(c, 'sine', 420, 340, 0, 0.022, 0.04, true);
+        },
+        drop: c => {
+          playTone(c, 'sine', 640, 860, 0, 0.024, 0.035, false);
+        },
+        default: c => {
+          playTone(c, 'sine', 800, 700, 0, 0.02, 0.035, false);
+        },
+      },
+    };
+
     function play(kind = 'tap') {
       if (!enabled || volume <= 0) return;
       try {
@@ -3647,29 +3697,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         }
         const c = getCtx();
         if (!c) return;
-        if (kind === 'tap') {
-          if (presets.tap === 'mech') {
-            playNoise(c, 0.028, 2200, 900, 1.8, 0, 0.045);
-            playTone(c, 'triangle', 190, 95, 0, 0.026, 0.06, true);
-          } else if (presets.tap === 'wood') {
-            playTone(c, 'sine', 340, 260, 0, 0.048, 0.1, true);
-            playTone(c, 'triangle', 680, 420, 0, 0.024, 0.04, true);
-          } else if (presets.tap === 'drop') {
-            playTone(c, 'sine', 520, 880, 0, 0.065, 0.075, false);
-          } else {
-            playTone(c, 'sine', 580, 420, 0, 0.055, 0.08, false);
-          }
-        } else if (kind === 'step') {
-          if (presets.tap === 'mech') {
-            playNoise(c, 0.032, 2600, 1100, 1.9, 0, 0.045);
-            playTone(c, 'triangle', 260, 340, 0, 0.04, 0.06, true);
-          } else if (presets.tap === 'wood') {
-            playTone(c, 'sine', 392, 460, 0, 0.06, 0.095, true);
-          } else if (presets.tap === 'drop') {
-            playTone(c, 'sine', 560, 980, 0, 0.075, 0.08, false);
-          } else {
-            playTone(c, 'sine', 460, 640, 0, 0.075, 0.085, false);
-          }
+        if (Object.prototype.hasOwnProperty.call(TAP_PRESET_PLAYERS, kind)) {
+          const family = TAP_PRESET_PLAYERS[kind];
+          const playTap = Object.prototype.hasOwnProperty.call(family, presets.tap) ? family[presets.tap] : family.default;
+          playTap(c);
         } else if (kind === 'navNext' || kind === 'navPrev') {
           const isNext = kind === 'navNext';
           if (presets.nav === 'paper') {
@@ -3711,16 +3742,6 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         } else if (kind === 'mid') {
           playTone(c, 'triangle', 494, 494, 0, 0.07, 0.08, false);
           playTone(c, 'triangle', 587, 587, 0.08, 0.09, 0.08, false);
-        } else if (kind === 'tick') {
-          if (presets.tap === 'mech') {
-            playNoise(c, 0.016, 2600, 1400, 2.2, 0, 0.025);
-          } else if (presets.tap === 'wood') {
-            playTone(c, 'sine', 420, 340, 0, 0.022, 0.04, true);
-          } else if (presets.tap === 'drop') {
-            playTone(c, 'sine', 640, 860, 0, 0.024, 0.035, false);
-          } else {
-            playTone(c, 'sine', 800, 700, 0, 0.02, 0.035, false);
-          }
         } else if (kind === 'idleRemind') {
           if (presets.idle === 'chime') {
             playTone(c, 'sine', 659, 659, 0, 0.2, 0.085, true);
@@ -3760,13 +3781,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
 
     function syncPresetButtons() {
-      sfxPresetBtns.forEach(btn => {
-        const cat = btn.dataset.sfxCat;
-        const style = btn.dataset.sfxStyle;
-        const active = Boolean(cat && presets[cat] === style);
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+      if (typeof onPresetSync === 'function') onPresetSync({ ...presets });
     }
 
     function setPreset(cat, style, preview = true) {
@@ -3793,10 +3808,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const pct = active ? Math.round(volume * 100) : 0;
       const icon = getVolumeIcon();
       const boostHint = pct > 100 ? '（增益）' : '';
+      const baseTitle = active ? `音效音量 ${pct}%${boostHint}（点击调节）` : '已静音（点击调节或恢复）';
       if (soundToggleBtn) {
         soundToggleBtn.textContent = icon;
         soundToggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        soundToggleBtn.setAttribute('title', active ? `音效音量 ${pct}%${boostHint}（点击调节）` : '已静音（点击调节或恢复）');
+        soundToggleBtn.setAttribute('title', baseTitle);
       }
       if (soundMuteBtn) {
         soundMuteBtn.textContent = icon;
@@ -3811,7 +3827,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         soundVolumeValue.textContent = `${pct}%`;
         soundVolumeValue.classList.toggle('is-boost', pct > 100);
       }
-      if (typeof onSoundButtonSync === 'function') onSoundButtonSync();
+      if (typeof onSoundButtonSync === 'function') onSoundButtonSync(baseTitle);
     }
 
     function setVolume(v01) {
@@ -3855,6 +3871,19 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       isEnabled: () => enabled && volume > 0,
     };
   })();
+
+  function syncSfxPresetButtons(activePresets) {
+    const cur = activePresets && typeof activePresets === 'object' ? activePresets : SwipeAudio.getPresets();
+    sfxPresetBtns.forEach(btn => {
+      const cat = btn.dataset.sfxCat;
+      const style = btn.dataset.sfxStyle;
+      const active = Boolean(cat && cur[cat] === style);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+  onPresetSync = syncSfxPresetButtons;
+  syncSfxPresetButtons(SwipeAudio.getPresets());
 
   let lastSfxEvent = null;
   function playSfx(kind, ev) {
@@ -4497,6 +4526,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     let timerId = null;
     let beepCount = 0;
     let lastPassiveResetAt = 0;
+    let baseSoundTitle = (soundToggleBtn && soundToggleBtn.getAttribute('title')) || '音效音量调节';
 
     function getCurrentContext() {
       const card = cards[currentIdx];
@@ -4506,6 +4536,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         idleMinutes,
         hidden: Boolean(document.hidden),
         timerRunning: Boolean(timerState && timerState.status === 'running'),
+        isOverview: Boolean(isOverview),
         cardKind,
         quizAnswered: Boolean(cardId && (cardId in state.quizAnswers)),
       };
@@ -4535,7 +4566,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       idleReminderToast.hidden = false;
     }
 
-    function syncUi() {
+    function syncUi(nextBaseTitle) {
+      if (typeof nextBaseTitle === 'string' && nextBaseTitle) baseSoundTitle = nextBaseTitle;
       idleOptBtns.forEach(btn => {
         const active = Number(btn.dataset.idleMinutes) === idleMinutes;
         btn.classList.toggle('active', active);
@@ -4544,9 +4576,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (soundToggleBtn) {
         const on = idleMinutes > 0;
         soundToggleBtn.classList.toggle('has-idle-remind', on);
-        const baseTitle = soundToggleBtn.getAttribute('title') || '音效音量调节';
-        const cleanTitle = baseTitle.replace(/ · 久未操作提醒 \d+ 分钟$/, '');
-        soundToggleBtn.setAttribute('title', on ? `${cleanTitle} · 久未操作提醒 ${idleMinutes} 分钟` : cleanTitle);
+        soundToggleBtn.setAttribute('title', on ? `${baseSoundTitle} · 久未操作提醒 ${idleMinutes} 分钟` : baseSoundTitle);
       }
     }
 
@@ -4574,8 +4604,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         beepCount = 0;
         return;
       }
-      if (timerId === null && (!idleReminderToast || idleReminderToast.hidden)) {
-        beepCount = 0;
+      if (timerId === null && beepCount < MAX_IDLE_BEEPS) {
         scheduleTimer();
       }
     }
@@ -4583,6 +4612,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     function recordActivity(isDirectGesture = false) {
       if (idleMinutes <= 0) return;
       if (!isDirectGesture) {
+        if (idleReminderToast && !idleReminderToast.hidden) return;
         const now = Date.now();
         if (now - lastPassiveResetAt < 500) return;
         lastPassiveResetAt = now;
@@ -4905,6 +4935,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
     dialogueControllers.forEach(ctrl => { if (ctrl.syncView) ctrl.syncView(); });
     if (!isOverview) requestAnimationFrame(() => centerCard(currentIdx, false));
+    if (typeof IdleFocusReminder !== 'undefined' && IdleFocusReminder.syncCardContext) {
+      IdleFocusReminder.syncCardContext();
+    }
   }
 
   // Click peeking strip to switch card (ignore clicks right after drag or bubbled from active card inner buttons)
