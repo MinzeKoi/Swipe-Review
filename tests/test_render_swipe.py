@@ -1575,6 +1575,78 @@ console.log('OK');
         self.assertIn("var(--accent)", out)
         check_inline_js(out)
 
+    def test_issue_16_four_state_exercise_self_eval(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        swipe_out = swipe.render_day_swipe_html(data)
+        classic_out = study.build_html("day", data)
+
+        expected = ("独立做对", "看提示做对", "提示后无思路", "做错")
+        for label, html_text in (("swipe", swipe_out), ("classic", classic_out)):
+            for state_lbl in expected:
+                self.assertIn(f'data-eval="{state_lbl}"', html_text, f"Missing {state_lbl} in {label}")
+                self.assertIn(f'.eval-btn[data-eval="{state_lbl}"].active', html_text, f"Missing CSS for {state_lbl} in {label}")
+            # Old 3-state button label must no longer be rendered as an active eval button
+            self.assertNotIn('data-eval="卡壳/做错"', html_text, f"Legacy button still present in {label}")
+            self.assertIn("自评统计：独立做对 ", html_text, f"Missing 4-state export summary in {label}")
+            check_inline_js(html_text)
+
+        # Swipe-specific markers: review breakdown, overview badge, SFX mapping
+        for marker in (
+            'id="review-eval-breakdown"',
+            'id="eval-count-ok"',
+            'id="eval-count-hint"',
+            'id="eval-count-stuck"',
+            'id="eval-count-wrong"',
+            "body.overview-mode .ex-eval-badge[data-state]",
+            "else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);",
+            "val === '提示后无思路' || val === '做错' || val === '卡壳/做错'",
+        ):
+            self.assertIn(marker, swipe_out, f"Missing swipe marker: {marker}")
+
+        # Classic progress text includes all 4 states
+        self.assertIn("提示后无思路 ${c.stuck}｜做错 ${c.wrong}", classic_out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        fn_wrong = re.search(r"(function isEvalWrong\(val\) \{[\s\S]*?\n  \})", swipe_out)
+        fn_count = re.search(r"(function countEvalStates\(cardsList, evalsMap\) \{[\s\S]*?\n  \})", swipe_out)
+        self.assertIsNotNone(fn_wrong)
+        self.assertIsNotNone(fn_count)
+        harness = f"""
+const assert = require('assert');
+{fn_wrong.group(1)}
+{fn_count.group(1)}
+
+assert.strictEqual(isEvalWrong('独立做对'), false);
+assert.strictEqual(isEvalWrong('看提示做对'), false);
+assert.strictEqual(isEvalWrong('提示后无思路'), true);
+assert.strictEqual(isEvalWrong('做错'), true);
+assert.strictEqual(isEvalWrong('卡壳/做错'), true); // legacy localStorage compat
+assert.strictEqual(isEvalWrong(''), false);
+
+const cards = [
+  {{ dataset: {{ exId: 'Q1' }} }},
+  {{ dataset: {{ exId: 'Q2' }} }},
+  {{ dataset: {{ exId: 'Q3' }} }},
+  {{ dataset: {{ exId: 'Q4' }} }},
+  {{ dataset: {{ exId: 'Q5' }} }},
+];
+const counts = countEvalStates(cards, {{
+  Q1: '独立做对',
+  Q2: '看提示做对',
+  Q3: '提示后无思路',
+  Q4: '做错',
+}});
+assert.deepStrictEqual(counts, {{ ok: 1, hint: 1, stuck: 1, wrong: 1, pending: 1 }});
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "eval_4state.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"4-state eval test failed:\n{proc.stdout}\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

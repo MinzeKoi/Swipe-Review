@@ -1214,6 +1214,9 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
     return body, script
 
 
+EXERCISE_EVAL_OPTIONS: tuple[str, ...] = ("独立做对", "看提示做对", "提示后无思路", "做错")
+
+
 def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
     ex_id = str(ex.get("id", prefix))
     ex_type = str(ex.get("type", "练习"))
@@ -1248,7 +1251,7 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
     )
     eval_btns = "".join(
         f'<button type="button" class="eval-btn" data-eval="{esc_attr(lbl)}">{html.escape(lbl)}</button>'
-        for lbl in ["独立做对", "看提示做对", "卡壳/做错"]
+        for lbl in EXERCISE_EVAL_OPTIONS
     )
 
     return f"""
@@ -1461,13 +1464,26 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
   if (!state.modes) state.modes = {};
   const exCards = [...document.querySelectorAll('.exercise-card')];
 
+  function countEvalStates(cards, evals) {
+    const counts = { ok: 0, hint: 0, stuck: 0, wrong: 0, pending: 0 };
+    cards.forEach(c => {
+      const v = evals[c.dataset.exId] || '';
+      if (v === '独立做对') counts.ok += 1;
+      else if (v === '看提示做对') counts.hint += 1;
+      else if (v === '提示后无思路') counts.stuck += 1;
+      else if (v === '做错') counts.wrong += 1;
+      else counts.pending += 1;
+    });
+    return counts;
+  }
+
   function refreshProgress() {
     const done = exCards.filter(c => Boolean(state.evals[c.dataset.exId])).length;
-    const ok = exCards.filter(c => state.evals[c.dataset.exId] === '独立做对').length;
+    const c = countEvalStates(exCards, state.evals);
     const total = exCards.length;
     const pct = total ? Math.round((done / total) * 100) : 0;
     document.getElementById('day-progress-text').textContent =
-      `已自评 ${done} / ${total} 题（独立做对 ${ok} 题）`;
+      `已自评 ${done} / ${total} 题（独立做对 ${c.ok}｜看提示做对 ${c.hint}｜提示后无思路 ${c.stuck}｜做错 ${c.wrong}）`;
     document.getElementById('day-progress-fill').style.width = `${pct}%`;
   }
 
@@ -1583,6 +1599,8 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
     const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
     const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
     const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
+    const evalCounts = countEvalStates(exCards, state.evals);
+    lines.push(`自评统计：独立做对 ${evalCounts.ok}｜看提示做对 ${evalCounts.hint}｜提示后无思路 ${evalCounts.stuck}｜做错 ${evalCounts.wrong}｜待完成 ${evalCounts.pending}`);
     exCards.forEach(card => {
       const id = card.dataset.exId;
       const ev = state.evals[id] || '待完成';
@@ -2063,8 +2081,31 @@ a:hover { border-bottom-color: var(--accent); }
 .chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active {
   background: var(--accent); color: #fff; border-color: var(--accent);
 }
-.eval-btn[data-eval="卡壳/做错"].active, .redo-opt[data-res="未做对"].active, .state-btn[data-mastery="未掌握"].active {
-  background: var(--warn); border-color: var(--warn);
+.eval-btn[data-eval="独立做对"].active {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.eval-btn[data-eval="看提示做对"].active {
+  background: var(--amber); border-color: var(--amber); color: #fff;
+}
+.eval-btn[data-eval="提示后无思路"].active {
+  background: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  border-color: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  color: #fff;
+}
+.eval-btn[data-eval="做错"].active, .redo-opt[data-res="未做对"].active, .state-btn[data-mastery="未掌握"].active {
+  background: var(--warn); border-color: var(--warn); color: #fff;
+}
+:root[data-theme="dark"] .eval-btn[data-eval="独立做对"].active {
+  color: #102018;
+}
+:root[data-theme="dark"] .eval-btn[data-eval="看提示做对"].active {
+  color: #241907;
+}
+:root[data-theme="dark"] .eval-btn[data-eval="提示后无思路"].active {
+  color: #231109;
+}
+:root[data-theme="dark"] .eval-btn[data-eval="做错"].active {
+  color: #270e0c;
 }
 .btn-primary {
   background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;

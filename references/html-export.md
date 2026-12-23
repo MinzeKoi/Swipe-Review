@@ -35,7 +35,7 @@ python3 scripts/render_study_html.py --schema day
      - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "diagram": ..., "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标；`diagram` 默认折叠）。
    - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "dialogue": [...], "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装。
    - `units[].examples`：可选 `diagram`/`diagrams`（题干级示意图）、`opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "diagram": ..., "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
-   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/可选 `diagram`/`diagrams`（默认折叠，可设 `default_open: true`）/对照/折叠提示与解析（支持 `solution_diagram`/`solution_diagrams` 随答案折叠区揭晓），右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、三态自评；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
+   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/可选 `diagram`/`diagrams`（默认折叠，可设 `default_open: true`）/对照/折叠提示与解析（支持 `solution_diagram`/`solution_diagrams` 随答案折叠区揭晓），右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、四态自评 `独立做对` / `看提示做对` / `提示后无思路` / `做错`；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
    - **静态示意图 Schema（可选，字段名 `diagram` / `diagrams` 及练习题答案用 `solution_diagram` / `solution_diagrams`）**：
      - 可传裸 SVG/HTML 字符串、对象 `{"title": "图标题", "caption": "图注", "svg": "<svg>...</svg>", "html": "...", "collapsible": true, "default_open": false}`，或上述元素的数组。
      - `collapsible` 默认 `true`，渲染为 `<details class="diagram-fold">`（展开/收起由用户控制）；设为 `false` 时直接渲染 `<figure class="card-diagram">`。

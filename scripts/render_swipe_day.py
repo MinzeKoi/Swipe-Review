@@ -1422,6 +1422,75 @@ body.swipe-deck-mode.overview-mode {
 }
 .stat-tile.is-amber .stat-num { color: var(--amber); }
 .stat-label { font-size: 0.8rem; color: var(--muted); }
+.review-eval-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.eval-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.eval-chip.is-ok {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+}
+.eval-chip.is-hint {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.eval-chip.is-stuck {
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--warn) 58%, var(--amber)) 48%, transparent);
+  background: color-mix(in srgb, color-mix(in srgb, var(--warn) 58%, var(--amber)) 14%, var(--surface));
+  color: color-mix(in srgb, var(--warn) 62%, var(--amber));
+}
+.eval-chip.is-wrong {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  color: var(--warn);
+}
+.ex-eval-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  margin-left: auto;
+  border: 1px solid var(--border);
+}
+.ex-eval-badge[data-state="独立做对"] {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.ex-eval-badge[data-state="看提示做对"] {
+  background: var(--amber); border-color: var(--amber); color: #fff;
+}
+.ex-eval-badge[data-state="提示后无思路"] {
+  background: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  border-color: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  color: #fff;
+}
+.ex-eval-badge[data-state="做错"] {
+  background: var(--warn); border-color: var(--warn); color: #fff;
+}
+:root[data-theme="dark"] .ex-eval-badge[data-state="独立做对"] { color: #102018; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="看提示做对"] { color: #241907; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="提示后无思路"] { color: #231109; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="做错"] { color: #270e0c; }
+body.overview-mode .ex-eval-badge[data-state] {
+  display: inline-flex !important;
+}
 .review-stuck-box {
   padding: 13px 15px;
   border-radius: 12px;
@@ -2199,7 +2268,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
     )
     eval_btns = "".join(
         f'<button type="button" class="eval-btn" data-eval="{base.esc_attr(lbl)}">{html.escape(lbl)}</button>'
-        for lbl in ["独立做对", "看提示做对", "卡壳/做错"]
+        for lbl in base.EXERCISE_EVAL_OPTIONS
     )
     src_pill = f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else ""
     sol_fold = (
@@ -2217,6 +2286,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
       <span class="badge-id">{html.escape(ex_id)}</span>
       <span class="pill">{html.escape(ex_type)}</span>
       {src_pill}
+      <span class="ex-eval-badge" data-eval-badge="{base.esc_attr(ex_id)}" hidden></span>
     </div>
     <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
     {prompt_diagrams_html}
@@ -2893,6 +2963,12 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         '<div class="stat-tile"><div class="stat-num" id="stat-qc">-</div><div class="stat-label">快检答对</div></div>'
         '<div class="stat-tile"><div class="stat-num" id="stat-ex">0</div><div class="stat-label">已自评练习</div></div>'
         '<div class="stat-tile is-amber"><div class="stat-num" id="stat-stuck">0</div><div class="stat-label">没听懂 / 待追问</div></div>'
+        '</div>'
+        '<div class="review-eval-breakdown" id="review-eval-breakdown" aria-label="练习自评分布">'
+        '<span class="eval-chip is-ok">独立做对 <strong id="eval-count-ok">0</strong></span>'
+        '<span class="eval-chip is-hint">看提示做对 <strong id="eval-count-hint">0</strong></span>'
+        '<span class="eval-chip is-stuck">提示后无思路 <strong id="eval-count-stuck">0</strong></span>'
+        '<span class="eval-chip is-wrong">做错 <strong id="eval-count-wrong">0</strong></span>'
         '</div>'
         + (f'<div style="margin-top:12px;"><h3 style="margin:0 0 8px;font-size:0.96rem;">临走前再瞟一眼</h3><div class="board-stack">{pts_html}</div></div>' if pts_html else "")
     )
@@ -4102,6 +4178,23 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     track.dataset.baseX = String(targetX);
   }
 
+  function isEvalWrong(val) {
+    return val === '提示后无思路' || val === '做错' || val === '卡壳/做错';
+  }
+
+  function countEvalStates(cardsList, evalsMap) {
+    const counts = { ok: 0, hint: 0, stuck: 0, wrong: 0, pending: 0 };
+    cardsList.forEach(c => {
+      const v = evalsMap[c.dataset.exId] || '';
+      if (v === '独立做对') counts.ok += 1;
+      else if (v === '看提示做对') counts.hint += 1;
+      else if (v === '提示后无思路') counts.stuck += 1;
+      else if (v === '做错') counts.wrong += 1;
+      else counts.pending += 1;
+    });
+    return counts;
+  }
+
   function isCardWrong(cardId) {
     const c = CTX[cardId];
     if (c && c.kind === 'quick_check' && cardId in state.quizAnswers) {
@@ -4110,7 +4203,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const cardEl = document.getElementById(cardId);
     if (cardEl) {
       const ex = cardEl.querySelector('.exercise-card');
-      if (ex && state.evals[ex.dataset.exId] === '卡壳/做错') return true;
+      if (ex && isEvalWrong(state.evals[ex.dataset.exId])) return true;
     }
     return false;
   }
@@ -4188,6 +4281,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const qcDone = qcCards.filter(c => c.id in state.quizAnswers);
     const qcRight = qcDone.filter(c => state.quizAnswers[c.id] === c.quizAnswer);
     const exDone = exCards.filter(c => Boolean(state.evals[c.dataset.exId])).length;
+    const evalCounts = countEvalStates(exCards, state.evals);
 
     const vEl = document.getElementById('stat-visited');
     const qEl = document.getElementById('stat-qc');
@@ -4197,6 +4291,32 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (qEl) qEl.textContent = qcCards.length ? `${qcRight.length}/${qcCards.length}` : '—';
     if (eEl) eEl.textContent = `${exDone}/${exCards.length}`;
     if (sEl) sEl.textContent = String(stuckIds.length);
+
+    const cOkEl = document.getElementById('eval-count-ok');
+    const cHintEl = document.getElementById('eval-count-hint');
+    const cStuckEl = document.getElementById('eval-count-stuck');
+    const cWrongEl = document.getElementById('eval-count-wrong');
+    if (cOkEl) cOkEl.textContent = String(evalCounts.ok);
+    if (cHintEl) cHintEl.textContent = String(evalCounts.hint);
+    if (cStuckEl) cStuckEl.textContent = String(evalCounts.stuck);
+    if (cWrongEl) cWrongEl.textContent = String(evalCounts.wrong);
+
+    exCards.forEach(card => {
+      const exId = card.dataset.exId;
+      const val = state.evals[exId] || '';
+      const badge = card.querySelector(`[data-eval-badge="${exId}"]`);
+      if (badge) {
+        if (val) {
+          badge.dataset.state = val;
+          badge.textContent = val;
+          badge.hidden = false;
+        } else {
+          delete badge.dataset.state;
+          badge.textContent = '';
+          badge.hidden = true;
+        }
+      }
+    });
 
     const box = document.getElementById('review-stuck-box');
     const list = document.getElementById('review-stuck-list');
@@ -4767,7 +4887,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
         if (next === '独立做对') playSfx('success', ev);
         else if (next === '看提示做对') playSfx('mid', ev);
-        else if (next === '卡壳/做错') playSfx('warn', ev);
+        else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);
         else playSfx('tap', ev);
         if (next) state.evals[id] = next;
         else delete state.evals[id];
@@ -4841,6 +4961,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
     const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
     const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
+    const evalCounts = countEvalStates(exCards, state.evals);
+    lines.push(`自评统计：独立做对 ${evalCounts.ok}｜看提示做对 ${evalCounts.hint}｜提示后无思路 ${evalCounts.stuck}｜做错 ${evalCounts.wrong}｜待完成 ${evalCounts.pending}`);
     exCards.forEach(card => {
       const id = card.dataset.exId;
       const ev = state.evals[id] || '待完成';
