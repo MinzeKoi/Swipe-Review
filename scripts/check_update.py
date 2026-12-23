@@ -175,9 +175,10 @@ def _write_cache(cache_path: Path | None, payload: dict[str, Any]) -> None:
 
 
 def _build_update_hint(root: Path) -> str:
+    agent_tip = "直接告诉你的 AI Agent「帮我更新 Swipe-Review Skill 到最新版」"
     if (root / ".git").exists():
-        return "在 Skill 仓库目录执行：git pull --ff-only"
-    return f"前往 {REPO_URL}/releases 下载最新版覆盖更新（或改用 git clone 安装）"
+        return f"{agent_tip}，或在 Skill 仓库目录执行：git pull --ff-only"
+    return f"{agent_tip}，或前往 {REPO_URL}/releases 下载最新版覆盖更新（也可改用 git clone 安装）"
 
 
 def _fetch_remote_release_or_version(
@@ -210,8 +211,9 @@ def _fetch_remote_release_or_version(
                 }
         return None
 
-    # Only fall back to main VERSION when no Release exists yet (HTTP 404)
-    if code != 404:
+    # Fall back to raw main VERSION when no Release exists yet (404)
+    # or when GitHub REST API is rate-limited (403 / 429).
+    if code not in (403, 404, 429):
         return None
 
     try:
@@ -223,7 +225,7 @@ def _fetch_remote_release_or_version(
 
     latest = normalize_version(ver_body.strip())
     summary = ""
-    if is_newer_version(latest, local_version):
+    if code == 404 and is_newer_version(latest, local_version):
         try:
             c_code, c_body = fetcher(COMMITS_API_URL, timeout, "application/vnd.github+json")
             if c_code == 200 and c_body:
@@ -235,10 +237,11 @@ def _fetch_remote_release_or_version(
         except Exception:
             summary = ""
 
+    detail_url = f"{REPO_URL}/commits/main" if code == 404 else f"{REPO_URL}/releases/latest"
     return {
         "latest_version": latest,
         "summary": summary or "检测到远程版本已更新，建议查看更新记录。",
-        "url": f"{REPO_URL}/commits/main",
+        "url": detail_url,
         "source": "raw_version",
     }
 

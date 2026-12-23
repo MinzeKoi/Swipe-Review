@@ -181,6 +181,11 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git .agents/skills/swipe-revi
 git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-review
 ```
 
+更新方式（发现新版本时任选其一）：
+- **交给 AI Agent**：直接发一句「帮我更新 Swipe-Review Skill 到最新版」即可；
+- **Git 安装**：在 Skill 目录执行 `git pull --ff-only`；
+- **压缩包安装**：前往 [Releases](https://github.com/MinzeKoi/Swipe-Review/releases) 下载最新版覆盖原目录。
+
 常用开场白：
 
 ```text
