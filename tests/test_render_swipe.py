@@ -16,6 +16,7 @@ SCRIPTS_DIR = ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import check_update  # noqa: E402
 import render_study_html as study  # noqa: E402
 import render_swipe_day as swipe  # noqa: E402
 
@@ -2570,6 +2571,306 @@ console.log('OK');
         # Verify keydown guard blocks Arrow/Space when #settings-popover or #timer-popover is open/focused
         self.assertIn("settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement))", out)
         self.assertIn("timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement))", out)
+
+    def test_issue_20_version_sync_and_update_checker(self) -> None:
+        version_text = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertIsNotNone(check_update.parse_version(version_text))
+        self.assertEqual(study.SKILL_VERSION, version_text)
+        self.assertEqual(check_update.load_local_version(ROOT), version_text)
+
+        skill_md = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        ver_match = re.search(r'(?m)^\s*version:\s*"?([^"\s]+)"?\s*$', skill_md)
+        self.assertIsNotNone(ver_match, "SKILL.md missing metadata.version")
+        self.assertEqual(ver_match.group(1), version_text)
+
+        # SemVer parsing & comparison
+        self.assertTrue(check_update.is_newer_version("v1.2.0", "1.1.9"))
+        self.assertTrue(check_update.is_newer_version("1.0.0", "1.0.0-alpha.1"))
+        self.assertFalse(check_update.is_newer_version("1.0.0-alpha.2", "1.0.0-alpha.10"))
+        self.assertFalse(check_update.is_newer_version("1.0.0+build.9", "1.0.0"))
+        self.assertFalse(check_update.is_newer_version("invalid", "1.0.0"))
+        self.assertIsNone(check_update.parse_version("not-a-version"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_root = tmp_path / "skill-git"
+            (fake_root / ".git").mkdir(parents=True)
+            (fake_root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+            cache_file = tmp_path / "cache" / "update-check.json"
+
+            # 1. Newer GitHub release + untrusted URL fallback + cooldown caching
+            calls: list[str] = []
+
+            def rel_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
+                calls.append(url)
+                return (
+                    200,
+                    json.dumps(
+                        {
+                            "tag_name": "v1.2.3",
+                            "name": "v1.2.3",
+                            "body": "# 更新内容\n- 新增关于面板\n- 优化挖空手势",
+                            "html_url": "https://evil.example/fake",
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+
+            res = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=cache_file,
+                now_ts=1000.0,
+                fetcher=rel_fetcher,
+            )
+            self.assertEqual(res["status"], "update_available")
+            self.assertEqual(res["local_version"], "1.0.0")
+            self.assertEqual(res["latest_version"], "1.2.3")
+            self.assertEqual(res["source"], "github_release")
+            self.assertEqual(res["url"], "https://github.com/MinzeKoi/Swipe-Review/releases")
+            self.assertIn("git pull --ff-only", res["update_command"])
+            self.assertNotIn(str(tmp_path), res["update_command"])
+            msg = check_update.format_result_text(res)
+            self.assertIn("v1.0.0 → v1.2.3", msg)
+            self.assertIn("新增关于面板", msg)
+            self.assertIn("SWIPE_REVIEW_NO_UPDATE_CHECK=1", msg)
+            self.assertEqual(len(calls), 1)
+
+            # Second call within 24h hits cooldown without HTTP request
+            res_cd = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=cache_file,
+                now_ts=1000.0 + 300.0,
+                fetcher=rel_fetcher,
+            )
+            self.assertEqual(res_cd["status"], "cooldown")
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(check_update.format_result_text(res_cd), "")
+
+            # force=True bypasses cooldown
+            res_force = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=cache_file,
+                now_ts=1000.0 + 300.0,
+                force=True,
+                fetcher=rel_fetcher,
+            )
+            self.assertEqual(res_force["status"], "update_available")
+            self.assertEqual(len(calls), 2)
+
+            # 2. HTTP 404 on releases falls back to raw VERSION + commit summary
+            non_git_root = tmp_path / "skill-zip"
+            non_git_root.mkdir()
+            (non_git_root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+
+            def raw_fallback_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
+                if url == check_update.RELEASES_API_URL:
+                    return 404, ""
+                if url == check_update.RAW_VERSION_URL:
+                    return 200, "1.1.0\n"
+                if url == check_update.COMMITS_API_URL:
+                    return 200, json.dumps({"commit": {"message": "feat: add cool card mode\n\ndetails"}})
+                return 404, ""
+
+            res_raw = check_update.check_for_updates(
+                root=non_git_root,
+                cache_path=tmp_path / "raw-cache.json",
+                now_ts=2000.0,
+                fetcher=raw_fallback_fetcher,
+            )
+            self.assertEqual(res_raw["status"], "update_available")
+            self.assertEqual(res_raw["source"], "raw_version")
+            self.assertEqual(res_raw["latest_version"], "1.1.0")
+            self.assertIn("feat: add cool card mode", res_raw["summary"])
+            self.assertIn("releases", res_raw["update_command"])
+
+            # 3. Up-to-date stays silent in text mode
+            def same_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
+                return 200, json.dumps({"tag_name": "v1.0.0", "html_url": "https://github.com/MinzeKoi/Swipe-Review/releases/tag/v1.0.0"})
+
+            res_same = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=tmp_path / "same-cache.json",
+                now_ts=3000.0,
+                fetcher=same_fetcher,
+            )
+            self.assertEqual(res_same["status"], "up_to_date")
+            self.assertEqual(check_update.format_result_text(res_same), "")
+
+            # 4. Offline / error skips gracefully with shorter retry window
+            err_cache = tmp_path / "err-cache.json"
+            err_calls = 0
+
+            def offline_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
+                nonlocal err_calls
+                err_calls += 1
+                raise OSError("network unreachable")
+
+            res_err = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=err_cache,
+                now_ts=5000.0,
+                fetcher=offline_fetcher,
+            )
+            self.assertEqual(res_err["status"], "skipped")
+            self.assertEqual(check_update.format_result_text(res_err), "")
+            self.assertEqual(err_calls, 1)
+
+            res_err_cd = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=err_cache,
+                now_ts=5000.0 + 600.0,
+                fetcher=offline_fetcher,
+            )
+            self.assertEqual(res_err_cd["status"], "cooldown")
+            self.assertEqual(err_calls, 1)
+
+            res_err_retry = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=err_cache,
+                now_ts=5000.0 + 3700.0,
+                fetcher=offline_fetcher,
+            )
+            self.assertEqual(res_err_retry["status"], "skipped")
+            self.assertEqual(err_calls, 2)
+
+            # 5. Opt-out via env var and CLI returns exit code 0 with empty stdout
+            res_off = check_update.check_for_updates(
+                root=fake_root,
+                cache_path=tmp_path / "off-cache.json",
+                opt_out=True,
+                fetcher=rel_fetcher,
+            )
+            self.assertEqual(res_off["status"], "disabled")
+            self.assertEqual(check_update.format_result_text(res_off), "")
+
+            env = {**dict(subprocess.os.environ), "SWIPE_REVIEW_NO_UPDATE_CHECK": "1"}
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "check_update.py"), "--json", "--no-cache"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(json.loads(proc.stdout)["status"], "disabled")
+
+    def test_issue_21_about_panel_brand_icon_and_runtime(self) -> None:
+        ver = study.SKILL_VERSION
+        day_data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        pages = {
+            "day-swipe": swipe.render_day_swipe_html(day_data),
+            "day": study.build_html("day", study.SCHEMAS["day"]),
+            "knowledge": study.build_html("knowledge", study.SCHEMAS["knowledge"]),
+            "plan": study.build_html("plan", study.SCHEMAS["plan"]),
+            "errors": study.build_html("errors", study.SCHEMAS["errors"]),
+        }
+        for kind, out in pages.items():
+            check_inline_js(out)
+            for marker in (
+                f'<meta name="generator" content="Swipe-Review/{ver}">',
+                'id="about-modal"',
+                'id="about-modal-backdrop"',
+                'data-about-open',
+                'id="about-copy-env-btn"',
+                "sr-brand-icon",
+                "sr-brand-icon-badge",
+                "https://github.com/MinzeKoi/Swipe-Review",
+                "https://github.com/MinzeKoi/Swipe-Review/issues/new",
+                "MinzeKoi",
+                "yoli-mi/good-learning",
+                "MIT License",
+                f"v{ver}",
+                "window.SWIPE_META",
+                "window.openSwipeAbout",
+                "window.closeSwipeAbout",
+                "window.isSwipeAboutOpen",
+            ):
+                self.assertIn(marker, out, f"{kind} missing Issue #21 marker: {marker}")
+
+        swipe_html = pages["day-swipe"]
+        topbar = swipe_html.split('<header class="swipe-topbar">', 1)[1].split("</header>", 1)[0]
+        brand_span = topbar.split('<span class="topbar-brand">', 1)[1].split("</span></span>", 1)[0]
+        self.assertIn("sr-brand-icon", brand_span)
+        settings_pop = topbar.split('id="settings-popover"', 1)[1]
+        self.assertIn('id="settings-about-btn"', settings_pop)
+        self.assertIn(f"v{ver}", settings_pop)
+        self.assertIn("isSwipeAboutOpen", swipe_html)
+
+        rm_all = "\n".join(
+            part.split("}\n}", 1)[0]
+            for part in swipe_html.split("@media (prefers-reduced-motion: reduce)")[1:]
+        )
+        for sel in (
+            ".settings-about-btn",
+            ".about-toggle-btn",
+            ".about-modal-backdrop",
+            ".about-modal",
+            ".about-modal-close",
+            ".about-action-btn",
+        ):
+            self.assertIn(sel, rm_all, f"Missing reduced-motion reset for {sel}")
+
+        if shutil.which("node"):
+            about_fn = re.search(
+                r"const aboutModal = document\.getElementById\('about-modal'\);[\s\S]*?if \(aboutCopyEnvBtn\) \{[\s\S]*?\n      \}",
+                swipe_html,
+            )
+            esc_snippet = re.search(
+                r"document\.addEventListener\('keydown', ev => \{\s*if \(ev\.key === 'Escape' && !ev\.defaultPrevented && window\.isSwipeAboutOpen\(\)\)[\s\S]*?\n      \}\);",
+                swipe_html,
+            )
+            self.assertIsNotNone(about_fn)
+            self.assertIsNotNone(esc_snippet)
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "const listeners = {};",
+                "let focused = null;",
+                "let copied = null;",
+                "const closeBtn = { focus() { focused = 'closeBtn'; } };",
+                "const triggerBtn = { dataset: {}, focus() { focused = 'triggerBtn'; }, addEventListener() {} };",
+                "const mockAboutModal = { hidden: true, querySelector: sel => sel === '[data-about-close]' ? closeBtn : null };",
+                "const mockAboutBackdrop = { hidden: true, addEventListener(t, fn) { listeners.backdrop = fn; } };",
+                "const mockAboutCopyBtn = { addEventListener(t, fn) { listeners.copy = fn; } };",
+                "const document = {",
+                "  activeElement: triggerBtn,",
+                "  documentElement: { dataset: { theme: 'dark', palette: 'mist' } },",
+                "  getElementById: id => ({ 'about-modal': mockAboutModal, 'about-modal-backdrop': mockAboutBackdrop, 'about-copy-env-btn': mockAboutCopyBtn }[id] || null),",
+                "  querySelectorAll: () => [],",
+                "  addEventListener(t, fn) { listeners[t] = fn; },",
+                "};",
+                "const window = {",
+                "  SWIPE_META: { version: '1.0.0', docKind: 'day-swipe', docKindLabel: '每日卡片流课程' },",
+                "  getSwipePalette: () => 'mist',",
+                "  innerWidth: 1280, innerHeight: 800,",
+                "};",
+                "const navigator = { language: 'zh-CN', userAgent: 'TestBrowser/1.0' };",
+                "const location = { protocol: 'file:', href: 'file:///home/secret-user/private/lesson.html' };",
+                "const closePalettePopovers = () => {};",
+                "const copyText = txt => { copied = txt; };",
+                about_fn.group(0),
+                esc_snippet.group(0),
+                "assert.strictEqual(window.isSwipeAboutOpen(), false);",
+                "window.openSwipeAbout(triggerBtn);",
+                "assert.strictEqual(aboutModal.hidden, false);",
+                "assert.strictEqual(aboutBackdrop.hidden, false);",
+                "assert.strictEqual(focused, 'closeBtn');",
+                "assert.strictEqual(window.isSwipeAboutOpen(), true);",
+                "listeners.copy({ stopPropagation() {} });",
+                "assert.ok(copied.includes('v1.0.0'));",
+                "assert.ok(copied.includes('每日卡片流课程'));",
+                "assert.ok(copied.includes('dark / mist'));",
+                "assert.ok(copied.includes('file:'));",
+                "assert.ok(!copied.includes('secret-user'), 'diagnostic copy must not leak local file path');",
+                "assert.ok(!copied.includes('private/lesson.html'));",
+                # Escape closes modal & restores focus
+                "listeners.keydown({ key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });",
+                "assert.strictEqual(aboutModal.hidden, true);",
+                "assert.strictEqual(aboutBackdrop.hidden, true);",
+                "assert.strictEqual(focused, 'triggerBtn');",
+                "console.log('Issue #21 about panel runtime checks passed');",
+            ])
+            proc = run_node_script(harness, "about_issue21_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issue #21 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
 
 
 if __name__ == "__main__":

@@ -16,7 +16,19 @@ python3 scripts/render_study_html.py 科目/源文件/错题本.json 科目/错�
 
 # 查看任意类型的示例 JSON Schema
 python3 scripts/render_study_html.py --schema day
+
+# 轻量检查 Skill 是否有新版本（24 小时缓存，离线静默跳过）
+python3 scripts/check_update.py
+python3 scripts/check_update.py --json --force
 ```
+
+## 版本标识与自动检查更新
+
+- **单一版本源**：根目录 `VERSION`（与 `SKILL.md` 的 `metadata.version` 及 `render_study_html.SKILL_VERSION` 同步），生成的所有 HTML 页面均在 `<meta name="generator">` 与 `window.SWIPE_META` 中写入版本号。
+- **`scripts/check_update.py`**（零第三方依赖）：
+  - 优先查询 GitHub Releases 最新版本（`https://api.github.com/repos/MinzeKoi/Swipe-Review/releases/latest`）；若尚未发布 Release（HTTP 404），回退读取 `main` 分支根目录 `VERSION`。
+  - 默认按 **24 小时**冷却缓存（`$XDG_CACHE_HOME/swipe-review/update-check.json` 或 `~/.cache/swipe-review/update-check.json`；离线/失败时最短 1 小时内不重复重试），支持 `--interval-hours`、`--force`、`--no-cache`、`--json`、`--verbose` 与 `SWIPE_REVIEW_NO_UPDATE_CHECK=1` 禁用开关。
+  - 发现新版本时输出温和的更新提示与更新方式，**不会自动执行 `git pull`**；离线、超时或异常时静默跳过并返回退出码 `0`。
 
 ## 四类文档结构
 
@@ -63,7 +75,8 @@ python3 scripts/render_study_html.py --schema day
   - **外观显示**：浅色 / 深色分段切换（`data-theme-option="light"|"dark"`，`localStorage["swipe-review:theme"]`）与 5 套护眼配色色块网格（接入 `window.SWIPE_PALETTES` / `window.applySwipePalette`，`localStorage["swipe-review:palette"]`）。
   - **音效与专注提醒**：一键静音/恢复按钮、0%–200% 音量滑块（100% 为默认清晰音量，101%–200% 为内置柔和压缩的增益档）、可选「久未操作提醒」（`关 / 3分 / 5分 / 10分`，启用时在 `⚙ 设置` 按钮右上角显示状态圆点）以及可折叠的「🎵 自定义音效」面板（**翻页 / 做对 / 按键 / 提醒** 4 类 × 4 种零依赖 Web Audio 合成音效，点选试听与恢复默认）。久未操作提醒在 `exercise`、未作答 `quick_check`、顶栏计时器运行中、`review` 卡或页面切后台时自动暂停（`overview` 总览模式忽略单卡类型，仅随关闭/后台/计时器运行暂停），单轮最多连续提醒 2 次。偏好分别保存至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`（兼容旧版 0–1 小数与 0–100 百分比）、`localStorage["swipe-review:idle-remind-min"]` 与 `localStorage["swipe-review:sound-presets"]`。
   - **输入与学习辅助**：默认公式输入模式（`Typst` / `LaTeX`，`localStorage["swipe-review:math-input-mode"]`，切换后立即作用于所有未单独手动切换过的做题卡）、顶栏常驻计时器显示开关（`localStorage["swipe-review:show-timer"]`，默认开启；关闭后若计时器空闲则隐藏顶栏 `⏱`，运行中则保持显示并提示重置后隐藏）以及默认挖空显示（`默认遮挡` / `默认展开`，`localStorage["swipe-review:cloze-default"]`，默认 `hidden`，切换后立即同步全课挖空与卡片切换按钮并记住至下次刷新）。
-- 快捷键与弹层优先级：`Esc` 按「久未操作提醒条 → 计时器弹层 / 偏好设置弹层 → 目录 / 没听懂抽屉」顺序关闭；焦点位于 `#settings-popover` / `#timer-popover` 或弹层打开时，`← / →`、`Space` 等切卡快捷键不会误触。
+  - **关于 Swipe-Review**（`#settings-about-btn` → `#about-modal`）：展示主题自适应内联 SVG 品牌图标、当前页面生成所用的 **Skill 版本号**、页面类型、GitHub 仓库地址、作者维护信息、演进来源与 MIT 协议，提供一键前往仓库 / 提交 Issue 与**一键复制版本与环境信息**（仅包含版本号、页面类型、主题配色、窗口尺寸、协议与浏览器摘要，不含本地文件路径或学习内容）。`knowledge`、`plan`、`errors` 及传统纵排 `day` 页面也在工具栏提供同名图标按钮入口（`[data-about-open]`）。
+- 快捷键与弹层优先级：`Esc` 按「关于面板 → 久未操作提醒条 → 计时器弹层 / 偏好设置弹层 → 目录 / 没听懂抽屉」顺序关闭；焦点位于 `#settings-popover` / `#timer-popover` 或任意弹层/「关于」面板打开时，`← / →`、`Space` 等切卡快捷键不会误触。
 - 护眼配色方案（`localStorage["swipe-review:palette"]`）：
   - 内置 5 套自习室护眼配色，每套均包含浅色与深色两套完整变量（含 `--board-bg` / `--board-dot`）：
     - `forest`（默认纸感绿，默认缺省值，与未设置 `data-palette` 时完全一致）
@@ -77,3 +90,5 @@ python3 scripts/render_study_html.py --schema day
     - `window.SWIPE_PALETTES`：`[{id, label, lightSwatch, darkSwatch}, ...]`
     - `window.getSwipePalette()`：返回经过校验的当前配色 ID（默认 `'forest'`）
     - `window.applySwipePalette(palette)`：校验并应用 `document.documentElement.dataset.palette`、写入 `localStorage["swipe-review:palette"]`、同步所有 `[data-palette-option]` 的 `active` 与 `aria-pressed` 状态，并返回实际生效的 ID。
+    - `window.SWIPE_META`：`{version, docKind, docKindLabel, repoUrl, issuesUrl, author, license}`，与 `<meta name="generator">` 和「关于 Swipe-Review」面板一致。
+    - `window.openSwipeAbout(triggerEl)` / `window.closeSwipeAbout()` / `window.isSwipeAboutOpen()`：控制「关于 Swipe-Review」信息面板并维护焦点回落。
