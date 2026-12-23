@@ -1775,6 +1775,319 @@ console.log('OK');
             proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"Timer format test failed:\n{proc.stdout}\n{proc.stderr}")
 
+    def test_issue_14_dialogue_cta_alignment(self) -> None:
+        lesson = {
+            "kind": "day",
+            "doc_id": "issue-14-cta",
+            "title": "对话 CTA 对齐测试",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "极限直觉",
+                    "explanation": [
+                        {
+                            "title": "概念引入",
+                            "board": [{"label": "结论", "content": "趋势只看附近。", "step": 1}],
+                            "dialogue": [
+                                {"role": "teacher", "text": "第一句提问", "cta": "不在乎呀，接着说"},
+                                {"role": "teacher", "text": "第二句展开", "cta": "继续看例子"},
+                                {"role": "teacher", "text": "第三句收尾"},
+                            ],
+                        },
+                        {
+                            "title": "无自定义按钮",
+                            "board": [{"label": "补充", "content": "默认回退。", "step": 1}],
+                            "dialogue": [
+                                {"role": "teacher", "text": "第一句无cta"},
+                                {"role": "teacher", "text": "第二句无cta"},
+                            ],
+                        },
+                    ],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(lesson)
+        # SSR initial button text uses bubbles[initial_shown - 1].cta when present
+        self.assertIn("不在乎呀，接着说 (1/3)</button>", out)
+        # Missing cta falls back to default copy
+        self.assertIn("继续听讲 (1/2) ↓</button>", out)
+        # Ensure off-by-one bug is gone in JS
+        self.assertNotIn("const upcoming = beats[shown];", out)
+        self.assertIn("const currentBeat = beats[shown - 1];", out)
+        check_inline_js(out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        # Extract the progressive dialogue CTA update block from syncDialogue and verify runtime behavior
+        block_match = re.search(
+            r"(const hasMore = shown < beats\.length;[\s\S]*?nextBeatBtn\.hidden = !hasMore;[\s\S]*?\n      \})",
+            out,
+        )
+        self.assertIsNotNone(block_match, "Expected CTA update block in syncDialogue")
+        harness = f"""
+const assert = require('assert');
+function computeLabel(beats, shown) {{
+  const isOverview = false;
+  const nextBeatBtn = {{ hidden: false, textContent: '' }};
+  {block_match.group(1)}
+  return {{ hidden: nextBeatBtn.hidden, text: nextBeatBtn.textContent }};
+}}
+
+const beatsWithCta = [
+  {{ dataset: {{ cta: '不在乎呀，接着说' }} }},
+  {{ dataset: {{ cta: '继续看例子' }} }},
+  {{ dataset: {{}} }},
+];
+assert.deepStrictEqual(computeLabel(beatsWithCta, 1), {{ hidden: false, text: '不在乎呀，接着说 (1/3)' }});
+assert.deepStrictEqual(computeLabel(beatsWithCta, 2), {{ hidden: false, text: '继续看例子 (2/3)' }});
+assert.deepStrictEqual(computeLabel(beatsWithCta, 3), {{ hidden: true, text: '' }});
+
+const beatsFallback = [
+  {{ dataset: {{}} }},
+  {{ dataset: {{ cta: '第二句按钮' }} }},
+  {{ dataset: {{}} }},
+];
+assert.deepStrictEqual(computeLabel(beatsFallback, 1), {{ hidden: false, text: '继续听讲 (1/3) ↓' }});
+assert.deepStrictEqual(computeLabel(beatsFallback, 2), {{ hidden: false, text: '第二句按钮 (2/3)' }});
+assert.deepStrictEqual(computeLabel(beatsFallback, 3), {{ hidden: true, text: '' }});
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "cta_align.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"CTA alignment test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_15_static_diagrams_helper_and_card_wiring(self) -> None:
+        svg_a = "<svg viewBox='0 0 100 50'><circle cx='50' cy='25' r='10'/></svg>"
+        svg_b = "<svg viewBox='0 0 80 40'><rect x='5' y='5' width='70' height='30'/></svg>"
+
+        # Helper accepts bare string, dict, or list
+        bare = study.render_diagrams(svg_a)
+        self.assertIn('<details class="diagram-fold" open>', bare)
+        self.assertIn("🖼️ 示意图", bare)
+        self.assertIn(svg_a, bare)
+
+        closed_dict = study.render_diagrams(
+            {"title": "受力图", "caption": "注意摩擦力方向", "svg": svg_b, "default_open": False}
+        )
+        self.assertIn('<details class="diagram-fold">', closed_dict)
+        self.assertNotIn(" open>", closed_dict)
+        self.assertIn("示意图 · 受力图", closed_dict)
+        self.assertIn("注意摩擦力方向", closed_dict)
+
+        non_collapsible = study.render_diagrams(
+            {"title": "常驻图", "svg": svg_a, "collapsible": False}
+        )
+        self.assertNotIn("<details", non_collapsible)
+        self.assertIn('<figure class="card-diagram"', non_collapsible)
+        self.assertIn("常驻图", non_collapsible)
+
+        self.assertEqual(study.render_diagrams(None), "")
+        self.assertEqual(study.render_diagrams([]), "")
+
+        lesson = {
+            "kind": "day",
+            "doc_id": "issue-15-diagrams",
+            "title": "静态示意图集成测试",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "图形辅助",
+                    "explanation": [
+                        {
+                            "title": "概念卡带图",
+                            "board": [
+                                {"label": "板书块1", "content": "公式内容", "diagram": {"title": "板书图", "svg": svg_a}}
+                            ],
+                            "diagram": {"title": "概念卡图", "svg": svg_b},
+                            "dialogue": [{"role": "teacher", "text": "看左边示意图。"}],
+                        }
+                    ],
+                    "pitfalls": [
+                        {
+                            "title": "避坑带图",
+                            "trap": "误区",
+                            "fix": "铁律",
+                            "diagram": {"title": "避坑图", "svg": svg_a},
+                        }
+                    ],
+                    "quick_checks": [
+                        {
+                            "id": "QC1",
+                            "title": "快检带图",
+                            "prompt": "判断趋势",
+                            "diagram": {"title": "快检图", "svg": svg_b},
+                            "options": ["A", "B"],
+                            "answer": 0,
+                            "explanation": "解析",
+                        }
+                    ],
+                    "examples": [
+                        {
+                            "id": "E1",
+                            "title": "例题带图",
+                            "prompt": "例题题干",
+                            "diagram": {"title": "例题图", "svg": svg_a},
+                            "steps": [
+                                {"board": "第1步板书", "talk": "第1步讲解", "diagram": {"title": "步骤图", "svg": svg_b}}
+                            ],
+                        }
+                    ],
+                    "exercises": [
+                        {
+                            "id": "Q1",
+                            "type": "建模题",
+                            "prompt": "题干不含图，请自行画图分析。",
+                            "diagram": {"title": "可选题干提示图", "svg": svg_a},
+                            "solution": "文字解析",
+                            "solution_diagram": {"title": "解答草图", "svg": svg_b},
+                        },
+                        {
+                            "id": "Q2",
+                            "type": "纯图答案题",
+                            "prompt": "只提供解答图。",
+                            "solution_diagram": svg_a,
+                        },
+                    ],
+                }
+            ],
+            "mixed_exercises": [
+                {
+                    "id": "M1",
+                    "type": "综合题",
+                    "prompt": "综合题干",
+                    "diagram": {"title": "综合展开图", "svg": svg_a, "default_open": True},
+                    "solution": "综合解析",
+                    "solution_diagram": {"title": "综合解答图", "svg": svg_b},
+                }
+            ],
+        }
+        swipe_out = swipe.render_day_swipe_html(lesson)
+        classic_out = study.build_html("day", lesson)
+
+        for title in ("板书图", "概念卡图", "避坑图", "快检图", "例题图", "步骤图", "可选题干提示图", "解答草图", "综合展开图", "综合解答图"):
+            self.assertIn(title, swipe_out)
+
+        # Prompt diagram on exercise defaults collapsed unless opted in
+        self.assertIn('<details class="diagram-fold"><summary><span class="diagram-summary-label">🖼️ 示意图 · 可选题干提示图</span>', swipe_out)
+        self.assertIn('<details class="diagram-fold" open><summary><span class="diagram-summary-label">🖼️ 示意图 · 综合展开图</span>', swipe_out)
+        # Quick-check diagram defaults collapsed
+        self.assertIn('<details class="diagram-fold"><summary><span class="diagram-summary-label">🖼️ 示意图 · 快检图</span>', swipe_out)
+        # Solution diagram appears inside solution-fold (including when solution text is omitted)
+        self.assertIn("解答草图", swipe_out.split('data-ex-id="Q1"', 1)[1].split("solution-fold", 1)[1])
+        self.assertIn('data-ex-id="Q2"', swipe_out)
+        self.assertIn("solution-fold", swipe_out.split('data-ex-id="Q2"', 1)[1].split("</article>", 1)[0])
+
+        # Classic renderer also wires diagrams on pitfalls, examples, steps, and exercises
+        for title in ("避坑图", "例题图", "步骤图", "可选题干提示图", "解答草图", "综合展开图", "综合解答图"):
+            self.assertIn(title, classic_out)
+
+        # Overview CSS keeps diagrams unclipped
+        self.assertIn("body.overview-mode .diagram-fold", swipe_out)
+        check_inline_js(swipe_out)
+        check_inline_js(classic_out)
+
+        # Legacy JSON without any diagrams renders cleanly without diagram-fold markup
+        legacy = {
+            "kind": "day",
+            "doc_id": "legacy-no-diagram",
+            "title": "无图旧课程",
+            "units": [
+                {
+                    "id": "u1",
+                    "title": "基础",
+                    "explanation": ["**定义**：无图课程"],
+                    "exercises": [{"id": "L1", "prompt": "无图练习", "solution": "无图解析"}],
+                }
+            ],
+        }
+        legacy_out = swipe.render_day_swipe_html(legacy)
+        self.assertNotIn('<details class="diagram-fold"', legacy_out)
+        check_inline_js(legacy_out)
+
+    def test_issue_15_example_lesson_includes_theme_aware_diagrams(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        self.assertIn("可去间断 vs 连续对比", out)
+        self.assertIn("k(x) = |x-1|/(x-1) 在 x=1 处的阶跃图", out)
+        self.assertIn('<details class="diagram-fold"', out)
+        self.assertIn("var(--accent)", out)
+        check_inline_js(out)
+
+    def test_issue_16_four_state_exercise_self_eval(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        swipe_out = swipe.render_day_swipe_html(data)
+        classic_out = study.build_html("day", data)
+
+        expected = ("独立做对", "看提示做对", "提示后无思路", "做错")
+        for label, html_text in (("swipe", swipe_out), ("classic", classic_out)):
+            for state_lbl in expected:
+                self.assertIn(f'data-eval="{state_lbl}"', html_text, f"Missing {state_lbl} in {label}")
+                self.assertIn(f'.eval-btn[data-eval="{state_lbl}"].active', html_text, f"Missing CSS for {state_lbl} in {label}")
+            # Old 3-state button label must no longer be rendered as an active eval button
+            self.assertNotIn('data-eval="卡壳/做错"', html_text, f"Legacy button still present in {label}")
+            self.assertIn("自评统计：独立做对 ", html_text, f"Missing 4-state export summary in {label}")
+            check_inline_js(html_text)
+
+        # Swipe-specific markers: review breakdown, overview badge, SFX mapping
+        for marker in (
+            'id="review-eval-breakdown"',
+            'id="eval-count-ok"',
+            'id="eval-count-hint"',
+            'id="eval-count-stuck"',
+            'id="eval-count-wrong"',
+            "body.overview-mode .ex-eval-badge[data-state]",
+            "else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);",
+            "val === '提示后无思路' || val === '做错' || val === '卡壳/做错'",
+        ):
+            self.assertIn(marker, swipe_out, f"Missing swipe marker: {marker}")
+
+        # Classic progress text includes all 4 states
+        self.assertIn("提示后无思路 ${c.stuck}｜做错 ${c.wrong}", classic_out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        fn_wrong = re.search(r"(function isEvalWrong\(val\) \{[\s\S]*?\n  \})", swipe_out)
+        fn_count = re.search(r"(function countEvalStates\(cardsList, evalsMap\) \{[\s\S]*?\n  \})", swipe_out)
+        self.assertIsNotNone(fn_wrong)
+        self.assertIsNotNone(fn_count)
+        harness = f"""
+const assert = require('assert');
+{fn_wrong.group(1)}
+{fn_count.group(1)}
+
+assert.strictEqual(isEvalWrong('独立做对'), false);
+assert.strictEqual(isEvalWrong('看提示做对'), false);
+assert.strictEqual(isEvalWrong('提示后无思路'), true);
+assert.strictEqual(isEvalWrong('做错'), true);
+assert.strictEqual(isEvalWrong('卡壳/做错'), true); // legacy localStorage compat
+assert.strictEqual(isEvalWrong(''), false);
+
+const cards = [
+  {{ dataset: {{ exId: 'Q1' }} }},
+  {{ dataset: {{ exId: 'Q2' }} }},
+  {{ dataset: {{ exId: 'Q3' }} }},
+  {{ dataset: {{ exId: 'Q4' }} }},
+  {{ dataset: {{ exId: 'Q5' }} }},
+];
+const counts = countEvalStates(cards, {{
+  Q1: '独立做对',
+  Q2: '看提示做对',
+  Q3: '提示后无思路',
+  Q4: '做错',
+}});
+assert.deepStrictEqual(counts, {{ ok: 1, hint: 1, stuck: 1, wrong: 1, pending: 1 }});
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "eval_4state.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"4-state eval test failed:\n{proc.stdout}\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

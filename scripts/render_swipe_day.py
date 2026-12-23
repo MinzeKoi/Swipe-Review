@@ -1642,6 +1642,75 @@ html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
 }
 .stat-tile.is-amber .stat-num { color: var(--amber); }
 .stat-label { font-size: 0.8rem; color: var(--muted); }
+.review-eval-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.eval-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.eval-chip.is-ok {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+}
+.eval-chip.is-hint {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.eval-chip.is-stuck {
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--warn) 58%, var(--amber)) 48%, transparent);
+  background: color-mix(in srgb, color-mix(in srgb, var(--warn) 58%, var(--amber)) 14%, var(--surface));
+  color: color-mix(in srgb, var(--warn) 62%, var(--amber));
+}
+.eval-chip.is-wrong {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  color: var(--warn);
+}
+.ex-eval-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  margin-left: auto;
+  border: 1px solid var(--border);
+}
+.ex-eval-badge[data-state="独立做对"] {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.ex-eval-badge[data-state="看提示做对"] {
+  background: var(--amber); border-color: var(--amber); color: #fff;
+}
+.ex-eval-badge[data-state="提示后无思路"] {
+  background: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  border-color: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  color: #fff;
+}
+.ex-eval-badge[data-state="做错"] {
+  background: var(--warn); border-color: var(--warn); color: #fff;
+}
+:root[data-theme="dark"] .ex-eval-badge[data-state="独立做对"] { color: #102018; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="看提示做对"] { color: #241907; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="提示后无思路"] { color: #231109; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="做错"] { color: #270e0c; }
+body.overview-mode .ex-eval-badge[data-state] {
+  display: inline-flex !important;
+}
 .review-stuck-box {
   padding: 13px 15px;
   border-radius: 12px;
@@ -1937,6 +2006,14 @@ body.overview-mode .board-pane,
 body.overview-mode .chat-pane {
   overflow: visible;
 }
+body.overview-mode .diagram-fold,
+body.overview-mode .card-diagram {
+  overflow: visible;
+}
+body.overview-mode .card-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
 body.overview-mode [data-beat-idx],
 body.overview-mode [data-board-step],
 body.overview-mode .step-row,
@@ -2202,13 +2279,15 @@ def _normalize_board_blocks(raw: Any) -> list[dict[str, Any]]:
     for item in items:
         if isinstance(item, dict):
             content = _to_plain_text(item.get("content") or item.get("body") or item.get("text"))
-            if not content:
+            b_diagrams = base._collect_diagrams(item)
+            if not content and not b_diagrams:
                 continue
             out.append({
                 "label": str(item.get("label") or "").strip(),
                 "content": content,
                 "step": int(item["step"]) if item.get("step") is not None else None,
                 "accent": bool(item.get("accent", False)),
+                "diagrams": b_diagrams,
             })
         else:
             content = str(item).strip()
@@ -2279,10 +2358,13 @@ def _render_board_blocks_html(blocks: list[dict[str, Any]], *, has_sync_steps: b
             cls += " is-accent"
         step_attr = f' data-board-step="{b["step"]}"' if b.get("step") is not None else ""
         label_html = f'<div class="board-block-label">{html.escape(b["label"])}</div>' if b.get("label") else ""
+        body_html = f'<div class="sc-body">{base.render_rich_block(b["content"])}</div>' if b.get("content") else ""
+        diag_html = base.render_diagrams(b.get("diagrams"), default_open=True, default_title="示意图")
         parts.append(
             f'<div class="{cls}"{step_attr}>'
             f'{label_html}'
-            f'<div class="sc-body">{base.render_rich_block(b["content"])}</div>'
+            f'{body_html}'
+            f'{diag_html}'
             f'</div>'
         )
     return f'<div class="board-stack">{"".join(parts)}</div>'
@@ -2346,9 +2428,16 @@ def _render_dialogue_pane(
 
     controls_html = ""
     if is_prog:
+        init_idx = min(max(initial_shown, 1), total_b)
+        init_cta = (bubbles[init_idx - 1].get("cta") or "").strip() if init_idx >= 1 else ""
+        init_label = (
+            f"{init_cta} ({initial_shown}/{total_b})"
+            if init_cta
+            else f"继续听讲 ({initial_shown}/{total_b}) ↓"
+        )
         controls_html = (
             f'<div class="chat-controls">'
-            f'<button type="button" class="chat-next-btn" data-total="{total_b}" data-initial="{initial_shown}">继续听讲 ({initial_shown}/{total_b}) ↓</button>'
+            f'<button type="button" class="chat-next-btn" data-total="{total_b}" data-initial="{initial_shown}">{html.escape(init_label)}</button>'
             f'<button type="button" class="chat-done-hint" hidden>本页讲完啦，切下一张 →</button>'
             f'</div>'
         )
@@ -2391,6 +2480,17 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
         for idx, h in enumerate(hints, start=1)
     ]
     sol_html = base.render_rich_block(ex.get("solution"))
+    prompt_diagrams_html = base.render_diagrams(
+        base._collect_diagrams(ex, "diagram", "diagrams"),
+        default_open=False,
+        default_title="题干示意图",
+    )
+    sol_diagrams_html = base.render_diagrams(
+        base._collect_diagrams(ex, "solution_diagram", "solution_diagrams"),
+        default_open=True,
+        default_title="解答示意图",
+    )
+    sol_body = f"{sol_html}{sol_diagrams_html}"
     comp_html = (
         f'<div class="ex-compare"><strong>变式对照：</strong>{base.render_inline(str(ex["comparison"]))}</div>'
         if ex.get("comparison")
@@ -2398,13 +2498,13 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
     )
     eval_btns = "".join(
         f'<button type="button" class="eval-btn" data-eval="{base.esc_attr(lbl)}">{html.escape(lbl)}</button>'
-        for lbl in ["独立做对", "看提示做对", "卡壳/做错"]
+        for lbl in base.EXERCISE_EVAL_OPTIONS
     )
     src_pill = f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else ""
     sol_fold = (
         f'<details class="fold-sub solution-fold"><summary>展开逐步解析与答案</summary>'
-        f'<div class="fold-body">{sol_html}</div></details>'
-        if sol_html
+        f'<div class="fold-body">{sol_body}</div></details>'
+        if sol_body
         else ""
     )
 
@@ -2416,8 +2516,10 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
       <span class="badge-id">{html.escape(ex_id)}</span>
       <span class="pill">{html.escape(ex_type)}</span>
       {src_pill}
+      <span class="ex-eval-badge" data-eval-badge="{base.esc_attr(ex_id)}" hidden></span>
     </div>
     <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
+    {prompt_diagrams_html}
     {comp_html}
     <div class="ex-folds" style="margin-top:12px;">
       {"".join(hint_blocks)}
@@ -2674,9 +2776,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 raw_dlg_text = "\n".join(d["text"] for d in dialogue_list)
                 has_c = _has_cloze(raw_board_text) or _has_cloze(raw_dlg_text) or _has_cloze(c_takeaway)
                 has_sync = any(b.get("step") is not None for b in board_blocks)
+                c_diagrams_html = base.render_diagrams(
+                    base._collect_diagrams(item),
+                    default_open=True,
+                    default_title="示意图",
+                )
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(c_title)}</h2>'
                     + _render_board_blocks_html(board_blocks, has_sync_steps=has_sync)
+                    + c_diagrams_html
                     + (f'<div class="takeaway-bar">一句话记住：{base.render_inline(c_takeaway)}</div>' if c_takeaway else "")
                 )
                 extra_fold = _render_plain_fold(c_plain, c_analogy) if item.get("dialogue") else ""
@@ -2752,12 +2860,18 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     elif p_fix:
                         p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套左边黑板绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": "", "emoji": "🛡️"})
                 has_c = _has_cloze(p_trap) or _has_cloze(p_fix)
+                p_diagrams_html = base.render_diagrams(
+                    base._collect_diagrams(pit),
+                    default_open=True,
+                    default_title="避坑示意图",
+                )
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(p_title)}</h2>'
                     '<div class="pitfall-grid">'
                     + (f'<div class="pitfall-box pitfall-trap"><div class="pitfall-label">❌ 常见踩坑</div><div class="sc-body">{base.render_rich_block(p_trap)}</div></div>' if p_trap else "")
                     + (f'<div class="pitfall-box pitfall-fix"><div class="pitfall-label">✅ 正确铁律</div><div class="sc-body">{base.render_rich_block(p_fix)}</div></div>' if p_fix else "")
                     + '</div>'
+                    + p_diagrams_html
                 )
                 chat_html, b_ctx = _render_dialogue_pane(
                     card_id,
@@ -2823,9 +2937,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'</button>'
                 for o_idx, opt in enumerate(qc_opts)
             )
+            qc_diagrams_html = base.render_diagrams(
+                base._collect_diagrams(qc),
+                default_open=False,
+                default_title="题面示意图",
+            )
             board_inner = (
                 f'<h2 class="sc-title">{base.render_inline(qc_title)}</h2>'
                 f'<div class="board-block is-accent sc-body">{base.render_rich_block(qc_prompt)}</div>'
+                f'{qc_diagrams_html}'
             )
             chat_inner = (
                 f'<div class="chat-pane quick-check-box" data-qc-id="{base.esc_attr(card_id)}" data-answer="{qc_ans}">'
@@ -2945,10 +3065,20 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     "reason": rsn_raw,
                     "plain": stp_plain,
                 })
+                stp_diag = (
+                    base.render_diagrams(
+                        base._collect_diagrams(step),
+                        default_open=True,
+                        default_title=f"第 {s_idx} 步示意图",
+                    )
+                    if isinstance(step, dict)
+                    else ""
+                )
                 board_steps_dom.append(
                     f'<div class="board-step-item" data-step-idx="{s_idx}" hidden>'
                     f'<span class="board-step-badge">第 {s_idx} 步板书</span>'
                     f'<div class="sc-body">{base.render_rich_block(board_raw)}</div>'
+                    f'{stp_diag}'
                     f'</div>'
                 )
                 chat_steps_dom.append(
@@ -2969,6 +3099,11 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 after_notes.append(f'<div class="callout warn" style="margin-top:8px;"><strong>换个问法会怎样：</strong>{base.render_inline(str(ex["boundaries"]))}</div>')
             after_html = f'<div class="ex-after-steps" hidden>{"".join(after_notes)}</div>' if after_notes else ""
 
+            ex_diagrams_html = base.render_diagrams(
+                base._collect_diagrams(ex),
+                default_open=True,
+                default_title="例题示意图",
+            )
             board_inner = (
                 f'<div class="ex-title-wrap" style="margin-bottom:8px;">'
                 f'<span class="pill pill-accent">分步例题</span>'
@@ -2976,6 +3111,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 + '</div>'
                 f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
                 f'<div class="ex-prompt-pinned sc-body">{base.render_rich_block(ex_prompt)}</div>'
+                f'{ex_diagrams_html}'
                 f'<div class="board-steps">'
                 f'<div class="steps-hint board-wait-hint">跟着右边老师一步步走，规范板书会同步写在这里 →</div>'
                 f'{"".join(board_steps_dom)}'
@@ -3057,6 +3193,12 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         '<div class="stat-tile"><div class="stat-num" id="stat-qc">-</div><div class="stat-label">快检答对</div></div>'
         '<div class="stat-tile"><div class="stat-num" id="stat-ex">0</div><div class="stat-label">已自评练习</div></div>'
         '<div class="stat-tile is-amber"><div class="stat-num" id="stat-stuck">0</div><div class="stat-label">没听懂 / 待追问</div></div>'
+        '</div>'
+        '<div class="review-eval-breakdown" id="review-eval-breakdown" aria-label="练习自评分布">'
+        '<span class="eval-chip is-ok">独立做对 <strong id="eval-count-ok">0</strong></span>'
+        '<span class="eval-chip is-hint">看提示做对 <strong id="eval-count-hint">0</strong></span>'
+        '<span class="eval-chip is-stuck">提示后无思路 <strong id="eval-count-stuck">0</strong></span>'
+        '<span class="eval-chip is-wrong">做错 <strong id="eval-count-wrong">0</strong></span>'
         '</div>'
         + (f'<div style="margin-top:12px;"><h3 style="margin:0 0 8px;font-size:0.96rem;">临走前再瞟一眼</h3><div class="board-stack">{pts_html}</div></div>' if pts_html else "")
     )
@@ -4771,6 +4913,23 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     track.dataset.baseX = String(targetX);
   }
 
+  function isEvalWrong(val) {
+    return val === '提示后无思路' || val === '做错' || val === '卡壳/做错';
+  }
+
+  function countEvalStates(cardsList, evalsMap) {
+    const counts = { ok: 0, hint: 0, stuck: 0, wrong: 0, pending: 0 };
+    cardsList.forEach(c => {
+      const v = evalsMap[c.dataset.exId] || '';
+      if (v === '独立做对') counts.ok += 1;
+      else if (v === '看提示做对') counts.hint += 1;
+      else if (v === '提示后无思路') counts.stuck += 1;
+      else if (v === '做错') counts.wrong += 1;
+      else counts.pending += 1;
+    });
+    return counts;
+  }
+
   function isCardWrong(cardId) {
     const c = CTX[cardId];
     if (c && c.kind === 'quick_check' && cardId in state.quizAnswers) {
@@ -4779,7 +4938,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const cardEl = document.getElementById(cardId);
     if (cardEl) {
       const ex = cardEl.querySelector('.exercise-card');
-      if (ex && state.evals[ex.dataset.exId] === '卡壳/做错') return true;
+      if (ex && isEvalWrong(state.evals[ex.dataset.exId])) return true;
     }
     return false;
   }
@@ -4857,6 +5016,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const qcDone = qcCards.filter(c => c.id in state.quizAnswers);
     const qcRight = qcDone.filter(c => state.quizAnswers[c.id] === c.quizAnswer);
     const exDone = exCards.filter(c => Boolean(state.evals[c.dataset.exId])).length;
+    const evalCounts = countEvalStates(exCards, state.evals);
 
     const vEl = document.getElementById('stat-visited');
     const qEl = document.getElementById('stat-qc');
@@ -4866,6 +5026,32 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (qEl) qEl.textContent = qcCards.length ? `${qcRight.length}/${qcCards.length}` : '—';
     if (eEl) eEl.textContent = `${exDone}/${exCards.length}`;
     if (sEl) sEl.textContent = String(stuckIds.length);
+
+    const cOkEl = document.getElementById('eval-count-ok');
+    const cHintEl = document.getElementById('eval-count-hint');
+    const cStuckEl = document.getElementById('eval-count-stuck');
+    const cWrongEl = document.getElementById('eval-count-wrong');
+    if (cOkEl) cOkEl.textContent = String(evalCounts.ok);
+    if (cHintEl) cHintEl.textContent = String(evalCounts.hint);
+    if (cStuckEl) cStuckEl.textContent = String(evalCounts.stuck);
+    if (cWrongEl) cWrongEl.textContent = String(evalCounts.wrong);
+
+    exCards.forEach(card => {
+      const exId = card.dataset.exId;
+      const val = state.evals[exId] || '';
+      const badge = card.querySelector(`[data-eval-badge="${exId}"]`);
+      if (badge) {
+        if (val) {
+          badge.dataset.state = val;
+          badge.textContent = val;
+          badge.hidden = false;
+        } else {
+          delete badge.dataset.state;
+          badge.textContent = '';
+          badge.hidden = true;
+        }
+      }
+    });
 
     const box = document.getElementById('review-stuck-box');
     const list = document.getElementById('review-stuck-list');
@@ -5263,8 +5449,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (nextBeatBtn) {
         nextBeatBtn.hidden = !hasMore;
         if (hasMore) {
-          const upcoming = beats[shown];
-          const customCta = upcoming && upcoming.dataset.cta ? upcoming.dataset.cta : '';
+          const currentBeat = beats[shown - 1];
+          const customCta = currentBeat && currentBeat.dataset.cta ? currentBeat.dataset.cta : '';
           nextBeatBtn.textContent = customCta
             ? `${customCta} (${shown}/${beats.length})`
             : `继续听讲 (${shown}/${beats.length}) ↓`;
@@ -5441,7 +5627,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
         if (next === '独立做对') playSfx('success', ev);
         else if (next === '看提示做对') playSfx('mid', ev);
-        else if (next === '卡壳/做错') playSfx('warn', ev);
+        else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);
         else playSfx('tap', ev);
         if (next) state.evals[id] = next;
         else delete state.evals[id];
@@ -5515,6 +5701,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
     const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
     const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
+    const evalCounts = countEvalStates(exCards, state.evals);
+    lines.push(`自评统计：独立做对 ${evalCounts.ok}｜看提示做对 ${evalCounts.hint}｜提示后无思路 ${evalCounts.stuck}｜做错 ${evalCounts.wrong}｜待完成 ${evalCounts.pending}`);
     exCards.forEach(card => {
       const id = card.dataset.exId;
       const ev = state.evals[id] || '待完成';
