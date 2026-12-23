@@ -269,9 +269,10 @@ class TestSwipeDayRenderer(unittest.TestCase):
         self.assertIn("if (ev.target !== card) return;", out)
         self.assertIn("qc-next-btn", out)
 
-        # Web Audio SFX toggle + warning sound cues
+        # Web Audio SFX toggle + warning sound cues (now housed inside unified settings menu)
         for marker in (
-            "sound-toggle-btn",
+            "settings-toggle-btn",
+            "sound-mute-btn",
             "SwipeAudio",
             "playSfx",
             "WARN_SFX_SELECTOR",
@@ -692,9 +693,9 @@ console.log('OK');
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
         out = swipe.render_day_swipe_html(data)
         for marker in (
-            'id="sound-control"',
-            'id="sound-toggle-btn"',
-            'id="sound-popover"',
+            'id="settings-control"',
+            'id="settings-toggle-btn"',
+            'id="settings-popover"',
             'id="sound-mute-btn"',
             'id="sound-volume-slider"',
             'id="sound-volume-value"',
@@ -964,9 +965,13 @@ console.log('SwipeAudio issue #12 checks passed');
         self.assertIn('id="sound-volume-slider"', out)
         self.assertIn('max="200"', out)
         self.assertIn('id="sound-mute-btn"', out)
-        rm_chunk = out.split("@media (prefers-reduced-motion: reduce)", 1)[1].split("}", 1)[0]
+        rm_chunks = [
+            part.split("}\n}", 1)[0]
+            for part in out.split("@media (prefers-reduced-motion: reduce)")[1:]
+        ]
+        rm_all = "\n".join(rm_chunks)
         for sel in (".idle-opt-btn", ".sfx-preset-btn", ".sound-style-summary", ".idle-toast-btn"):
-            self.assertIn(sel, rm_chunk, f"Missing reduced-motion transition reset for {sel}")
+            self.assertIn(sel, rm_all, f"Missing reduced-motion transition reset for {sel}")
 
         # Node runtime behavior checks for pure helpers when node is available
         if shutil.which("node"):
@@ -1220,9 +1225,10 @@ state.quizAnswers.qc1 = 0; // answered quick_check
 onIdleContextChange();
 assert.strictEqual(scheduled.size, 1, 'answered quick_check should resume idle reminder');
 
-// 5. Esc close order: toast -> timerPopover -> soundPopover -> drawer
+// 5. Esc close order: toast -> timerPopover -> settingsPopover -> soundPopover -> drawer
 const order = [];
 const timerPopover = { hidden: false };
+const settingsPopover = { hidden: false };
 const soundPopover = { hidden: false };
 const deckDrawer = { hidden: false };
 const rescueDrawer = { hidden: true };
@@ -1233,6 +1239,7 @@ function runEsc() {
   const playSfx = kind => order.push(`sfx:${kind}`);
   const IdleFocusReminder = { dismiss() { escIdleToast.hidden = true; order.push('toast'); } };
   const closeTimerPopover = () => { timerPopover.hidden = true; order.push('timerPopover'); };
+  const closeSettingsPopover = () => { settingsPopover.hidden = true; order.push('settingsPopover'); };
   const closeSoundPopover = () => { soundPopover.hidden = true; order.push('soundPopover'); };
   const closeAllDrawers = () => { deckDrawer.hidden = true; rescueDrawer.hidden = true; order.push('drawer'); };
   """
@@ -1243,7 +1250,8 @@ runEsc();
 runEsc();
 runEsc();
 runEsc();
-assert.deepStrictEqual(order, ['sfx:tap', 'toast', 'timerPopover', 'soundPopover', 'sfx:tap', 'drawer']);
+runEsc();
+assert.deepStrictEqual(order, ['sfx:tap', 'toast', 'timerPopover', 'settingsPopover', 'soundPopover', 'sfx:tap', 'drawer']);
 
 Date.now = realDateNow;
 console.log('IdleFocusReminder runtime checks passed');
@@ -2406,6 +2414,162 @@ console.log('OK');
             js_path.write_text(harness, encoding="utf-8")
             proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"Palette runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_18_unified_settings_menu_and_preferences(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        # Topbar keeps only 目录, 展开全部, timer control, and single ⚙ 设置 button
+        topbar = out.split('<header class="swipe-topbar">', 1)[1].split("</header>", 1)[0]
+        self.assertIn('id="open-toc-btn"', topbar)
+        self.assertIn('id="toggle-overview-btn"', topbar)
+        self.assertIn('id="timer-control"', topbar)
+        self.assertIn('id="settings-toggle-btn"', topbar)
+        self.assertIn('id="settings-popover"', topbar)
+        self.assertNotIn('id="sound-toggle-btn"', topbar)
+        self.assertNotIn("data-theme-toggle", topbar)
+
+        # Settings popover structure & controls across all 3 sections
+        for marker in (
+            'role="dialog" aria-label="偏好设置"',
+            "max-height: min(76dvh, 560px);",
+            "外观显示",
+            "音效与专注提醒",
+            "输入与学习辅助",
+            'data-theme-option="light"',
+            'data-theme-option="dark"',
+            'id="settings-palette-grid"',
+            'data-math-mode-option="typst"',
+            'data-math-mode-option="latex"',
+            'id="settings-show-timer-btn"',
+            'role="switch"',
+            'id="settings-timer-hint"',
+            'data-cloze-default-option="hidden"',
+            'data-cloze-default-option="revealed"',
+            "swipe-review:show-timer",
+            "swipe-review:cloze-default",
+            "swipe-review:math-input-mode",
+            "window.SWIPE_PALETTES",
+            "window.applySwipePalette",
+        ):
+            self.assertIn(marker, out, f"Missing Issue #18 marker: {marker}")
+
+        for pid in ("forest", "parchment", "mist", "plum", "crisp"):
+            self.assertIn(f'data-palette-option="{pid}"', topbar)
+
+        rm_all = "\n".join(
+            part.split("}\n}", 1)[0]
+            for part in out.split("@media (prefers-reduced-motion: reduce)")[1:]
+        )
+        for sel in (
+            ".settings-toggle-btn",
+            ".settings-seg-btn",
+            ".settings-palette-btn",
+            ".settings-switch",
+            ".settings-switch-thumb",
+        ):
+            self.assertIn(sel, rm_all, f"Missing reduced-motion reset for {sel}")
+
+        # Node runtime behavior tests for new preference controllers + keydown guard
+        if shutil.which("node"):
+            fn_show = re.search(r"function normalizeShowTimerPref\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_cloze = re.search(r"function normalizeClozeDefault\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_sync_timer = re.search(r"function isTimerBusy\(\) \{[\s\S]*?\n  function syncTimerVisibilityUi\(\) \{[\s\S]*?\n  \}", out)
+            fn_math = re.search(r"function syncMathModeOptionButtons\(mode\) \{[\s\S]*?\n  \}\n  function applyGlobalMathMode\(mode, persist = true\) \{[\s\S]*?\n  \}", out)
+            fn_apply_cloze = re.search(r"function applyClozeDefault\(mode, persist = true\) \{[\s\S]*?\n  \}", out)
+            self.assertIsNotNone(fn_show)
+            self.assertIsNotNone(fn_cloze)
+            self.assertIsNotNone(fn_sync_timer)
+            self.assertIsNotNone(fn_math)
+            self.assertIsNotNone(fn_apply_cloze)
+
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "const SHOW_TIMER_KEY = 'swipe-review:show-timer';",
+                "const CLOZE_DEFAULT_KEY = 'swipe-review:cloze-default';",
+                "const storage = {};",
+                "const localStorage = { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } };",
+                "const makeBtn = (dataset = {}) => ({",
+                "  dataset, attrs: {}, classes: new Set(), textContent: '',",
+                "  classList: { toggle(n, f) { if (f) this._s.add(n); else this._s.delete(n); } },",
+                "  setAttribute(k, v) { this.attrs[k] = String(v); },",
+                "});",
+                fn_show.group(0),
+                fn_cloze.group(0),
+                "assert.strictEqual(normalizeShowTimerPref(null), true);",
+                "assert.strictEqual(normalizeShowTimerPref('true'), true);",
+                "assert.strictEqual(normalizeShowTimerPref('false'), false);",
+                "assert.strictEqual(normalizeShowTimerPref('off'), false);",
+                "assert.strictEqual(normalizeShowTimerPref('0'), false);",
+                "assert.strictEqual(normalizeClozeDefault(null), 'hidden');",
+                "assert.strictEqual(normalizeClozeDefault('revealed'), 'revealed');",
+                "assert.strictEqual(normalizeClozeDefault('bad'), 'hidden');",
+                # Timer visibility controller
+                "let showTimerPref = true;",
+                "let timerState = { status: 'idle' };",
+                "const timerControl = { hidden: false };",
+                "let timerClosed = 0;",
+                "const closeTimerPopover = () => { timerClosed += 1; };",
+                "const settingsShowTimerBtn = makeBtn(); settingsShowTimerBtn.classList._s = settingsShowTimerBtn.classes;",
+                "const settingsTimerHint = { hidden: true, textContent: '' };",
+                fn_sync_timer.group(0),
+                "showTimerPref = false; syncTimerVisibilityUi();",
+                "assert.strictEqual(timerControl.hidden, true);",
+                "assert.strictEqual(timerClosed, 1);",
+                "assert.strictEqual(settingsShowTimerBtn.attrs['aria-checked'], 'false');",
+                "assert.strictEqual(settingsTimerHint.hidden, true);",
+                "timerState.status = 'running'; syncTimerVisibilityUi();",
+                "assert.strictEqual(timerControl.hidden, false, 'busy timer stays visible even when pref is off');",
+                "assert.strictEqual(settingsTimerHint.hidden, false);",
+                "assert.match(settingsTimerHint.textContent, /计时中/);",
+                "timerState.status = 'idle'; syncTimerVisibilityUi();",
+                "assert.strictEqual(timerControl.hidden, true, 'idle timer hides once reset');",
+                "assert.strictEqual(settingsTimerHint.hidden, true);",
+                # Global math input mode sync respects per-card override
+                "let savedMath = 'typst';",
+                "const setPreferredMathMode = m => { savedMath = m; };",
+                "const mathModeOptionBtns = [makeBtn({ mathModeOption: 'typst' }), makeBtn({ mathModeOption: 'latex' })];",
+                "mathModeOptionBtns.forEach(b => { b.classList._s = b.classes; });",
+                "const applied = {};",
+                "const state = { modes: { ex2: 'image' } };",
+                "const exCards = [",
+                "  { dataset: { exId: 'ex1' }, _applyAnswerMode: m => { applied.ex1 = m; } },",
+                "  { dataset: { exId: 'ex2' }, _applyAnswerMode: m => { applied.ex2 = m; } },",
+                "];",
+                fn_math.group(0),
+                "applyGlobalMathMode('latex', true);",
+                "assert.strictEqual(savedMath, 'latex');",
+                "assert.strictEqual(applied.ex1, 'latex');",
+                "assert.strictEqual(applied.ex2, undefined, 'manual per-card override must not be clobbered');",
+                "assert.strictEqual(mathModeOptionBtns[1].attrs['aria-pressed'], 'true');",
+                "assert.strictEqual(mathModeOptionBtns[0].attrs['aria-pressed'], 'false');",
+                # Default cloze mode sync + persistence
+                "const chips = [{ dataset: { revealed: 'false' } }, { dataset: { revealed: 'false' } }];",
+                "const toggles = [{ dataset: { revealedAll: 'false' }, textContent: '揭晓全部挖空' }];",
+                "const clozeDefaultBtns = [makeBtn({ clozeDefaultOption: 'hidden' }), makeBtn({ clozeDefaultOption: 'revealed' })];",
+                "clozeDefaultBtns.forEach(b => { b.classList._s = b.classes; });",
+                "const document = { querySelectorAll: sel => sel === '.cloze-chip' ? chips : (sel === '.card-cloze-toggle' ? toggles : []) };",
+                fn_apply_cloze.group(0),
+                "applyClozeDefault('revealed', true);",
+                "assert.strictEqual(storage[CLOZE_DEFAULT_KEY], 'revealed');",
+                "assert.deepStrictEqual(chips.map(c => c.dataset.revealed), ['true', 'true']);",
+                "assert.strictEqual(toggles[0].dataset.revealedAll, 'true');",
+                "assert.strictEqual(toggles[0].textContent, '重新遮罩挖空');",
+                "assert.strictEqual(clozeDefaultBtns[1].attrs['aria-pressed'], 'true');",
+                "applyClozeDefault('hidden', true);",
+                "assert.strictEqual(storage[CLOZE_DEFAULT_KEY], 'hidden');",
+                "assert.deepStrictEqual(chips.map(c => c.dataset.revealed), ['false', 'false']);",
+                "assert.strictEqual(toggles[0].textContent, '揭晓全部挖空');",
+                "console.log('Issue #18 unified settings checks passed');",
+            ])
+            proc = run_node_script(harness, "settings_issue18_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issue #18 settings test failed:\n{proc.stdout}\n{proc.stderr}")
+
+        # Verify keydown guard blocks Arrow/Space when #settings-popover or #timer-popover is open/focused
+        self.assertIn("settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement))", out)
+        self.assertIn("timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement))", out)
 
 
 if __name__ == "__main__":

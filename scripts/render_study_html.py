@@ -2850,6 +2850,11 @@ def build_html(
         btn.setAttribute('aria-label', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
         btn.setAttribute('title', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
       }});
+      document.querySelectorAll('[data-theme-option]').forEach(btn => {{
+        const active = btn.dataset.themeOption === next;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }});
     }}
     window.toggleSwipeTheme = function() {{
       const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';

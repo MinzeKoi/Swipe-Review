@@ -151,10 +151,228 @@ body.swipe-deck-mode.overview-mode {
   color: #fff;
 }
 :root[data-theme="dark"] .topbar-btn.active { color: #102018; }
+.settings-control,
 .sound-control {
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+}
+.settings-toggle-btn {
+  gap: 5px;
+  position: relative;
+}
+.settings-toggle-btn.has-idle-remind::after,
+.sound-toggle-btn.has-idle-remind::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--surface-elevated);
+}
+.settings-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: min(326px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
+  max-height: min(76dvh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-active);
+}
+.settings-popover[hidden],
+.sound-popover[hidden],
+.settings-timer-hint[hidden],
+.timer-control[hidden],
+.idle-reminder-toast[hidden] { display: none; }
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.settings-close-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.settings-close-btn:hover {
+  color: var(--accent);
+  background: var(--surface-soft);
+  border-color: var(--border);
+}
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.settings-section:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+.settings-section-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  user-select: none;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.settings-row-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  user-select: none;
+}
+.settings-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+.settings-seg-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: inherit;
+  line-height: 1.45;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.settings-seg-btn:hover { color: var(--accent); }
+.settings-seg-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+:root[data-theme="dark"] .settings-seg-btn.active { color: #102018; }
+.settings-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.settings-palette-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.settings-palette-btn:hover { border-color: var(--accent); color: var(--accent); }
+.settings-palette-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.settings-palette-btn .palette-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-palette-btn .palette-check {
+  font-size: 0.72rem;
+  opacity: 0;
+}
+.settings-palette-btn.active .palette-check { opacity: 1; }
+.settings-switch-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.settings-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-inset);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.settings-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  transform: translateX(0);
+  transition: transform 0.16s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.settings-switch.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.settings-switch.active .settings-switch-thumb {
+  transform: translateX(18px);
+  border-color: transparent;
+}
+.settings-timer-hint {
+  font-size: 0.7rem;
+  color: var(--amber);
+  line-height: 1.3;
+  text-align: right;
 }
 .sound-popover {
   position: absolute;
@@ -175,23 +393,27 @@ body.swipe-deck-mode.overview-mode {
   box-shadow: var(--shadow-active);
   white-space: nowrap;
 }
-.sound-popover[hidden],
-.idle-reminder-toast[hidden] { display: none; }
 .sound-popover-row {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
 }
+.sound-popover-row .sound-volume-slider {
+  flex: 1;
+  min-width: 96px;
+  width: auto;
+}
 .idle-reminder-row {
-  border-top: 1px solid var(--border);
-  padding-top: 7px;
+  padding-top: 2px;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 .idle-reminder-label {
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--muted);
+  white-space: nowrap;
   user-select: none;
 }
 .idle-opt-group {
@@ -315,17 +537,6 @@ body.swipe-deck-mode.overview-mode {
   background: var(--surface-soft);
 }
 .sound-toggle-btn.has-idle-remind { position: relative; }
-.sound-toggle-btn.has-idle-remind::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  right: 3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1.5px var(--surface-elevated);
-}
 .idle-reminder-toast {
   position: fixed;
   left: 12px;
@@ -796,6 +1007,14 @@ html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
     right: 10px;
     left: auto;
     width: min(280px, calc(100vw - 20px));
+  }
+  .settings-popover {
+    position: fixed;
+    top: calc(var(--topbar-h) + 6px);
+    right: 10px;
+    left: auto;
+    width: min(326px, calc(100vw - 20px));
+    max-height: min(76dvh, calc(100dvh - var(--topbar-h) - 18px));
   }
   .timer-alert-banner {
     right: 10px;
@@ -2152,6 +2371,8 @@ body.overview-mode .deck-segbar {
 
 @media (prefers-reduced-motion: reduce) {
   .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn,
+  .settings-toggle-btn, .settings-close-btn, .settings-seg-btn, .settings-palette-btn,
+  .settings-switch, .settings-switch-thumb,
   .idle-opt-btn, .sfx-preset-btn, .sound-style-summary, .sound-style-summary::after,
   .sound-style-reset-btn, .idle-toast-btn,
   .timer-mode-btn, .timer-preset-btn, .timer-action-btn, .timer-inline-btn {
@@ -3273,6 +3494,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
     safe_ctx_json = json.dumps(context_map, ensure_ascii=False).replace("</", "<\\/")
 
+    palette_buttons_html = "".join(
+        f'<button type="button" class="settings-palette-btn" data-palette-option="{base.esc_attr(p["id"])}" aria-pressed="false">'
+        f'<span class="palette-swatch" data-swatch-id="{base.esc_attr(p["id"])}" aria-hidden="true"></span>'
+        f'<span class="palette-label">{html.escape(p["label"])}</span>'
+        f'<span class="palette-check" aria-hidden="true">✓</span>'
+        f"</button>"
+        for p in base.PALETTES
+    )
+
     body = f"""
 <header class="swipe-topbar">
   <div class="topbar-left">
@@ -3324,71 +3554,118 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         </div>
       </div>
     </div>
-    <div class="sound-control" id="sound-control">
-      <button type="button" class="topbar-btn sound-toggle-btn" id="sound-toggle-btn" title="音效音量调节" aria-haspopup="true" aria-expanded="false" aria-controls="sound-popover" aria-pressed="true">🔊</button>
-      <div class="sound-popover" id="sound-popover" role="dialog" aria-label="音效与学习提醒设置" hidden>
-        <div class="sound-popover-row">
-          <button type="button" class="sound-mute-btn" id="sound-mute-btn" title="一键静音/恢复" aria-label="一键静音或恢复音效" aria-pressed="false">🔊</button>
-          <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="200" step="1" value="100" list="sound-volume-ticks" aria-label="音效音量">
-          <datalist id="sound-volume-ticks"><option value="100"></option></datalist>
-          <span class="sound-volume-value" id="sound-volume-value">100%</span>
+    <div class="settings-control" id="settings-control">
+      <button type="button" class="topbar-btn settings-toggle-btn" id="settings-toggle-btn" title="偏好设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popover">
+        <span aria-hidden="true">⚙</span><span class="settings-btn-label">设置</span>
+      </button>
+      <div class="settings-popover" id="settings-popover" role="dialog" aria-label="偏好设置" hidden>
+        <div class="settings-head">
+          <span class="settings-title">偏好设置</span>
+          <button type="button" class="settings-close-btn" id="settings-close-btn">收起 Esc</button>
         </div>
-        <div class="sound-popover-row idle-reminder-row" id="idle-reminder-row">
-          <span class="idle-reminder-label">⏱ 久未操作提醒</span>
-          <div class="idle-opt-group" id="idle-opt-group" role="group" aria-label="久未操作提醒时长">
-            <button type="button" class="idle-opt-btn" data-idle-minutes="0" aria-pressed="true">关</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="3" aria-pressed="false">3分</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="5" aria-pressed="false">5分</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="10" aria-pressed="false">10分</button>
-          </div>
-        </div>
-        <details class="sound-style-details" id="sound-style-details">
-          <summary class="sound-style-summary">🎵 自定义音效</summary>
-          <div class="sound-style-list" id="sound-style-list">
-            <div class="sound-style-row" data-sfx-row="nav">
-              <span class="sound-style-cat">翻页</span>
-              <div class="sfx-opt-group" role="group" aria-label="翻页音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="default" aria-pressed="true">柔和</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="paper" aria-pressed="false">纸张</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="marimba" aria-pressed="false">木琴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="bubble" aria-pressed="false">水滴</button>
-              </div>
-            </div>
-            <div class="sound-style-row" data-sfx-row="success">
-              <span class="sound-style-cat">做对</span>
-              <div class="sfx-opt-group" role="group" aria-label="做对音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="default" aria-pressed="true">三和弦</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="chime" aria-pressed="false">风铃</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="arcade" aria-pressed="false">游戏</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="bell" aria-pressed="false">钢琴</button>
-              </div>
-            </div>
-            <div class="sound-style-row" data-sfx-row="tap">
-              <span class="sound-style-cat">按键</span>
-              <div class="sfx-opt-group" role="group" aria-label="按键音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="default" aria-pressed="true">轻点</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="mech" aria-pressed="false">机械轴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="wood" aria-pressed="false">木鱼</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="drop" aria-pressed="false">露珠</button>
-              </div>
-            </div>
-            <div class="sound-style-row" data-sfx-row="idle">
-              <span class="sound-style-cat">提醒</span>
-              <div class="sfx-opt-group" role="group" aria-label="久未操作提醒音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="default" aria-pressed="true">滴滴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="chime" aria-pressed="false">钟声</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="soft" aria-pressed="false">轻唤</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="radar" aria-pressed="false">三连滴</button>
-              </div>
-            </div>
-            <div class="sound-style-foot">
-              <button type="button" class="sound-style-reset-btn" id="sound-style-reset-btn">恢复默认音效</button>
+        <section class="settings-section" aria-label="外观显示">
+          <div class="settings-section-title">外观显示</div>
+          <div class="settings-row">
+            <span class="settings-row-label">明暗主题</span>
+            <div class="settings-seg-group" role="group" aria-label="明暗主题">
+              <button type="button" class="settings-seg-btn" data-theme-option="light" aria-pressed="true">浅色</button>
+              <button type="button" class="settings-seg-btn" data-theme-option="dark" aria-pressed="false">深色</button>
             </div>
           </div>
-        </details>
+          <div class="settings-palette-grid" id="settings-palette-grid" role="group" aria-label="护眼配色">
+            {palette_buttons_html}
+          </div>
+        </section>
+        <section class="settings-section" aria-label="音效与专注提醒">
+          <div class="settings-section-title">音效与专注提醒</div>
+          <div class="sound-popover-row">
+            <button type="button" class="sound-mute-btn" id="sound-mute-btn" title="一键静音/恢复" aria-label="一键静音或恢复音效" aria-pressed="false">🔊</button>
+            <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="200" step="1" value="100" list="sound-volume-ticks" aria-label="音效音量">
+            <datalist id="sound-volume-ticks"><option value="100"></option></datalist>
+            <span class="sound-volume-value" id="sound-volume-value">100%</span>
+          </div>
+          <div class="sound-popover-row idle-reminder-row" id="idle-reminder-row">
+            <span class="idle-reminder-label">久未操作提醒</span>
+            <div class="idle-opt-group" id="idle-opt-group" role="group" aria-label="久未操作提醒时长">
+              <button type="button" class="idle-opt-btn" data-idle-minutes="0" aria-pressed="true">关</button>
+              <button type="button" class="idle-opt-btn" data-idle-minutes="3" aria-pressed="false">3分</button>
+              <button type="button" class="idle-opt-btn" data-idle-minutes="5" aria-pressed="false">5分</button>
+              <button type="button" class="idle-opt-btn" data-idle-minutes="10" aria-pressed="false">10分</button>
+            </div>
+          </div>
+          <details class="sound-style-details" id="sound-style-details">
+            <summary class="sound-style-summary">🎵 自定义音效</summary>
+            <div class="sound-style-list" id="sound-style-list">
+              <div class="sound-style-row" data-sfx-row="nav">
+                <span class="sound-style-cat">翻页</span>
+                <div class="sfx-opt-group" role="group" aria-label="翻页音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="default" aria-pressed="true">柔和</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="paper" aria-pressed="false">纸张</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="marimba" aria-pressed="false">木琴</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="bubble" aria-pressed="false">水滴</button>
+                </div>
+              </div>
+              <div class="sound-style-row" data-sfx-row="success">
+                <span class="sound-style-cat">做对</span>
+                <div class="sfx-opt-group" role="group" aria-label="做对音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="default" aria-pressed="true">三和弦</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="chime" aria-pressed="false">风铃</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="arcade" aria-pressed="false">游戏</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="bell" aria-pressed="false">钢琴</button>
+                </div>
+              </div>
+              <div class="sound-style-row" data-sfx-row="tap">
+                <span class="sound-style-cat">按键</span>
+                <div class="sfx-opt-group" role="group" aria-label="按键音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="default" aria-pressed="true">轻点</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="mech" aria-pressed="false">机械轴</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="wood" aria-pressed="false">木鱼</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="drop" aria-pressed="false">露珠</button>
+                </div>
+              </div>
+              <div class="sound-style-row" data-sfx-row="idle">
+                <span class="sound-style-cat">提醒</span>
+                <div class="sfx-opt-group" role="group" aria-label="久未操作提醒音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="default" aria-pressed="true">滴滴</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="chime" aria-pressed="false">钟声</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="soft" aria-pressed="false">轻唤</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="radar" aria-pressed="false">三连滴</button>
+                </div>
+              </div>
+              <div class="sound-style-foot">
+                <button type="button" class="sound-style-reset-btn" id="sound-style-reset-btn">恢复默认音效</button>
+              </div>
+            </div>
+          </details>
+        </section>
+        <section class="settings-section" aria-label="输入与学习辅助">
+          <div class="settings-section-title">输入与学习辅助</div>
+          <div class="settings-row">
+            <span class="settings-row-label">默认公式输入</span>
+            <div class="settings-seg-group" id="settings-math-mode-group" role="group" aria-label="默认公式输入模式">
+              <button type="button" class="settings-seg-btn" data-math-mode-option="typst" aria-pressed="true">Typst</button>
+              <button type="button" class="settings-seg-btn" data-math-mode-option="latex" aria-pressed="false">LaTeX</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">顶栏计时器</span>
+            <div class="settings-switch-wrap">
+              <button type="button" class="settings-switch active" id="settings-show-timer-btn" role="switch" aria-checked="true" aria-label="显示顶栏计时器">
+                <span class="settings-switch-thumb" aria-hidden="true"></span>
+              </button>
+              <span class="settings-timer-hint" id="settings-timer-hint" hidden></span>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">默认挖空显示</span>
+            <div class="settings-seg-group" id="settings-cloze-mode-group" role="group" aria-label="默认挖空显示">
+              <button type="button" class="settings-seg-btn" data-cloze-default-option="hidden" aria-pressed="true">默认遮挡</button>
+              <button type="button" class="settings-seg-btn" data-cloze-default-option="revealed" aria-pressed="false">默认展开</button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
-    <button type="button" class="topbar-btn theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
 </header>
 
@@ -3545,6 +3822,16 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const rescueCustomNote = document.getElementById('rescue-custom-note');
   const rescueUnmarkBtn = document.getElementById('rescue-unmark-btn');
   const rescueCopyBtn = document.getElementById('rescue-copy-btn');
+  const settingsControl = document.getElementById('settings-control');
+  const settingsToggleBtn = document.getElementById('settings-toggle-btn');
+  const settingsPopover = document.getElementById('settings-popover');
+  const settingsCloseBtn = document.getElementById('settings-close-btn');
+  const settingsPaletteGrid = document.getElementById('settings-palette-grid');
+  const themeOptionBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-theme-option]')] : [];
+  const mathModeOptionBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-math-mode-option]')] : [];
+  const settingsShowTimerBtn = document.getElementById('settings-show-timer-btn');
+  const settingsTimerHint = document.getElementById('settings-timer-hint');
+  const clozeDefaultBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-cloze-default-option]')] : [];
   const soundControl = document.getElementById('sound-control');
   const soundToggleBtn = document.getElementById('sound-toggle-btn');
   const soundPopover = document.getElementById('sound-popover');
@@ -3558,13 +3845,39 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const idleResumeBtn = document.getElementById('idle-resume-btn');
   const idleDisableBtn = document.getElementById('idle-disable-btn');
   const soundStyleDetails = document.getElementById('sound-style-details');
-  const sfxPresetBtns = soundPopover ? [...soundPopover.querySelectorAll('.sfx-preset-btn')] : [];
+  const sfxPresetRoot = settingsPopover || soundPopover;
+  const sfxPresetBtns = sfxPresetRoot ? [...sfxPresetRoot.querySelectorAll('.sfx-preset-btn')] : [];
   const soundStyleResetBtn = document.getElementById('sound-style-reset-btn');
   let onSoundButtonSync = null;
   let onPresetSync = null;
   let onTimerRunningChangeForIdle = null;
   let onIdleContextChange = null;
   let lastTimerRunningForIdle = false;
+
+  const SHOW_TIMER_KEY = 'swipe-review:show-timer';
+  const CLOZE_DEFAULT_KEY = 'swipe-review:cloze-default';
+  function normalizeShowTimerPref(raw) {
+    if (raw === 'off' || raw === 'false' || raw === '0' || raw === false) return false;
+    return true;
+  }
+  function loadShowTimerPref() {
+    try {
+      return normalizeShowTimerPref(localStorage.getItem(SHOW_TIMER_KEY));
+    } catch (_e) {
+      return true;
+    }
+  }
+  function normalizeClozeDefault(raw) {
+    return raw === 'revealed' ? 'revealed' : 'hidden';
+  }
+  function loadClozeDefaultPref() {
+    try {
+      return normalizeClozeDefault(localStorage.getItem(CLOZE_DEFAULT_KEY));
+    } catch (_e) {
+      return 'hidden';
+    }
+  }
+  let showTimerPref = loadShowTimerPref();
 
   const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
   const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
@@ -4027,6 +4340,130 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     SwipeAudio.play(kind);
   }
 
+  let settingsPopoverOpen = false;
+  function setSettingsPopoverOpen(open) {
+    if (!settingsPopover || !settingsToggleBtn) return;
+    if (open && typeof closeTimerPopover === 'function') closeTimerPopover();
+    settingsPopover.hidden = !open;
+    settingsPopoverOpen = Boolean(open);
+    settingsToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function closeSettingsPopover() {
+    setSettingsPopoverOpen(false);
+  }
+  if (settingsToggleBtn && settingsPopover) {
+    settingsToggleBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      setSettingsPopoverOpen(settingsPopover.hidden);
+    });
+  }
+  if (settingsCloseBtn) {
+    settingsCloseBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      closeSettingsPopover();
+    });
+  }
+  if (settingsControl && settingsPopover) {
+    document.addEventListener('click', ev => {
+      if (!settingsPopover.hidden && !settingsControl.contains(ev.target)) {
+        closeSettingsPopover();
+      }
+    });
+  }
+
+  // Wire theme segmented options inside unified settings popover
+  themeOptionBtns.forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const next = btn.dataset.themeOption === 'dark' ? 'dark' : 'light';
+      if (typeof applySwipeTheme === 'function') applySwipeTheme(next);
+    });
+  });
+
+  // Wire 5-palette swatch grid using window.SWIPE_PALETTES / window.applySwipePalette
+  function initSettingsPalettes() {
+    if (!settingsPaletteGrid || !Array.isArray(window.SWIPE_PALETTES)) return;
+    const existing = settingsPaletteGrid.querySelectorAll('[data-palette-option]');
+    if (existing.length === 0) {
+      settingsPaletteGrid.innerHTML = window.SWIPE_PALETTES.map(p => (
+        `<button type="button" class="settings-palette-btn" data-palette-option="${p.id}" aria-pressed="false">`
+        + `<span class="palette-swatch" data-swatch-id="${p.id}" aria-hidden="true"></span>`
+        + `<span class="palette-label">${p.label}</span>`
+        + `<span class="palette-check" aria-hidden="true">✓</span>`
+        + `</button>`
+      )).join('');
+    }
+    const active = typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest';
+    settingsPaletteGrid.querySelectorAll('[data-palette-option]').forEach(btn => {
+      const isAct = btn.dataset.paletteOption === active;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (typeof window.applySwipePalette === 'function') {
+          window.applySwipePalette(btn.dataset.paletteOption);
+        }
+      });
+    });
+  }
+  initSettingsPalettes();
+
+  // Wire default formula input mode options inside unified settings popover
+  function syncMathModeOptionButtons(mode) {
+    const active = mode === 'latex' ? 'latex' : 'typst';
+    mathModeOptionBtns.forEach(btn => {
+      const on = btn.dataset.mathModeOption === active;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function applyGlobalMathMode(mode, persist = true) {
+    const next = mode === 'latex' ? 'latex' : 'typst';
+    if (persist && typeof setPreferredMathMode === 'function') setPreferredMathMode(next);
+    syncMathModeOptionButtons(next);
+    exCards.forEach(card => {
+      const id = card.dataset.exId;
+      if (!state.modes[id] && typeof card._applyAnswerMode === 'function') {
+        card._applyAnswerMode(next);
+      }
+    });
+  }
+  mathModeOptionBtns.forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      applyGlobalMathMode(btn.dataset.mathModeOption, true);
+    });
+  });
+  syncMathModeOptionButtons(typeof getPreferredMathMode === 'function' ? getPreferredMathMode() : 'typst');
+
+  // Wire default cloze display preference across all cards + persistence
+  function applyClozeDefault(mode, persist = true) {
+    const next = normalizeClozeDefault(mode);
+    if (persist) {
+      try { localStorage.setItem(CLOZE_DEFAULT_KEY, next); } catch (_e) {}
+    }
+    const revealed = next === 'revealed';
+    document.querySelectorAll('.cloze-chip').forEach(ch => {
+      ch.dataset.revealed = revealed ? 'true' : 'false';
+    });
+    document.querySelectorAll('.card-cloze-toggle').forEach(btn => {
+      btn.dataset.revealedAll = revealed ? 'true' : 'false';
+      btn.textContent = revealed ? '重新遮罩挖空' : '揭晓全部挖空';
+    });
+    clozeDefaultBtns.forEach(btn => {
+      const on = btn.dataset.clozeDefaultOption === next;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  clozeDefaultBtns.forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      applyClozeDefault(btn.dataset.clozeDefaultOption, true);
+    });
+  });
+  applyClozeDefault(loadClozeDefaultPref(), false);
+
   let soundPopoverPinned = false;
   let soundHoverTimer = null;
   function setSoundPopoverOpen(open, pinned = false) {
@@ -4123,6 +4560,39 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   let timerChimeId = null;
   let lastFormattedTime = '';
 
+  function isTimerBusy() {
+    return Boolean(typeof timerState === 'object' && timerState && timerState.status !== 'idle');
+  }
+  function syncTimerVisibilityUi() {
+    const busy = isTimerBusy();
+    const shouldShow = showTimerPref || busy;
+    if (timerControl) {
+      timerControl.hidden = !shouldShow;
+      if (!shouldShow && typeof closeTimerPopover === 'function') closeTimerPopover();
+    }
+    if (settingsShowTimerBtn) {
+      settingsShowTimerBtn.setAttribute('aria-checked', showTimerPref ? 'true' : 'false');
+      settingsShowTimerBtn.classList.toggle('active', showTimerPref);
+    }
+    if (settingsTimerHint) {
+      if (!showTimerPref && busy) {
+        settingsTimerHint.textContent = '计时中，暂保持显示（重置后隐藏）';
+        settingsTimerHint.hidden = false;
+      } else {
+        settingsTimerHint.textContent = '';
+        settingsTimerHint.hidden = true;
+      }
+    }
+  }
+  if (settingsShowTimerBtn) {
+    settingsShowTimerBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      showTimerPref = !showTimerPref;
+      try { localStorage.setItem(SHOW_TIMER_KEY, showTimerPref ? 'true' : 'false'); } catch (_e) {}
+      syncTimerVisibilityUi();
+    });
+  }
+
   function closeTimerPopover() {
     if (!timerPopover || !timerToggleBtn) return;
     timerPopover.hidden = true;
@@ -4130,7 +4600,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   }
   function setTimerPopoverOpen(open) {
     if (!timerPopover || !timerToggleBtn) return;
-    if (open) closeSoundPopover();
+    if (open) {
+      closeSoundPopover();
+      if (typeof closeSettingsPopover === 'function') closeSettingsPopover();
+    }
     timerPopover.hidden = !open;
     timerToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open && timerState.collapsed && timerState.status !== 'idle') {
@@ -4376,6 +4849,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       lastTimerRunningForIdle = isRunning;
       if (typeof onTimerRunningChangeForIdle === 'function') onTimerRunningChangeForIdle();
     }
+    syncTimerVisibilityUi();
   }
 
   function finishCountdown() {
@@ -4662,7 +5136,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     let timerId = null;
     let beepCount = 0;
     let lastPassiveResetAt = 0;
+    const statusBtn = (typeof settingsToggleBtn !== 'undefined' && settingsToggleBtn) ? settingsToggleBtn : soundToggleBtn;
     let baseSoundTitle = (soundToggleBtn && soundToggleBtn.getAttribute('title')) || '音效音量调节';
+    const baseSettingsTitle = (statusBtn && statusBtn.getAttribute('title')) || '偏好设置';
 
     function getCurrentContext() {
       const card = cards[currentIdx];
@@ -4709,10 +5185,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
-      if (soundToggleBtn) {
+      if (statusBtn) {
         const on = idleMinutes > 0;
-        soundToggleBtn.classList.toggle('has-idle-remind', on);
-        soundToggleBtn.setAttribute('title', on ? `${baseSoundTitle} · 久未操作提醒 ${idleMinutes} 分钟` : baseSoundTitle);
+        statusBtn.classList.toggle('has-idle-remind', on);
+        const prefix = statusBtn === soundToggleBtn ? baseSoundTitle : baseSettingsTitle;
+        statusBtn.setAttribute('title', on ? `${prefix} · 久未操作提醒 ${idleMinutes} 分钟` : prefix);
       }
     }
 
@@ -4850,7 +5327,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   document.addEventListener('click', ev => {
     if (ev === lastSfxEvent) return;
     const target = ev.target && ev.target.closest ? ev.target.closest('button, summary, .cloze-chip, [role="button"]') : null;
-    if (!target || target === soundToggleBtn || target === soundMuteBtn || target.disabled) return;
+    if (!target || target === soundToggleBtn || target === soundMuteBtn || target === settingsToggleBtn || target.disabled) return;
     const explicit = target.dataset ? target.dataset.sfx : '';
     if (explicit) {
       playSfx(explicit, ev);
@@ -5665,6 +6142,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         applyAnswerMode(nextMode);
         if (nextMode === 'typst' || nextMode === 'latex') {
           setPreferredMathMode(nextMode);
+          syncMathModeOptionButtons(nextMode);
           exCards.forEach(other => {
             if (other === card) return;
             const otherId = other.dataset.exId;
@@ -5953,6 +6431,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         closeTimerPopover();
         return;
       }
+      if (settingsPopover && !settingsPopover.hidden) {
+        ev.preventDefault();
+        closeSettingsPopover();
+        return;
+      }
       if (soundPopover && !soundPopover.hidden) {
         ev.preventDefault();
         closeSoundPopover();
@@ -5965,7 +6448,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       }
       return;
     }
-    if (isTyping || !deckDrawer.hidden || !rescueDrawer.hidden || (timerPopover && !timerPopover.hidden) || (soundPopover && !soundPopover.hidden && (soundPopoverPinned || (soundControl && soundControl.contains(document.activeElement))))) return;
+    if (
+      isTyping
+      || !deckDrawer.hidden
+      || !rescueDrawer.hidden
+      || (timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement)))
+      || (settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement)))
+      || (soundPopover && !soundPopover.hidden && (soundPopoverPinned || (soundControl && soundControl.contains(document.activeElement))))
+    ) return;
 
     if (ev.key === 'ArrowRight' && !isOverview) {
       ev.preventDefault();
