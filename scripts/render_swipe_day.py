@@ -2116,9 +2116,16 @@ def _render_dialogue_pane(
 
     controls_html = ""
     if is_prog:
+        init_idx = min(max(initial_shown, 1), total_b)
+        init_cta = (bubbles[init_idx - 1].get("cta") or "").strip() if init_idx >= 1 else ""
+        init_label = (
+            f"{init_cta} ({initial_shown}/{total_b})"
+            if init_cta
+            else f"继续听讲 ({initial_shown}/{total_b}) ↓"
+        )
         controls_html = (
             f'<div class="chat-controls">'
-            f'<button type="button" class="chat-next-btn" data-total="{total_b}" data-initial="{initial_shown}">继续听讲 ({initial_shown}/{total_b}) ↓</button>'
+            f'<button type="button" class="chat-next-btn" data-total="{total_b}" data-initial="{initial_shown}">{html.escape(init_label)}</button>'
             f'<button type="button" class="chat-done-hint" hidden>本页讲完啦，切下一张 →</button>'
             f'</div>'
         )
@@ -4524,8 +4531,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (nextBeatBtn) {
         nextBeatBtn.hidden = !hasMore;
         if (hasMore) {
-          const upcoming = beats[shown];
-          const customCta = upcoming && upcoming.dataset.cta ? upcoming.dataset.cta : '';
+          const currentBeat = beats[shown - 1];
+          const customCta = currentBeat && currentBeat.dataset.cta ? currentBeat.dataset.cta : '';
           nextBeatBtn.textContent = customCta
             ? `${customCta} (${shown}/${beats.length})`
             : `继续听讲 (${shown}/${beats.length}) ↓`;

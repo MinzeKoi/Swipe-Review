@@ -25,7 +25,7 @@ python3 scripts/render_study_html.py --schema day
 3. **`day`（每日左黑板 + 右老师对话卡片流课程）**：
    - 顶层：`kind`、`doc_id`、`title`、`date`、`mode`、`duration`、`goals`、`prerequisites`、`completion_criteria`、可选 `map`（`title`/`steps`）、可选 `intro_dialogue`（数组）、可选顶层 `widgets`、`units`、`mixed_exercises`、`review_points`。
    - `units[].explanation`（**新旧兼容**）：
-     - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1}], "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像）
+     - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1}], "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像；`cta` 为读完本条气泡后显示的下一步推进按钮文案，最后一条气泡留空，未填写时回退为 `继续听讲 (k/N) ↓`）
      - v1 对象：`{"title": "...", "body": "...", "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `body` 放左黑板、`plain/analogy/takeaway` 放右对话）
      - 旧版字符串：`list[str]` 会自动拆成双栏概念卡（以 `**标题**：` 开头自动提取标题）。
    - `units[].pitfalls`（**新旧兼容**）：

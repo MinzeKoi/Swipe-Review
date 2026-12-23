@@ -1334,6 +1334,90 @@ console.log('OK');
             proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"Timer format test failed:\n{proc.stdout}\n{proc.stderr}")
 
+    def test_issue_14_dialogue_cta_alignment(self) -> None:
+        lesson = {
+            "kind": "day",
+            "doc_id": "issue-14-cta",
+            "title": "对话 CTA 对齐测试",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "极限直觉",
+                    "explanation": [
+                        {
+                            "title": "概念引入",
+                            "board": [{"label": "结论", "content": "趋势只看附近。", "step": 1}],
+                            "dialogue": [
+                                {"role": "teacher", "text": "第一句提问", "cta": "不在乎呀，接着说"},
+                                {"role": "teacher", "text": "第二句展开", "cta": "继续看例子"},
+                                {"role": "teacher", "text": "第三句收尾"},
+                            ],
+                        },
+                        {
+                            "title": "无自定义按钮",
+                            "board": [{"label": "补充", "content": "默认回退。", "step": 1}],
+                            "dialogue": [
+                                {"role": "teacher", "text": "第一句无cta"},
+                                {"role": "teacher", "text": "第二句无cta"},
+                            ],
+                        },
+                    ],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(lesson)
+        # SSR initial button text uses bubbles[initial_shown - 1].cta when present
+        self.assertIn("不在乎呀，接着说 (1/3)</button>", out)
+        # Missing cta falls back to default copy
+        self.assertIn("继续听讲 (1/2) ↓</button>", out)
+        # Ensure off-by-one bug is gone in JS
+        self.assertNotIn("const upcoming = beats[shown];", out)
+        self.assertIn("const currentBeat = beats[shown - 1];", out)
+        check_inline_js(out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        # Extract the progressive dialogue CTA update block from syncDialogue and verify runtime behavior
+        block_match = re.search(
+            r"(const hasMore = shown < beats\.length;[\s\S]*?nextBeatBtn\.hidden = !hasMore;[\s\S]*?\n      \})",
+            out,
+        )
+        self.assertIsNotNone(block_match, "Expected CTA update block in syncDialogue")
+        harness = f"""
+const assert = require('assert');
+function computeLabel(beats, shown) {{
+  const isOverview = false;
+  const nextBeatBtn = {{ hidden: false, textContent: '' }};
+  {block_match.group(1)}
+  return {{ hidden: nextBeatBtn.hidden, text: nextBeatBtn.textContent }};
+}}
+
+const beatsWithCta = [
+  {{ dataset: {{ cta: '不在乎呀，接着说' }} }},
+  {{ dataset: {{ cta: '继续看例子' }} }},
+  {{ dataset: {{}} }},
+];
+assert.deepStrictEqual(computeLabel(beatsWithCta, 1), {{ hidden: false, text: '不在乎呀，接着说 (1/3)' }});
+assert.deepStrictEqual(computeLabel(beatsWithCta, 2), {{ hidden: false, text: '继续看例子 (2/3)' }});
+assert.deepStrictEqual(computeLabel(beatsWithCta, 3), {{ hidden: true, text: '' }});
+
+const beatsFallback = [
+  {{ dataset: {{}} }},
+  {{ dataset: {{ cta: '第二句按钮' }} }},
+  {{ dataset: {{}} }},
+];
+assert.deepStrictEqual(computeLabel(beatsFallback, 1), {{ hidden: false, text: '继续听讲 (1/3) ↓' }});
+assert.deepStrictEqual(computeLabel(beatsFallback, 2), {{ hidden: false, text: '第二句按钮 (2/3)' }});
+assert.deepStrictEqual(computeLabel(beatsFallback, 3), {{ hidden: true, text: '' }});
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "cta_align.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"CTA alignment test failed:\n{proc.stdout}\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()
