@@ -25,17 +25,21 @@ python3 scripts/render_study_html.py --schema day
 3. **`day`（每日左黑板 + 右老师对话卡片流课程）**：
    - 顶层：`kind`、`doc_id`、`title`、`date`、`mode`、`duration`、`goals`、`prerequisites`、`completion_criteria`、可选 `map`（`title`/`steps`）、可选 `intro_dialogue`（数组）、可选顶层 `widgets`、`units`、`mixed_exercises`、`review_points`。
    - `units[].explanation`（**新旧兼容**）：
-     - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1}], "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像）
-     - v1 对象：`{"title": "...", "body": "...", "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `body` 放左黑板、`plain/analogy/takeaway` 放右对话）
+     - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1, "diagram": ...}], "diagram": ..., "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像；`cta` 为读完本条气泡后显示的下一步推进按钮文案，最后一条气泡留空，未填写时回退为 `继续听讲 (k/N) ↓`）
+     - v1 对象：`{"title": "...", "body": "...", "diagram": ..., "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `body` 放左黑板、`plain/analogy/takeaway` 放右对话）
      - 旧版字符串：`list[str]` 会自动拆成双栏概念卡（以 `**标题**：` 开头自动提取标题）。
    - `units[].pitfalls`（**新旧兼容**）：
-     - 推荐对象：`{"title": "...", "trap": "...", "fix": "...", "dialogue": [...], "plain": "..."}`（`dialogue` 可选）。
+     - 推荐对象：`{"title": "...", "trap": "...", "fix": "...", "diagram": ..., "dialogue": [...], "plain": "..."}`（`dialogue` 与 `diagram` 可选）。
      - 旧版字符串：`list[str]` 会逐条独立成避坑卡。
    - `units[].quick_checks`（可选）：
-     - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标）。
+     - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "diagram": ..., "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标；`diagram` 默认折叠）。
    - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "dialogue": [...], "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装。
-   - `units[].examples`：可选 `opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
-   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/对照/折叠提示与解析，右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、三态自评；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
+   - `units[].examples`：可选 `diagram`/`diagrams`（题干级示意图）、`opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "diagram": ..., "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
+   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/可选 `diagram`/`diagrams`（默认折叠，可设 `default_open: true`）/对照/折叠提示与解析（支持 `solution_diagram`/`solution_diagrams` 随答案折叠区揭晓），右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、四态自评 `独立做对` / `看提示做对` / `提示后无思路` / `做错`；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
+   - **静态示意图 Schema（可选，字段名 `diagram` / `diagrams` 及练习题答案用 `solution_diagram` / `solution_diagrams`）**：
+     - 可传裸 SVG/HTML 字符串、对象 `{"title": "图标题", "caption": "图注", "svg": "<svg>...</svg>", "html": "...", "collapsible": true, "default_open": false}`，或上述元素的数组。
+     - `collapsible` 默认 `true`，渲染为 `<details class="diagram-fold">`（展开/收起由用户控制）；设为 `false` 时直接渲染 `<figure class="card-diagram">`。
+     - 默认展开状态：概念卡（含 `board[]`）、避坑卡、例题（含 `steps[]`）及练习题 `solution_diagram` 默认 `default_open: true`；3 秒快检与练习题题干 `diagram` 默认 `default_open: false`。
    - 参考完整示例：[`examples/day-lesson.json`](../examples/day-lesson.json)。
 4. **`errors`（错题本）**：直接从第一条错题开始，支持筛选、复做日期结果记录、内联复做题与深色模式。
 
@@ -55,5 +59,21 @@ python3 scripts/render_study_html.py --schema day
 - `O`：一键在「左右滑卡流」与「展开全部（截图模式）」之间切换。
 - `Esc`：关闭久未操作提醒条、计时器弹层、音量弹层、目录或救援抽屉。
 - 顶部 `⏱`（全局常驻计时器）：任意课程（无需新增 JSON 字段）均可在顶栏展开，支持 **倒计时**（`5 / 15 / 30 / 60` 分快捷预设或自定义分钟数）与 **正计时** 模式；跨卡片切换及「展开全部」模式全程常驻，桌面端运行中支持行内一键暂停/继续与收起读数（后台继续计时），手机横屏禅模式显示紧凑计时胶囊。倒计时归零时展示温和的「时间到」提醒条（支持 `+5分钟` / `重置` / `知道了`）并调用现有 `SwipeAudio.play()` 发出轻柔提示音（严格遵循全局静音与音量偏好）。自定义卡片 / `widgets` 可通过 `data-timer-start="分钟数"`、`data-timer-mode="stopwatch"`（可选 `data-timer-label="说明"`）、`data-timer-display` 或 `window.SwipeTimer` API 与顶栏全局计时器双向同步。
-- 顶部 `🔊` / `🔉` / `🔈` / `🔇`：点击或悬停展开音量调节滑块（0%–200%，100% 刻度为默认清晰音量，101%–200% 为增益档且内置柔和压缩防爆音）、一键静音/恢复按钮、可选「久未操作提醒」（`关 / 3分 / 5分 / 10分`）以及可折叠的「🎵 自定义音效」面板（支持为**翻页 / 做对 / 按键 / 提醒** 4 类动作分别选择 4 种零依赖 Web Audio 合成音效并即时试听、一键恢复默认），统一作用于卡片切换、按钮反馈、答题提示等所有交互音效；久未操作提醒会在进入做题卡（`exercise`）、未作答的快检卡（`quick_check`）、顶栏全局计时器运行中、收尾复盘卡（`review`）或页面切到后台时自动暂停，避免打断演算与做题思路，离开后自动恢复，单轮最多连续提醒 2 次后等待下次交互重置。偏好分别记住至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`（兼容旧版 0–1 小数与 0–100 百分比记录）、`localStorage["swipe-review:idle-remind-min"]` 与 `localStorage["swipe-review:sound-presets"]`。
-- 顶部 `🌓`：切换温暖纸感浅色主题 / 护眼深色主题（记住选择至 `localStorage["swipe-review:theme"]`）。
+- 顶部 `⚙ 设置`（统一偏好设置弹层 `#settings-popover`）：汇总外观、音效/提醒与学习辅助偏好（桌面端与手机横竖屏均可滚动，顶栏仅保留 `目录`、`展开全部`、`⏱` 计时器与 `⚙ 设置` 四个主控入口）：
+  - **外观显示**：浅色 / 深色分段切换（`data-theme-option="light"|"dark"`，`localStorage["swipe-review:theme"]`）与 5 套护眼配色色块网格（接入 `window.SWIPE_PALETTES` / `window.applySwipePalette`，`localStorage["swipe-review:palette"]`）。
+  - **音效与专注提醒**：一键静音/恢复按钮、0%–200% 音量滑块（100% 为默认清晰音量，101%–200% 为内置柔和压缩的增益档）、可选「久未操作提醒」（`关 / 3分 / 5分 / 10分`，启用时在 `⚙ 设置` 按钮右上角显示状态圆点）以及可折叠的「🎵 自定义音效」面板（**翻页 / 做对 / 按键 / 提醒** 4 类 × 4 种零依赖 Web Audio 合成音效，点选试听与恢复默认）。久未操作提醒在 `exercise`、未作答 `quick_check`、顶栏计时器运行中、`review` 卡或页面切后台时自动暂停（`overview` 总览模式忽略单卡类型，仅随关闭/后台/计时器运行暂停），单轮最多连续提醒 2 次。偏好分别保存至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`（兼容旧版 0–1 小数与 0–100 百分比）、`localStorage["swipe-review:idle-remind-min"]` 与 `localStorage["swipe-review:sound-presets"]`。
+  - **输入与学习辅助**：默认公式输入模式（`Typst` / `LaTeX`，`localStorage["swipe-review:math-input-mode"]`，切换后立即作用于所有未单独手动切换过的做题卡）、顶栏常驻计时器显示开关（`localStorage["swipe-review:show-timer"]`，默认开启；关闭后若计时器空闲则隐藏顶栏 `⏱`，运行中则保持显示并提示重置后隐藏）以及默认挖空显示（`默认遮挡` / `默认展开`，`localStorage["swipe-review:cloze-default"]`，默认 `hidden`，切换后立即同步全课挖空与卡片切换按钮并记住至下次刷新）。
+- 快捷键与弹层优先级：`Esc` 按「久未操作提醒条 → 计时器弹层 / 偏好设置弹层 → 目录 / 没听懂抽屉」顺序关闭；焦点位于 `#settings-popover` / `#timer-popover` 或弹层打开时，`← / →`、`Space` 等切卡快捷键不会误触。
+- 护眼配色方案（`localStorage["swipe-review:palette"]`）：
+  - 内置 5 套自习室护眼配色，每套均包含浅色与深色两套完整变量（含 `--board-bg` / `--board-dot`）：
+    - `forest`（默认纸感绿，默认缺省值，与未设置 `data-palette` 时完全一致）
+    - `parchment`（暖杏羊皮纸）
+    - `mist`（清冷雾霭蓝）
+    - `plum`（淡雅暮紫）
+    - `crisp`（纯白高对比）
+  - `knowledge`、`plan`、`errors` 及传统纵排 `day` 页面在 `🌓` 旁提供紧凑的 `🎨` 配色选择弹层（`data-palette-toggle` / `data-palette-popover`），支持 `Esc` 与点击外部关闭，并尊重 `prefers-reduced-motion: reduce`。
+  - `<head>` 防闪烁脚本会在首帧渲染前读取并校验 `localStorage["swipe-review:palette"]`（非法值安全回退为 `forest`）。
+  - 共享 JS API（所有 `build_html()` 生成的页面均可用）：
+    - `window.SWIPE_PALETTES`：`[{id, label, lightSwatch, darkSwatch}, ...]`
+    - `window.getSwipePalette()`：返回经过校验的当前配色 ID（默认 `'forest'`）
+    - `window.applySwipePalette(palette)`：校验并应用 `document.documentElement.dataset.palette`、写入 `localStorage["swipe-review:palette"]`、同步所有 `[data-palette-option]` 的 `active` 与 `aria-pressed` 状态，并返回实际生效的 ID。

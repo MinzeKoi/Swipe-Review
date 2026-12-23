@@ -260,7 +260,12 @@
             "1. 当 $x < 1$ 时，$k(x) = -1$，故 $\\lim_{x \\to 1^-} k(x) = -1$。",
             "2. 当 $x > 1$ 时，$k(x) = 1$，故 $\\lim_{x \\to 1^+} k(x) = 1$。",
             "3. 左右极限不相等（$-1 \\neq 1$），因此 $\\lim_{x \\to 1} k(x)$ 不存在。"
-          ]
+          ],
+          "solution_diagram": {
+            "title": "k(x) = |x-1|/(x-1) 在 x=1 处的阶跃图",
+            "caption": "左段恒为 -1，右段恒为 +1，在 x=1 处左右极限不相等（实心孤立点为题目给出的 k(1)=0）。",
+            "svg": "<svg viewBox='0 0 380 150' role='img' aria-label='k(x) 在 x=1 处左右跳跃示意图'><rect x='0' y='0' width='380' height='150' rx='8' style='fill:var(--surface);'/><line x1='30' y1='75' x2='350' y2='75' style='stroke:var(--muted);stroke-width:1.4;'/><line x1='190' y1='18' x2='190' y2='132' stroke-dasharray='4 4' style='stroke:var(--muted);stroke-opacity:0.55;'/><line x1='45' y1='112' x2='185' y2='112' style='stroke:var(--accent);stroke-width:2.8;'/><line x1='195' y1='38' x2='335' y2='38' style='stroke:var(--accent);stroke-width:2.8;'/><circle cx='190' cy='112' r='4.5' style='fill:var(--surface);stroke:var(--accent);stroke-width:2.2;'/><circle cx='190' cy='38' r='4.5' style='fill:var(--surface);stroke:var(--accent);stroke-width:2.2;'/><circle cx='190' cy='75' r='4.8' style='fill:var(--warn);'/><text x='184' y='142' font-size='11' text-anchor='middle' style='fill:var(--muted);'>x = 1</text><text x='56' y='103' font-size='11' style='fill:var(--text);'>y = -1 (x &lt; 1)</text><text x='242' y='29' font-size='11' style='fill:var(--text);'>y = +1 (x &gt; 1)</text><text x='202' y='69' font-size='11' style='fill:var(--warn);'>k(1) = 0</text></svg>"
+          }
         }
       ]
     },
@@ -278,6 +283,12 @@
               "accent": true
             }
           ],
+          "diagram": {
+            "title": "可去间断 vs 连续对比",
+            "caption": "左侧左右极限对齐但函数值漂走（可去间断）；右侧把洞补平，三者重合才是连续。",
+            "default_open": true,
+            "svg": "<svg viewBox='0 0 460 144' role='img' aria-label='可去间断与连续函数图像对比'><rect x='6' y='6' width='214' height='132' rx='8' style='fill:var(--surface);stroke:var(--border);stroke-width:1;'/><text x='113' y='24' font-size='12' font-weight='600' text-anchor='middle' style='fill:var(--warn);'>可去间断（洞没补上）</text><line x1='24' y1='112' x2='202' y2='112' style='stroke:var(--muted);stroke-width:1.2;'/><line x1='113' y1='34' x2='113' y2='122' stroke-dasharray='3 3' style='stroke:var(--muted);stroke-opacity:0.5;'/><path d='M 30 100 Q 75 88 113 76 Q 150 64 196 52' fill='none' style='stroke:var(--accent);stroke-width:2.6;'/><circle cx='113' cy='76' r='5' style='fill:var(--surface);stroke:var(--accent);stroke-width:2.2;'/><circle cx='113' cy='46' r='4.8' style='fill:var(--warn);'/><text x='122' y='49' font-size='10.5' style='fill:var(--warn);'>f(x₀) 漂走</text><text x='113' y='128' font-size='10.5' text-anchor='middle' style='fill:var(--muted);'>x₀</text><rect x='240' y='6' width='214' height='132' rx='8' style='fill:var(--surface);stroke:var(--border);stroke-width:1;'/><text x='347' y='24' font-size='12' font-weight='600' text-anchor='middle' style='fill:var(--accent);'>连续（洞被同一块砖填平）</text><line x1='258' y1='112' x2='436' y2='112' style='stroke:var(--muted);stroke-width:1.2;'/><line x1='347' y1='34' x2='347' y2='122' stroke-dasharray='3 3' style='stroke:var(--muted);stroke-opacity:0.5;'/><path d='M 264 100 Q 309 88 347 76 Q 384 64 430 52' fill='none' style='stroke:var(--accent);stroke-width:2.6;'/><circle cx='347' cy='76' r='5' style='fill:var(--accent);'/><text x='356' y='83' font-size='10.5' style='fill:var(--text);'>三者重合</text><text x='347' y='128' font-size='10.5' text-anchor='middle' style='fill:var(--muted);'>x₀</text></svg>"
+          },
           "dialogue": [
             {
               "role": "teacher",

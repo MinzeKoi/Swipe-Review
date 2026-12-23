@@ -269,9 +269,10 @@ class TestSwipeDayRenderer(unittest.TestCase):
         self.assertIn("if (ev.target !== card) return;", out)
         self.assertIn("qc-next-btn", out)
 
-        # Web Audio SFX toggle + warning sound cues
+        # Web Audio SFX toggle + warning sound cues (now housed inside unified settings menu)
         for marker in (
-            "sound-toggle-btn",
+            "settings-toggle-btn",
+            "sound-mute-btn",
             "SwipeAudio",
             "playSfx",
             "WARN_SFX_SELECTOR",
@@ -692,9 +693,9 @@ console.log('OK');
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
         out = swipe.render_day_swipe_html(data)
         for marker in (
-            'id="sound-control"',
-            'id="sound-toggle-btn"',
-            'id="sound-popover"',
+            'id="settings-control"',
+            'id="settings-toggle-btn"',
+            'id="settings-popover"',
             'id="sound-mute-btn"',
             'id="sound-volume-slider"',
             'id="sound-volume-value"',
@@ -964,9 +965,13 @@ console.log('SwipeAudio issue #12 checks passed');
         self.assertIn('id="sound-volume-slider"', out)
         self.assertIn('max="200"', out)
         self.assertIn('id="sound-mute-btn"', out)
-        rm_chunk = out.split("@media (prefers-reduced-motion: reduce)", 1)[1].split("}", 1)[0]
+        rm_chunks = [
+            part.split("}\n}", 1)[0]
+            for part in out.split("@media (prefers-reduced-motion: reduce)")[1:]
+        ]
+        rm_all = "\n".join(rm_chunks)
         for sel in (".idle-opt-btn", ".sfx-preset-btn", ".sound-style-summary", ".idle-toast-btn"):
-            self.assertIn(sel, rm_chunk, f"Missing reduced-motion transition reset for {sel}")
+            self.assertIn(sel, rm_all, f"Missing reduced-motion transition reset for {sel}")
 
         # Node runtime behavior checks for pure helpers when node is available
         if shutil.which("node"):
@@ -1220,9 +1225,10 @@ state.quizAnswers.qc1 = 0; // answered quick_check
 onIdleContextChange();
 assert.strictEqual(scheduled.size, 1, 'answered quick_check should resume idle reminder');
 
-// 5. Esc close order: toast -> timerPopover -> soundPopover -> drawer
+// 5. Esc close order: toast -> timerPopover -> settingsPopover -> soundPopover -> drawer
 const order = [];
 const timerPopover = { hidden: false };
+const settingsPopover = { hidden: false };
 const soundPopover = { hidden: false };
 const deckDrawer = { hidden: false };
 const rescueDrawer = { hidden: true };
@@ -1233,6 +1239,7 @@ function runEsc() {
   const playSfx = kind => order.push(`sfx:${kind}`);
   const IdleFocusReminder = { dismiss() { escIdleToast.hidden = true; order.push('toast'); } };
   const closeTimerPopover = () => { timerPopover.hidden = true; order.push('timerPopover'); };
+  const closeSettingsPopover = () => { settingsPopover.hidden = true; order.push('settingsPopover'); };
   const closeSoundPopover = () => { soundPopover.hidden = true; order.push('soundPopover'); };
   const closeAllDrawers = () => { deckDrawer.hidden = true; rescueDrawer.hidden = true; order.push('drawer'); };
   """
@@ -1243,7 +1250,8 @@ runEsc();
 runEsc();
 runEsc();
 runEsc();
-assert.deepStrictEqual(order, ['sfx:tap', 'toast', 'timerPopover', 'soundPopover', 'sfx:tap', 'drawer']);
+runEsc();
+assert.deepStrictEqual(order, ['sfx:tap', 'toast', 'timerPopover', 'settingsPopover', 'soundPopover', 'sfx:tap', 'drawer']);
 
 Date.now = realDateNow;
 console.log('IdleFocusReminder runtime checks passed');
@@ -1774,6 +1782,794 @@ console.log('OK');
             js_path.write_text(harness, encoding="utf-8")
             proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"Timer format test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_14_dialogue_cta_alignment(self) -> None:
+        lesson = {
+            "kind": "day",
+            "doc_id": "issue-14-cta",
+            "title": "对话 CTA 对齐测试",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "极限直觉",
+                    "explanation": [
+                        {
+                            "title": "概念引入",
+                            "board": [{"label": "结论", "content": "趋势只看附近。", "step": 1}],
+                            "dialogue": [
+                                {"role": "teacher", "text": "第一句提问", "cta": "不在乎呀，接着说"},
+                                {"role": "teacher", "text": "第二句展开", "cta": "继续看例子"},
+                                {"role": "teacher", "text": "第三句收尾"},
+                            ],
+                        },
+                        {
+                            "title": "无自定义按钮",
+                            "board": [{"label": "补充", "content": "默认回退。", "step": 1}],
+                            "dialogue": [
+                                {"role": "teacher", "text": "第一句无cta"},
+                                {"role": "teacher", "text": "第二句无cta"},
+                            ],
+                        },
+                    ],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(lesson)
+        # SSR initial button text uses bubbles[initial_shown - 1].cta when present
+        self.assertIn("不在乎呀，接着说 (1/3)</button>", out)
+        # Missing cta falls back to default copy
+        self.assertIn("继续听讲 (1/2) ↓</button>", out)
+        # Ensure off-by-one bug is gone in JS
+        self.assertNotIn("const upcoming = beats[shown];", out)
+        self.assertIn("const currentBeat = beats[shown - 1];", out)
+        check_inline_js(out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        # Extract the progressive dialogue CTA update block from syncDialogue and verify runtime behavior
+        block_match = re.search(
+            r"(const hasMore = shown < beats\.length;[\s\S]*?nextBeatBtn\.hidden = !hasMore;[\s\S]*?\n      \})",
+            out,
+        )
+        self.assertIsNotNone(block_match, "Expected CTA update block in syncDialogue")
+        harness = f"""
+const assert = require('assert');
+function computeLabel(beats, shown) {{
+  const isOverview = false;
+  const nextBeatBtn = {{ hidden: false, textContent: '' }};
+  {block_match.group(1)}
+  return {{ hidden: nextBeatBtn.hidden, text: nextBeatBtn.textContent }};
+}}
+
+const beatsWithCta = [
+  {{ dataset: {{ cta: '不在乎呀，接着说' }} }},
+  {{ dataset: {{ cta: '继续看例子' }} }},
+  {{ dataset: {{}} }},
+];
+assert.deepStrictEqual(computeLabel(beatsWithCta, 1), {{ hidden: false, text: '不在乎呀，接着说 (1/3)' }});
+assert.deepStrictEqual(computeLabel(beatsWithCta, 2), {{ hidden: false, text: '继续看例子 (2/3)' }});
+assert.deepStrictEqual(computeLabel(beatsWithCta, 3), {{ hidden: true, text: '' }});
+
+const beatsFallback = [
+  {{ dataset: {{}} }},
+  {{ dataset: {{ cta: '第二句按钮' }} }},
+  {{ dataset: {{}} }},
+];
+assert.deepStrictEqual(computeLabel(beatsFallback, 1), {{ hidden: false, text: '继续听讲 (1/3) ↓' }});
+assert.deepStrictEqual(computeLabel(beatsFallback, 2), {{ hidden: false, text: '第二句按钮 (2/3)' }});
+assert.deepStrictEqual(computeLabel(beatsFallback, 3), {{ hidden: true, text: '' }});
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "cta_align.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"CTA alignment test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_15_static_diagrams_helper_and_card_wiring(self) -> None:
+        svg_a = "<svg viewBox='0 0 100 50'><circle cx='50' cy='25' r='10'/></svg>"
+        svg_b = "<svg viewBox='0 0 80 40'><rect x='5' y='5' width='70' height='30'/></svg>"
+
+        # Helper accepts bare string, dict, or list
+        bare = study.render_diagrams(svg_a)
+        self.assertIn('<details class="diagram-fold" open>', bare)
+        self.assertIn("🖼️ 示意图", bare)
+        self.assertIn(svg_a, bare)
+
+        closed_dict = study.render_diagrams(
+            {"title": "受力图", "caption": "注意摩擦力方向", "svg": svg_b, "default_open": False}
+        )
+        self.assertIn('<details class="diagram-fold">', closed_dict)
+        self.assertNotIn(" open>", closed_dict)
+        self.assertIn("示意图 · 受力图", closed_dict)
+        self.assertIn("注意摩擦力方向", closed_dict)
+
+        non_collapsible = study.render_diagrams(
+            {"title": "常驻图", "svg": svg_a, "collapsible": False}
+        )
+        self.assertNotIn("<details", non_collapsible)
+        self.assertIn('<figure class="card-diagram"', non_collapsible)
+        self.assertIn("常驻图", non_collapsible)
+
+        self.assertEqual(study.render_diagrams(None), "")
+        self.assertEqual(study.render_diagrams([]), "")
+
+        lesson = {
+            "kind": "day",
+            "doc_id": "issue-15-diagrams",
+            "title": "静态示意图集成测试",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "图形辅助",
+                    "explanation": [
+                        {
+                            "title": "概念卡带图",
+                            "board": [
+                                {"label": "板书块1", "content": "公式内容", "diagram": {"title": "板书图", "svg": svg_a}}
+                            ],
+                            "diagram": {"title": "概念卡图", "svg": svg_b},
+                            "dialogue": [{"role": "teacher", "text": "看左边示意图。"}],
+                        }
+                    ],
+                    "pitfalls": [
+                        {
+                            "title": "避坑带图",
+                            "trap": "误区",
+                            "fix": "铁律",
+                            "diagram": {"title": "避坑图", "svg": svg_a},
+                        }
+                    ],
+                    "quick_checks": [
+                        {
+                            "id": "QC1",
+                            "title": "快检带图",
+                            "prompt": "判断趋势",
+                            "diagram": {"title": "快检图", "svg": svg_b},
+                            "options": ["A", "B"],
+                            "answer": 0,
+                            "explanation": "解析",
+                        }
+                    ],
+                    "examples": [
+                        {
+                            "id": "E1",
+                            "title": "例题带图",
+                            "prompt": "例题题干",
+                            "diagram": {"title": "例题图", "svg": svg_a},
+                            "steps": [
+                                {"board": "第1步板书", "talk": "第1步讲解", "diagram": {"title": "步骤图", "svg": svg_b}}
+                            ],
+                        }
+                    ],
+                    "exercises": [
+                        {
+                            "id": "Q1",
+                            "type": "建模题",
+                            "prompt": "题干不含图，请自行画图分析。",
+                            "diagram": {"title": "可选题干提示图", "svg": svg_a},
+                            "solution": "文字解析",
+                            "solution_diagram": {"title": "解答草图", "svg": svg_b},
+                        },
+                        {
+                            "id": "Q2",
+                            "type": "纯图答案题",
+                            "prompt": "只提供解答图。",
+                            "solution_diagram": svg_a,
+                        },
+                    ],
+                }
+            ],
+            "mixed_exercises": [
+                {
+                    "id": "M1",
+                    "type": "综合题",
+                    "prompt": "综合题干",
+                    "diagram": {"title": "综合展开图", "svg": svg_a, "default_open": True},
+                    "solution": "综合解析",
+                    "solution_diagram": {"title": "综合解答图", "svg": svg_b},
+                }
+            ],
+        }
+        swipe_out = swipe.render_day_swipe_html(lesson)
+        classic_out = study.build_html("day", lesson)
+
+        for title in ("板书图", "概念卡图", "避坑图", "快检图", "例题图", "步骤图", "可选题干提示图", "解答草图", "综合展开图", "综合解答图"):
+            self.assertIn(title, swipe_out)
+
+        # Prompt diagram on exercise defaults collapsed unless opted in
+        self.assertIn('<details class="diagram-fold"><summary><span class="diagram-summary-label">🖼️ 示意图 · 可选题干提示图</span>', swipe_out)
+        self.assertIn('<details class="diagram-fold" open><summary><span class="diagram-summary-label">🖼️ 示意图 · 综合展开图</span>', swipe_out)
+        # Quick-check diagram defaults collapsed
+        self.assertIn('<details class="diagram-fold"><summary><span class="diagram-summary-label">🖼️ 示意图 · 快检图</span>', swipe_out)
+        # Solution diagram appears inside solution-fold (including when solution text is omitted)
+        self.assertIn("解答草图", swipe_out.split('data-ex-id="Q1"', 1)[1].split("solution-fold", 1)[1])
+        self.assertIn('data-ex-id="Q2"', swipe_out)
+        self.assertIn("solution-fold", swipe_out.split('data-ex-id="Q2"', 1)[1].split("</article>", 1)[0])
+
+        # Classic renderer also wires diagrams on pitfalls, examples, steps, and exercises
+        for title in ("避坑图", "例题图", "步骤图", "可选题干提示图", "解答草图", "综合展开图", "综合解答图"):
+            self.assertIn(title, classic_out)
+
+        # Overview CSS keeps diagrams unclipped
+        self.assertIn("body.overview-mode .diagram-fold", swipe_out)
+        check_inline_js(swipe_out)
+        check_inline_js(classic_out)
+
+        # Legacy JSON without any diagrams renders cleanly without diagram-fold markup
+        legacy = {
+            "kind": "day",
+            "doc_id": "legacy-no-diagram",
+            "title": "无图旧课程",
+            "units": [
+                {
+                    "id": "u1",
+                    "title": "基础",
+                    "explanation": ["**定义**：无图课程"],
+                    "exercises": [{"id": "L1", "prompt": "无图练习", "solution": "无图解析"}],
+                }
+            ],
+        }
+        legacy_out = swipe.render_day_swipe_html(legacy)
+        self.assertNotIn('<details class="diagram-fold"', legacy_out)
+        check_inline_js(legacy_out)
+
+    def test_issue_15_example_lesson_includes_theme_aware_diagrams(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        self.assertIn("可去间断 vs 连续对比", out)
+        self.assertIn("k(x) = |x-1|/(x-1) 在 x=1 处的阶跃图", out)
+        self.assertIn('<details class="diagram-fold"', out)
+        self.assertIn("var(--accent)", out)
+        check_inline_js(out)
+
+    def test_issue_16_four_state_exercise_self_eval(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        swipe_out = swipe.render_day_swipe_html(data)
+        classic_out = study.build_html("day", data)
+
+        expected = ("独立做对", "看提示做对", "提示后无思路", "做错")
+        for label, html_text in (("swipe", swipe_out), ("classic", classic_out)):
+            for state_lbl in expected:
+                self.assertIn(f'data-eval="{state_lbl}"', html_text, f"Missing {state_lbl} in {label}")
+                self.assertIn(f'.eval-btn[data-eval="{state_lbl}"].active', html_text, f"Missing CSS for {state_lbl} in {label}")
+            # Old 3-state button label must no longer be rendered as an active eval button
+            self.assertNotIn('data-eval="卡壳/做错"', html_text, f"Legacy button still present in {label}")
+            self.assertIn("自评统计：独立做对 ", html_text, f"Missing 4-state export summary in {label}")
+            check_inline_js(html_text)
+
+        # Swipe-specific markers: review breakdown, overview badge, SFX mapping
+        for marker in (
+            'id="review-eval-breakdown"',
+            'id="eval-count-ok"',
+            'id="eval-count-hint"',
+            'id="eval-count-stuck"',
+            'id="eval-count-wrong"',
+            "body.overview-mode .ex-eval-badge[data-state]",
+            "else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);",
+            "val === '提示后无思路' || val === '做错' || val === '卡壳/做错'",
+        ):
+            self.assertIn(marker, swipe_out, f"Missing swipe marker: {marker}")
+
+        # Classic progress text includes all 4 states
+        self.assertIn("提示后无思路 ${c.stuck}｜做错 ${c.wrong}", classic_out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        fn_wrong = re.search(r"(function isEvalWrong\(val\) \{[\s\S]*?\n  \})", swipe_out)
+        fn_count = re.search(r"(function countEvalStates\(cardsList, evalsMap\) \{[\s\S]*?\n  \})", swipe_out)
+        self.assertIsNotNone(fn_wrong)
+        self.assertIsNotNone(fn_count)
+        harness = f"""
+const assert = require('assert');
+{fn_wrong.group(1)}
+{fn_count.group(1)}
+
+assert.strictEqual(isEvalWrong('独立做对'), false);
+assert.strictEqual(isEvalWrong('看提示做对'), false);
+assert.strictEqual(isEvalWrong('提示后无思路'), true);
+assert.strictEqual(isEvalWrong('做错'), true);
+assert.strictEqual(isEvalWrong('卡壳/做错'), true); // legacy localStorage compat
+assert.strictEqual(isEvalWrong(''), false);
+
+const cards = [
+  {{ dataset: {{ exId: 'Q1' }} }},
+  {{ dataset: {{ exId: 'Q2' }} }},
+  {{ dataset: {{ exId: 'Q3' }} }},
+  {{ dataset: {{ exId: 'Q4' }} }},
+  {{ dataset: {{ exId: 'Q5' }} }},
+];
+const counts = countEvalStates(cards, {{
+  Q1: '独立做对',
+  Q2: '看提示做对',
+  Q3: '提示后无思路',
+  Q4: '做错',
+}});
+assert.deepStrictEqual(counts, {{ ok: 1, hint: 1, stuck: 1, wrong: 1, pending: 1 }});
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "eval_4state.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"4-state eval test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_17_palettes_tokens_precedence_and_contrast(self) -> None:
+        required_tokens = {
+            "bg",
+            "surface",
+            "surface-soft",
+            "surface-card",
+            "surface-elevated",
+            "surface-inset",
+            "board-bg",
+            "board-dot",
+            "border",
+            "text",
+            "muted",
+            "accent",
+            "accent-strong",
+            "accent-soft",
+            "warn",
+            "warn-soft",
+            "callout-warn-bg",
+            "amber",
+            "amber-soft",
+            "pill-subtle-bg",
+            "solution-summary",
+            "cloze-bg",
+            "cloze-border",
+            "shadow",
+            "shadow-active",
+        }
+        expected_ids = ["forest", "parchment", "mist", "plum", "crisp"]
+        self.assertEqual(study.PALETTE_IDS, expected_ids)
+
+        css = study.CSS
+        self.assertIn(':root,\n:root[data-palette="forest"]', css)
+        self.assertIn(':root[data-theme="dark"],\n:root[data-theme="dark"][data-palette="forest"]', css)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", css)
+
+        # Ensure swipe CSS does not re-declare --board-bg / --board-dot and clobber palette overrides
+        self.assertNotIn("--board-bg:", swipe.SWIPE_CSS)
+        self.assertNotIn("--board-dot:", swipe.SWIPE_CSS)
+
+        def parse_rgb(hex_val: str) -> tuple[int, int, int]:
+            h = hex_val.lstrip("#")
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+        def lum(rgb: tuple[int, int, int]) -> float:
+            def ch(v: int) -> float:
+                x = v / 255.0
+                return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+            return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
+
+        def contrast(c1: str, c2: str) -> float:
+            l1, l2 = lum(parse_rgb(c1)), lum(parse_rgb(c2))
+            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+        anchors = {
+            "parchment": ("#FBF6EC", "#6B5335", "#191511", "#D1A774"),
+            "mist": ("#F4F7FA", "#2F5577", "#131820", "#78AED9"),
+            "plum": ("#F8F5F8", "#624368", "#19151C", "#B991C7"),
+            "crisp": ("#F6F7F8", "#1D4D3D", "#101214", "#6CC9A1"),
+        }
+        for pal in study.PALETTES:
+            pid = pal["id"]
+            self.assertIn(f':root[data-palette="{pid}"]', css)
+            self.assertIn(f':root[data-theme="dark"][data-palette="{pid}"]', css)
+            for mode in ("light", "dark"):
+                tokens = pal[mode]
+                missing = required_tokens - set(tokens.keys())
+                self.assertEqual(missing, set(), f"{pid}/{mode} missing tokens: {missing}")
+                self.assertGreaterEqual(contrast(tokens["text"], tokens["bg"]), 4.5, f"{pid}/{mode} text/bg")
+                self.assertGreaterEqual(contrast(tokens["muted"], tokens["surface"]), 4.5, f"{pid}/{mode} muted/surface")
+                self.assertGreaterEqual(contrast(tokens["accent"], tokens["surface"]), 4.5, f"{pid}/{mode} accent/surface")
+                if mode == "dark":
+                    for k in ("accent", "warn", "amber"):
+                        self.assertGreaterEqual(
+                            contrast("#102018", tokens[k]), 4.5, f"{pid}/dark #102018 on {k}"
+                        )
+            if pid in anchors:
+                l_bg, l_acc, d_bg, d_acc = anchors[pid]
+                self.assertEqual(pal["light"]["bg"], l_bg)
+                self.assertEqual(pal["light"]["accent"], l_acc)
+                self.assertEqual(pal["dark"]["bg"], d_bg)
+                self.assertEqual(pal["dark"]["accent"], d_acc)
+
+    def test_issue_17_palette_picker_markup_on_all_non_swipe_pages(self) -> None:
+        for kind in ("knowledge", "plan", "errors", "day"):
+            out = study.build_html(kind, study.SCHEMAS[kind])
+            self.assertIn("data-palette-control", out, f"{kind} missing data-palette-control")
+            self.assertIn("data-palette-toggle", out, f"{kind} missing data-palette-toggle")
+            self.assertIn("data-palette-popover", out, f"{kind} missing data-palette-popover")
+            self.assertIn("data-theme-toggle", out, f"{kind} missing data-theme-toggle")
+            for pid in ("forest", "parchment", "mist", "plum", "crisp"):
+                self.assertIn(f'data-palette-option="{pid}"', out, f"{kind} missing option {pid}")
+            self.assertIn("swipe-review:palette", out)
+            self.assertIn("window.SWIPE_PALETTES", out)
+            self.assertIn("window.getSwipePalette", out)
+            self.assertIn("window.applySwipePalette", out)
+            check_inline_js(out)
+
+        # Swipe deck also exposes the palette CSS & runtime API without touching topbar markup
+        swipe_out = swipe.render_day_swipe_html(
+            json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        )
+        for pid in ("forest", "parchment", "mist", "plum", "crisp"):
+            self.assertIn(f':root[data-palette="{pid}"]', swipe_out)
+            self.assertIn(f':root[data-theme="dark"][data-palette="{pid}"]', swipe_out)
+        self.assertIn("window.SWIPE_PALETTES", swipe_out)
+        self.assertIn("window.getSwipePalette", swipe_out)
+        self.assertIn("window.applySwipePalette", swipe_out)
+        check_inline_js(swipe_out)
+
+    def test_issue_17_palette_runtime_and_fouc_behavior(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        html_text = study.build_html("knowledge", study.SCHEMAS["knowledge"])
+        scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)</script>", html_text)
+        self.assertGreaterEqual(len(scripts), 2)
+        head_script = scripts[0]
+        main_script = scripts[1]
+
+        # Extract palette helper block from main script
+        helper_match = re.search(
+            r"(const PALETTE_STORAGE_KEY = 'swipe-review:palette';[\s\S]*?window\.applySwipePalette = function\(palette\) \{[\s\S]*?\};)",
+            main_script,
+        )
+        self.assertIsNotNone(helper_match, "Expected palette helper block in main script")
+
+        # Extract DOMContentLoaded palette popover wiring block
+        dom_match = re.search(
+            r"(const activePalette = window\.getSwipePalette\(\);[\s\S]*?if \(openCtrl\) closePalettePopovers\(openCtrl\);\s*\}\);)",
+            main_script,
+        )
+        self.assertIsNotNone(dom_match, "Expected palette popover wiring in DOMContentLoaded")
+
+        harness = f"""
+const assert = require('assert');
+const vm = require('vm');
+
+function makeClassList() {{
+  const set = new Set();
+  return {{
+    add: c => set.add(c),
+    remove: c => set.delete(c),
+    toggle: (c, force) => {{
+      const has = set.has(c);
+      const next = force === undefined ? !has : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    }},
+    contains: c => set.has(c),
+  }};
+}}
+
+function makeStorage(initial = {{}}, shouldThrow = false) {{
+  const map = new Map(Object.entries(initial));
+  return {{
+    getItem: k => {{ if (shouldThrow) throw new Error('blocked'); return map.has(k) ? map.get(k) : null; }},
+    setItem: (k, v) => {{ if (shouldThrow) throw new Error('blocked'); map.set(k, String(v)); }},
+    _dump: () => Object.fromEntries(map.entries()),
+  }};
+}}
+
+// 1) Head anti-FOUC script validation
+for (const [saved, expected] of [
+  [null, 'forest'],
+  ['parchment', 'parchment'],
+  ['mist', 'mist'],
+  ['plum', 'plum'],
+  ['crisp', 'crisp'],
+  ['forest', 'forest'],
+  ['neon-invalid', 'forest'],
+  ['', 'forest'],
+]) {{
+  const docEl = {{ dataset: {{}} }};
+  const storage = makeStorage(saved === null ? {{}} : {{ 'swipe-review:palette': saved }});
+  vm.runInNewContext({json.dumps(head_script)}, {{
+    localStorage: storage,
+    document: {{ documentElement: docEl }},
+    window: {{ matchMedia: () => ({{ matches: false }}) }},
+  }});
+  assert.strictEqual(docEl.dataset.palette, expected, 'anti-FOUC failed for ' + saved);
+}}
+
+// Head anti-FOUC tolerates throwing localStorage
+{{
+  const docEl = {{ dataset: {{}} }};
+  vm.runInNewContext({json.dumps(head_script)}, {{
+    localStorage: makeStorage({{}}, true),
+    document: {{ documentElement: docEl }},
+    window: {{ matchMedia: () => ({{ matches: false }}) }},
+  }});
+  assert.strictEqual(docEl.dataset.palette, undefined);
+}}
+
+// 2) Runtime API + popover interaction
+const docListeners = {{}};
+const makeBtn = (pid) => {{
+  const attrs = {{}};
+  const listeners = {{}};
+  return {{
+    dataset: {{ paletteOption: pid }},
+    classList: makeClassList(),
+    attrs,
+    setAttribute: (k, v) => {{ attrs[k] = String(v); }},
+    getAttribute: (k) => attrs[k],
+    addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    trigger: (t, ev) => (listeners[t] || []).forEach(fn => fn(ev || {{ stopPropagation() {{}} }})),
+  }};
+}};
+const optionBtns = ['forest', 'parchment', 'mist', 'plum', 'crisp'].map(makeBtn);
+const popAttrs = {{}};
+const pop = {{
+  hidden: true,
+  classList: makeClassList(),
+  getBoundingClientRect: () => ({{ left: 100 }}),
+}};
+let focused = false;
+const toggleListeners = {{}};
+const toggle = {{
+  attrs: {{}},
+  setAttribute: (k, v) => {{ toggle.attrs[k] = String(v); }},
+  getAttribute: (k) => toggle.attrs[k],
+  focus: () => {{ focused = true; }},
+  addEventListener: (t, fn) => {{ (toggleListeners[t] = toggleListeners[t] || []).push(fn); }},
+  trigger: (t, ev) => (toggleListeners[t] || []).forEach(fn => fn(ev || {{ stopPropagation() {{}} }})),
+}};
+const ctrl = {{
+  querySelector: sel => sel === '[data-palette-popover]' ? pop : (sel === '[data-palette-toggle]' ? toggle : null),
+  querySelectorAll: sel => sel === '[data-palette-option]' ? optionBtns : [],
+}};
+const docEl = {{ dataset: {{}} }};
+const storage = makeStorage();
+const ctx = {{
+  window: {{}},
+  localStorage: storage,
+  document: {{
+    documentElement: docEl,
+    querySelectorAll: sel => {{
+      if (sel === '[data-palette-option]') return optionBtns;
+      if (sel === '[data-palette-control]') return [ctrl];
+      return [];
+    }},
+    addEventListener: (t, fn) => {{ (docListeners[t] = docListeners[t] || []).push(fn); }},
+  }},
+}};
+vm.runInNewContext({json.dumps(helper_match.group(1))} + '\\n' + {json.dumps(dom_match.group(1))}, ctx);
+
+// Check SWIPE_PALETTES contract
+const palettes = JSON.parse(JSON.stringify(ctx.window.SWIPE_PALETTES));
+assert.strictEqual(palettes.length, 5);
+assert.deepStrictEqual(palettes.map(p => p.id), ['forest', 'parchment', 'mist', 'plum', 'crisp']);
+for (const p of palettes) {{
+  assert.deepStrictEqual(Object.keys(p).sort(), ['darkSwatch', 'id', 'label', 'lightSwatch']);
+  assert.match(p.lightSwatch, /^#[0-9A-Fa-f]{{6}}$/);
+  assert.match(p.darkSwatch, /^#[0-9A-Fa-f]{{6}}$/);
+}}
+
+// Default state
+assert.strictEqual(ctx.window.getSwipePalette(), 'forest');
+assert.strictEqual(docEl.dataset.palette, 'forest');
+assert.strictEqual(optionBtns[0].attrs['aria-pressed'], 'true');
+assert.strictEqual(optionBtns[0].classList.contains('active'), true);
+
+// Apply valid palette
+assert.strictEqual(ctx.window.applySwipePalette('mist'), 'mist');
+assert.strictEqual(docEl.dataset.palette, 'mist');
+assert.strictEqual(storage._dump()['swipe-review:palette'], 'mist');
+assert.strictEqual(ctx.window.getSwipePalette(), 'mist');
+assert.strictEqual(optionBtns[2].attrs['aria-pressed'], 'true');
+assert.strictEqual(optionBtns[2].classList.contains('active'), true);
+assert.strictEqual(optionBtns[0].attrs['aria-pressed'], 'false');
+
+// Apply invalid palette -> falls back to forest
+assert.strictEqual(ctx.window.applySwipePalette('invalid'), 'forest');
+assert.strictEqual(docEl.dataset.palette, 'forest');
+assert.strictEqual(storage._dump()['swipe-review:palette'], 'forest');
+
+// Popover toggle open + option click closes & returns focus
+focused = false;
+toggle.trigger('click');
+assert.strictEqual(pop.hidden, false);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'true');
+optionBtns[3].trigger('click'); // plum
+assert.strictEqual(docEl.dataset.palette, 'plum');
+assert.strictEqual(pop.hidden, true);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'false');
+assert.strictEqual(focused, true);
+
+// Popover open + Escape closes & returns focus
+focused = false;
+toggle.trigger('click');
+assert.strictEqual(pop.hidden, false);
+(docListeners.keydown || []).forEach(fn => fn({{ key: 'Escape' }}));
+assert.strictEqual(pop.hidden, true);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'false');
+assert.strictEqual(focused, true);
+
+// Popover open + outside click closes
+toggle.trigger('click');
+assert.strictEqual(pop.hidden, false);
+(docListeners.click || []).forEach(fn => fn({{ target: {{ closest: () => null }} }}));
+assert.strictEqual(pop.hidden, true);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'false');
+
+// Verify getSwipePalette reads validated localStorage if dataset.palette is unset/invalid
+docEl.dataset.palette = 'bogus';
+storage.setItem('swipe-review:palette', 'crisp');
+assert.strictEqual(ctx.window.getSwipePalette(), 'crisp');
+storage.setItem('swipe-review:palette', 'also-bogus');
+assert.strictEqual(ctx.window.getSwipePalette(), 'forest');
+
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "palette_runtime.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"Palette runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_18_unified_settings_menu_and_preferences(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        # Topbar keeps only 目录, 展开全部, timer control, and single ⚙ 设置 button
+        topbar = out.split('<header class="swipe-topbar">', 1)[1].split("</header>", 1)[0]
+        self.assertIn('id="open-toc-btn"', topbar)
+        self.assertIn('id="toggle-overview-btn"', topbar)
+        self.assertIn('id="timer-control"', topbar)
+        self.assertIn('id="settings-toggle-btn"', topbar)
+        self.assertIn('id="settings-popover"', topbar)
+        self.assertNotIn('id="sound-toggle-btn"', topbar)
+        self.assertNotIn("data-theme-toggle", topbar)
+
+        # Settings popover structure & controls across all 3 sections
+        for marker in (
+            'role="dialog" aria-label="偏好设置"',
+            "max-height: min(76dvh, 560px);",
+            "外观显示",
+            "音效与专注提醒",
+            "输入与学习辅助",
+            'data-theme-option="light"',
+            'data-theme-option="dark"',
+            'id="settings-palette-grid"',
+            'data-math-mode-option="typst"',
+            'data-math-mode-option="latex"',
+            'id="settings-show-timer-btn"',
+            'role="switch"',
+            'id="settings-timer-hint"',
+            'data-cloze-default-option="hidden"',
+            'data-cloze-default-option="revealed"',
+            "swipe-review:show-timer",
+            "swipe-review:cloze-default",
+            "swipe-review:math-input-mode",
+            "window.SWIPE_PALETTES",
+            "window.applySwipePalette",
+        ):
+            self.assertIn(marker, out, f"Missing Issue #18 marker: {marker}")
+
+        for pid in ("forest", "parchment", "mist", "plum", "crisp"):
+            self.assertIn(f'data-palette-option="{pid}"', topbar)
+
+        rm_all = "\n".join(
+            part.split("}\n}", 1)[0]
+            for part in out.split("@media (prefers-reduced-motion: reduce)")[1:]
+        )
+        for sel in (
+            ".settings-toggle-btn",
+            ".settings-seg-btn",
+            ".settings-palette-btn",
+            ".settings-switch",
+            ".settings-switch-thumb",
+        ):
+            self.assertIn(sel, rm_all, f"Missing reduced-motion reset for {sel}")
+
+        # Node runtime behavior tests for new preference controllers + keydown guard
+        if shutil.which("node"):
+            fn_show = re.search(r"function normalizeShowTimerPref\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_cloze = re.search(r"function normalizeClozeDefault\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_sync_timer = re.search(r"function isTimerBusy\(\) \{[\s\S]*?\n  function syncTimerVisibilityUi\(\) \{[\s\S]*?\n  \}", out)
+            fn_math = re.search(r"function syncMathModeOptionButtons\(mode\) \{[\s\S]*?\n  \}\n  function applyGlobalMathMode\(mode, persist = true\) \{[\s\S]*?\n  \}", out)
+            fn_apply_cloze = re.search(r"function applyClozeDefault\(mode, persist = true\) \{[\s\S]*?\n  \}", out)
+            self.assertIsNotNone(fn_show)
+            self.assertIsNotNone(fn_cloze)
+            self.assertIsNotNone(fn_sync_timer)
+            self.assertIsNotNone(fn_math)
+            self.assertIsNotNone(fn_apply_cloze)
+
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "const SHOW_TIMER_KEY = 'swipe-review:show-timer';",
+                "const CLOZE_DEFAULT_KEY = 'swipe-review:cloze-default';",
+                "const storage = {};",
+                "const localStorage = { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } };",
+                "const makeBtn = (dataset = {}) => ({",
+                "  dataset, attrs: {}, classes: new Set(), textContent: '',",
+                "  classList: { toggle(n, f) { if (f) this._s.add(n); else this._s.delete(n); } },",
+                "  setAttribute(k, v) { this.attrs[k] = String(v); },",
+                "});",
+                fn_show.group(0),
+                fn_cloze.group(0),
+                "assert.strictEqual(normalizeShowTimerPref(null), true);",
+                "assert.strictEqual(normalizeShowTimerPref('true'), true);",
+                "assert.strictEqual(normalizeShowTimerPref('false'), false);",
+                "assert.strictEqual(normalizeShowTimerPref('off'), false);",
+                "assert.strictEqual(normalizeShowTimerPref('0'), false);",
+                "assert.strictEqual(normalizeClozeDefault(null), 'hidden');",
+                "assert.strictEqual(normalizeClozeDefault('revealed'), 'revealed');",
+                "assert.strictEqual(normalizeClozeDefault('bad'), 'hidden');",
+                # Timer visibility controller
+                "let showTimerPref = true;",
+                "let timerState = { status: 'idle' };",
+                "const timerControl = { hidden: false };",
+                "let timerClosed = 0;",
+                "const closeTimerPopover = () => { timerClosed += 1; };",
+                "const settingsShowTimerBtn = makeBtn(); settingsShowTimerBtn.classList._s = settingsShowTimerBtn.classes;",
+                "const settingsTimerHint = { hidden: true, textContent: '' };",
+                fn_sync_timer.group(0),
+                "showTimerPref = false; syncTimerVisibilityUi();",
+                "assert.strictEqual(timerControl.hidden, true);",
+                "assert.strictEqual(timerClosed, 1);",
+                "assert.strictEqual(settingsShowTimerBtn.attrs['aria-checked'], 'false');",
+                "assert.strictEqual(settingsTimerHint.hidden, true);",
+                "timerState.status = 'running'; syncTimerVisibilityUi();",
+                "assert.strictEqual(timerControl.hidden, false, 'busy timer stays visible even when pref is off');",
+                "assert.strictEqual(settingsTimerHint.hidden, false);",
+                "assert.match(settingsTimerHint.textContent, /计时中/);",
+                "timerState.status = 'idle'; syncTimerVisibilityUi();",
+                "assert.strictEqual(timerControl.hidden, true, 'idle timer hides once reset');",
+                "assert.strictEqual(settingsTimerHint.hidden, true);",
+                # Global math input mode sync respects per-card override
+                "let savedMath = 'typst';",
+                "const setPreferredMathMode = m => { savedMath = m; };",
+                "const mathModeOptionBtns = [makeBtn({ mathModeOption: 'typst' }), makeBtn({ mathModeOption: 'latex' })];",
+                "mathModeOptionBtns.forEach(b => { b.classList._s = b.classes; });",
+                "const applied = {};",
+                "const state = { modes: { ex2: 'image' } };",
+                "const exCards = [",
+                "  { dataset: { exId: 'ex1' }, _applyAnswerMode: m => { applied.ex1 = m; } },",
+                "  { dataset: { exId: 'ex2' }, _applyAnswerMode: m => { applied.ex2 = m; } },",
+                "];",
+                fn_math.group(0),
+                "applyGlobalMathMode('latex', true);",
+                "assert.strictEqual(savedMath, 'latex');",
+                "assert.strictEqual(applied.ex1, 'latex');",
+                "assert.strictEqual(applied.ex2, undefined, 'manual per-card override must not be clobbered');",
+                "assert.strictEqual(mathModeOptionBtns[1].attrs['aria-pressed'], 'true');",
+                "assert.strictEqual(mathModeOptionBtns[0].attrs['aria-pressed'], 'false');",
+                # Default cloze mode sync + persistence
+                "const chips = [{ dataset: { revealed: 'false' } }, { dataset: { revealed: 'false' } }];",
+                "const toggles = [{ dataset: { revealedAll: 'false' }, textContent: '揭晓全部挖空' }];",
+                "const clozeDefaultBtns = [makeBtn({ clozeDefaultOption: 'hidden' }), makeBtn({ clozeDefaultOption: 'revealed' })];",
+                "clozeDefaultBtns.forEach(b => { b.classList._s = b.classes; });",
+                "const document = { querySelectorAll: sel => sel === '.cloze-chip' ? chips : (sel === '.card-cloze-toggle' ? toggles : []) };",
+                fn_apply_cloze.group(0),
+                "applyClozeDefault('revealed', true);",
+                "assert.strictEqual(storage[CLOZE_DEFAULT_KEY], 'revealed');",
+                "assert.deepStrictEqual(chips.map(c => c.dataset.revealed), ['true', 'true']);",
+                "assert.strictEqual(toggles[0].dataset.revealedAll, 'true');",
+                "assert.strictEqual(toggles[0].textContent, '重新遮罩挖空');",
+                "assert.strictEqual(clozeDefaultBtns[1].attrs['aria-pressed'], 'true');",
+                "applyClozeDefault('hidden', true);",
+                "assert.strictEqual(storage[CLOZE_DEFAULT_KEY], 'hidden');",
+                "assert.deepStrictEqual(chips.map(c => c.dataset.revealed), ['false', 'false']);",
+                "assert.strictEqual(toggles[0].textContent, '揭晓全部挖空');",
+                "console.log('Issue #18 unified settings checks passed');",
+            ])
+            proc = run_node_script(harness, "settings_issue18_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issue #18 settings test failed:\n{proc.stdout}\n{proc.stderr}")
+
+        # Verify keydown guard blocks Arrow/Space when #settings-popover or #timer-popover is open/focused
+        self.assertIn("settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement))", out)
+        self.assertIn("timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement))", out)
 
 
 if __name__ == "__main__":

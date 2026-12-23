@@ -35,17 +35,11 @@ SWIPE_CSS = r"""
   --topbar-h: 58px;
   --segbar-h: 20px;
   --dock-h: 64px;
-  --board-bg: #FCFBF8;
-  --board-dot: rgba(47, 82, 65, 0.11);
   --viewport-max-w: 1640px;
   --peek-inset: 144px;
   --card-gap: 18px;
   --card-w: calc(min(100vw, var(--viewport-max-w)) - var(--peek-inset));
   --stage-h: calc(100dvh - var(--topbar-h) - var(--segbar-h) - var(--dock-h));
-}
-:root[data-theme="dark"] {
-  --board-bg: #171D1A;
-  --board-dot: rgba(140, 198, 165, 0.12);
 }
 @media (max-width: 1024px) {
   :root {
@@ -157,10 +151,228 @@ body.swipe-deck-mode.overview-mode {
   color: #fff;
 }
 :root[data-theme="dark"] .topbar-btn.active { color: #102018; }
+.settings-control,
 .sound-control {
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+}
+.settings-toggle-btn {
+  gap: 5px;
+  position: relative;
+}
+.settings-toggle-btn.has-idle-remind::after,
+.sound-toggle-btn.has-idle-remind::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--surface-elevated);
+}
+.settings-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: min(326px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
+  max-height: min(76dvh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-active);
+}
+.settings-popover[hidden],
+.sound-popover[hidden],
+.settings-timer-hint[hidden],
+.timer-control[hidden],
+.idle-reminder-toast[hidden] { display: none; }
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.settings-close-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.settings-close-btn:hover {
+  color: var(--accent);
+  background: var(--surface-soft);
+  border-color: var(--border);
+}
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.settings-section:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+.settings-section-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  user-select: none;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.settings-row-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  user-select: none;
+}
+.settings-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+.settings-seg-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: inherit;
+  line-height: 1.45;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.settings-seg-btn:hover { color: var(--accent); }
+.settings-seg-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+:root[data-theme="dark"] .settings-seg-btn.active { color: #102018; }
+.settings-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.settings-palette-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.settings-palette-btn:hover { border-color: var(--accent); color: var(--accent); }
+.settings-palette-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.settings-palette-btn .palette-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-palette-btn .palette-check {
+  font-size: 0.72rem;
+  opacity: 0;
+}
+.settings-palette-btn.active .palette-check { opacity: 1; }
+.settings-switch-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.settings-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-inset);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.settings-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  transform: translateX(0);
+  transition: transform 0.16s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.settings-switch.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.settings-switch.active .settings-switch-thumb {
+  transform: translateX(18px);
+  border-color: transparent;
+}
+.settings-timer-hint {
+  font-size: 0.7rem;
+  color: var(--amber);
+  line-height: 1.3;
+  text-align: right;
 }
 .sound-popover {
   position: absolute;
@@ -181,23 +393,27 @@ body.swipe-deck-mode.overview-mode {
   box-shadow: var(--shadow-active);
   white-space: nowrap;
 }
-.sound-popover[hidden],
-.idle-reminder-toast[hidden] { display: none; }
 .sound-popover-row {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
 }
+.sound-popover-row .sound-volume-slider {
+  flex: 1;
+  min-width: 96px;
+  width: auto;
+}
 .idle-reminder-row {
-  border-top: 1px solid var(--border);
-  padding-top: 7px;
+  padding-top: 2px;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 .idle-reminder-label {
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--muted);
+  white-space: nowrap;
   user-select: none;
 }
 .idle-opt-group {
@@ -321,17 +537,6 @@ body.swipe-deck-mode.overview-mode {
   background: var(--surface-soft);
 }
 .sound-toggle-btn.has-idle-remind { position: relative; }
-.sound-toggle-btn.has-idle-remind::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  right: 3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1.5px var(--surface-elevated);
-}
 .idle-reminder-toast {
   position: fixed;
   left: 12px;
@@ -802,6 +1007,14 @@ html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
     right: 10px;
     left: auto;
     width: min(280px, calc(100vw - 20px));
+  }
+  .settings-popover {
+    position: fixed;
+    top: calc(var(--topbar-h) + 6px);
+    right: 10px;
+    left: auto;
+    width: min(326px, calc(100vw - 20px));
+    max-height: min(76dvh, calc(100dvh - var(--topbar-h) - 18px));
   }
   .timer-alert-banner {
     right: 10px;
@@ -1642,6 +1855,75 @@ html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
 }
 .stat-tile.is-amber .stat-num { color: var(--amber); }
 .stat-label { font-size: 0.8rem; color: var(--muted); }
+.review-eval-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.eval-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.eval-chip.is-ok {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+}
+.eval-chip.is-hint {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.eval-chip.is-stuck {
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--warn) 58%, var(--amber)) 48%, transparent);
+  background: color-mix(in srgb, color-mix(in srgb, var(--warn) 58%, var(--amber)) 14%, var(--surface));
+  color: color-mix(in srgb, var(--warn) 62%, var(--amber));
+}
+.eval-chip.is-wrong {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  color: var(--warn);
+}
+.ex-eval-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  margin-left: auto;
+  border: 1px solid var(--border);
+}
+.ex-eval-badge[data-state="独立做对"] {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.ex-eval-badge[data-state="看提示做对"] {
+  background: var(--amber); border-color: var(--amber); color: #fff;
+}
+.ex-eval-badge[data-state="提示后无思路"] {
+  background: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  border-color: color-mix(in srgb, var(--warn) 58%, var(--amber));
+  color: #fff;
+}
+.ex-eval-badge[data-state="做错"] {
+  background: var(--warn); border-color: var(--warn); color: #fff;
+}
+:root[data-theme="dark"] .ex-eval-badge[data-state="独立做对"] { color: #102018; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="看提示做对"] { color: #241907; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="提示后无思路"] { color: #231109; }
+:root[data-theme="dark"] .ex-eval-badge[data-state="做错"] { color: #270e0c; }
+body.overview-mode .ex-eval-badge[data-state] {
+  display: inline-flex !important;
+}
 .review-stuck-box {
   padding: 13px 15px;
   border-radius: 12px;
@@ -1937,6 +2219,14 @@ body.overview-mode .board-pane,
 body.overview-mode .chat-pane {
   overflow: visible;
 }
+body.overview-mode .diagram-fold,
+body.overview-mode .card-diagram {
+  overflow: visible;
+}
+body.overview-mode .card-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
 body.overview-mode [data-beat-idx],
 body.overview-mode [data-board-step],
 body.overview-mode .step-row,
@@ -2081,6 +2371,8 @@ body.overview-mode .deck-segbar {
 
 @media (prefers-reduced-motion: reduce) {
   .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn,
+  .settings-toggle-btn, .settings-close-btn, .settings-seg-btn, .settings-palette-btn,
+  .settings-switch, .settings-switch-thumb,
   .idle-opt-btn, .sfx-preset-btn, .sound-style-summary, .sound-style-summary::after,
   .sound-style-reset-btn, .idle-toast-btn,
   .timer-mode-btn, .timer-preset-btn, .timer-action-btn, .timer-inline-btn {
@@ -2202,13 +2494,15 @@ def _normalize_board_blocks(raw: Any) -> list[dict[str, Any]]:
     for item in items:
         if isinstance(item, dict):
             content = _to_plain_text(item.get("content") or item.get("body") or item.get("text"))
-            if not content:
+            b_diagrams = base._collect_diagrams(item)
+            if not content and not b_diagrams:
                 continue
             out.append({
                 "label": str(item.get("label") or "").strip(),
                 "content": content,
                 "step": int(item["step"]) if item.get("step") is not None else None,
                 "accent": bool(item.get("accent", False)),
+                "diagrams": b_diagrams,
             })
         else:
             content = str(item).strip()
@@ -2279,10 +2573,13 @@ def _render_board_blocks_html(blocks: list[dict[str, Any]], *, has_sync_steps: b
             cls += " is-accent"
         step_attr = f' data-board-step="{b["step"]}"' if b.get("step") is not None else ""
         label_html = f'<div class="board-block-label">{html.escape(b["label"])}</div>' if b.get("label") else ""
+        body_html = f'<div class="sc-body">{base.render_rich_block(b["content"])}</div>' if b.get("content") else ""
+        diag_html = base.render_diagrams(b.get("diagrams"), default_open=True, default_title="示意图")
         parts.append(
             f'<div class="{cls}"{step_attr}>'
             f'{label_html}'
-            f'<div class="sc-body">{base.render_rich_block(b["content"])}</div>'
+            f'{body_html}'
+            f'{diag_html}'
             f'</div>'
         )
     return f'<div class="board-stack">{"".join(parts)}</div>'
@@ -2346,9 +2643,16 @@ def _render_dialogue_pane(
 
     controls_html = ""
     if is_prog:
+        init_idx = min(max(initial_shown, 1), total_b)
+        init_cta = (bubbles[init_idx - 1].get("cta") or "").strip() if init_idx >= 1 else ""
+        init_label = (
+            f"{init_cta} ({initial_shown}/{total_b})"
+            if init_cta
+            else f"继续听讲 ({initial_shown}/{total_b}) ↓"
+        )
         controls_html = (
             f'<div class="chat-controls">'
-            f'<button type="button" class="chat-next-btn" data-total="{total_b}" data-initial="{initial_shown}">继续听讲 ({initial_shown}/{total_b}) ↓</button>'
+            f'<button type="button" class="chat-next-btn" data-total="{total_b}" data-initial="{initial_shown}">{html.escape(init_label)}</button>'
             f'<button type="button" class="chat-done-hint" hidden>本页讲完啦，切下一张 →</button>'
             f'</div>'
         )
@@ -2391,6 +2695,17 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
         for idx, h in enumerate(hints, start=1)
     ]
     sol_html = base.render_rich_block(ex.get("solution"))
+    prompt_diagrams_html = base.render_diagrams(
+        base._collect_diagrams(ex, "diagram", "diagrams"),
+        default_open=False,
+        default_title="题干示意图",
+    )
+    sol_diagrams_html = base.render_diagrams(
+        base._collect_diagrams(ex, "solution_diagram", "solution_diagrams"),
+        default_open=True,
+        default_title="解答示意图",
+    )
+    sol_body = f"{sol_html}{sol_diagrams_html}"
     comp_html = (
         f'<div class="ex-compare"><strong>变式对照：</strong>{base.render_inline(str(ex["comparison"]))}</div>'
         if ex.get("comparison")
@@ -2398,13 +2713,13 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
     )
     eval_btns = "".join(
         f'<button type="button" class="eval-btn" data-eval="{base.esc_attr(lbl)}">{html.escape(lbl)}</button>'
-        for lbl in ["独立做对", "看提示做对", "卡壳/做错"]
+        for lbl in base.EXERCISE_EVAL_OPTIONS
     )
     src_pill = f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else ""
     sol_fold = (
         f'<details class="fold-sub solution-fold"><summary>展开逐步解析与答案</summary>'
-        f'<div class="fold-body">{sol_html}</div></details>'
-        if sol_html
+        f'<div class="fold-body">{sol_body}</div></details>'
+        if sol_body
         else ""
     )
 
@@ -2416,8 +2731,10 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
       <span class="badge-id">{html.escape(ex_id)}</span>
       <span class="pill">{html.escape(ex_type)}</span>
       {src_pill}
+      <span class="ex-eval-badge" data-eval-badge="{base.esc_attr(ex_id)}" hidden></span>
     </div>
     <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
+    {prompt_diagrams_html}
     {comp_html}
     <div class="ex-folds" style="margin-top:12px;">
       {"".join(hint_blocks)}
@@ -2674,9 +2991,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 raw_dlg_text = "\n".join(d["text"] for d in dialogue_list)
                 has_c = _has_cloze(raw_board_text) or _has_cloze(raw_dlg_text) or _has_cloze(c_takeaway)
                 has_sync = any(b.get("step") is not None for b in board_blocks)
+                c_diagrams_html = base.render_diagrams(
+                    base._collect_diagrams(item),
+                    default_open=True,
+                    default_title="示意图",
+                )
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(c_title)}</h2>'
                     + _render_board_blocks_html(board_blocks, has_sync_steps=has_sync)
+                    + c_diagrams_html
                     + (f'<div class="takeaway-bar">一句话记住：{base.render_inline(c_takeaway)}</div>' if c_takeaway else "")
                 )
                 extra_fold = _render_plain_fold(c_plain, c_analogy) if item.get("dialogue") else ""
@@ -2752,12 +3075,18 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     elif p_fix:
                         p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套左边黑板绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": "", "emoji": "🛡️"})
                 has_c = _has_cloze(p_trap) or _has_cloze(p_fix)
+                p_diagrams_html = base.render_diagrams(
+                    base._collect_diagrams(pit),
+                    default_open=True,
+                    default_title="避坑示意图",
+                )
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(p_title)}</h2>'
                     '<div class="pitfall-grid">'
                     + (f'<div class="pitfall-box pitfall-trap"><div class="pitfall-label">❌ 常见踩坑</div><div class="sc-body">{base.render_rich_block(p_trap)}</div></div>' if p_trap else "")
                     + (f'<div class="pitfall-box pitfall-fix"><div class="pitfall-label">✅ 正确铁律</div><div class="sc-body">{base.render_rich_block(p_fix)}</div></div>' if p_fix else "")
                     + '</div>'
+                    + p_diagrams_html
                 )
                 chat_html, b_ctx = _render_dialogue_pane(
                     card_id,
@@ -2823,9 +3152,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'</button>'
                 for o_idx, opt in enumerate(qc_opts)
             )
+            qc_diagrams_html = base.render_diagrams(
+                base._collect_diagrams(qc),
+                default_open=False,
+                default_title="题面示意图",
+            )
             board_inner = (
                 f'<h2 class="sc-title">{base.render_inline(qc_title)}</h2>'
                 f'<div class="board-block is-accent sc-body">{base.render_rich_block(qc_prompt)}</div>'
+                f'{qc_diagrams_html}'
             )
             chat_inner = (
                 f'<div class="chat-pane quick-check-box" data-qc-id="{base.esc_attr(card_id)}" data-answer="{qc_ans}">'
@@ -2945,10 +3280,20 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     "reason": rsn_raw,
                     "plain": stp_plain,
                 })
+                stp_diag = (
+                    base.render_diagrams(
+                        base._collect_diagrams(step),
+                        default_open=True,
+                        default_title=f"第 {s_idx} 步示意图",
+                    )
+                    if isinstance(step, dict)
+                    else ""
+                )
                 board_steps_dom.append(
                     f'<div class="board-step-item" data-step-idx="{s_idx}" hidden>'
                     f'<span class="board-step-badge">第 {s_idx} 步板书</span>'
                     f'<div class="sc-body">{base.render_rich_block(board_raw)}</div>'
+                    f'{stp_diag}'
                     f'</div>'
                 )
                 chat_steps_dom.append(
@@ -2969,6 +3314,11 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 after_notes.append(f'<div class="callout warn" style="margin-top:8px;"><strong>换个问法会怎样：</strong>{base.render_inline(str(ex["boundaries"]))}</div>')
             after_html = f'<div class="ex-after-steps" hidden>{"".join(after_notes)}</div>' if after_notes else ""
 
+            ex_diagrams_html = base.render_diagrams(
+                base._collect_diagrams(ex),
+                default_open=True,
+                default_title="例题示意图",
+            )
             board_inner = (
                 f'<div class="ex-title-wrap" style="margin-bottom:8px;">'
                 f'<span class="pill pill-accent">分步例题</span>'
@@ -2976,6 +3326,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 + '</div>'
                 f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
                 f'<div class="ex-prompt-pinned sc-body">{base.render_rich_block(ex_prompt)}</div>'
+                f'{ex_diagrams_html}'
                 f'<div class="board-steps">'
                 f'<div class="steps-hint board-wait-hint">跟着右边老师一步步走，规范板书会同步写在这里 →</div>'
                 f'{"".join(board_steps_dom)}'
@@ -3058,6 +3409,12 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         '<div class="stat-tile"><div class="stat-num" id="stat-ex">0</div><div class="stat-label">已自评练习</div></div>'
         '<div class="stat-tile is-amber"><div class="stat-num" id="stat-stuck">0</div><div class="stat-label">没听懂 / 待追问</div></div>'
         '</div>'
+        '<div class="review-eval-breakdown" id="review-eval-breakdown" aria-label="练习自评分布">'
+        '<span class="eval-chip is-ok">独立做对 <strong id="eval-count-ok">0</strong></span>'
+        '<span class="eval-chip is-hint">看提示做对 <strong id="eval-count-hint">0</strong></span>'
+        '<span class="eval-chip is-stuck">提示后无思路 <strong id="eval-count-stuck">0</strong></span>'
+        '<span class="eval-chip is-wrong">做错 <strong id="eval-count-wrong">0</strong></span>'
+        '</div>'
         + (f'<div style="margin-top:12px;"><h3 style="margin:0 0 8px;font-size:0.96rem;">临走前再瞟一眼</h3><div class="board-stack">{pts_html}</div></div>' if pts_html else "")
     )
     review_chat = (
@@ -3137,6 +3494,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
     safe_ctx_json = json.dumps(context_map, ensure_ascii=False).replace("</", "<\\/")
 
+    palette_buttons_html = "".join(
+        f'<button type="button" class="settings-palette-btn" data-palette-option="{base.esc_attr(p["id"])}" aria-pressed="false">'
+        f'<span class="palette-swatch" data-swatch-id="{base.esc_attr(p["id"])}" aria-hidden="true"></span>'
+        f'<span class="palette-label">{html.escape(p["label"])}</span>'
+        f'<span class="palette-check" aria-hidden="true">✓</span>'
+        f"</button>"
+        for p in base.PALETTES
+    )
+
     body = f"""
 <header class="swipe-topbar">
   <div class="topbar-left">
@@ -3188,71 +3554,118 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         </div>
       </div>
     </div>
-    <div class="sound-control" id="sound-control">
-      <button type="button" class="topbar-btn sound-toggle-btn" id="sound-toggle-btn" title="音效音量调节" aria-haspopup="true" aria-expanded="false" aria-controls="sound-popover" aria-pressed="true">🔊</button>
-      <div class="sound-popover" id="sound-popover" role="dialog" aria-label="音效与学习提醒设置" hidden>
-        <div class="sound-popover-row">
-          <button type="button" class="sound-mute-btn" id="sound-mute-btn" title="一键静音/恢复" aria-label="一键静音或恢复音效" aria-pressed="false">🔊</button>
-          <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="200" step="1" value="100" list="sound-volume-ticks" aria-label="音效音量">
-          <datalist id="sound-volume-ticks"><option value="100"></option></datalist>
-          <span class="sound-volume-value" id="sound-volume-value">100%</span>
+    <div class="settings-control" id="settings-control">
+      <button type="button" class="topbar-btn settings-toggle-btn" id="settings-toggle-btn" title="偏好设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popover">
+        <span aria-hidden="true">⚙</span><span class="settings-btn-label">设置</span>
+      </button>
+      <div class="settings-popover" id="settings-popover" role="dialog" aria-label="偏好设置" hidden>
+        <div class="settings-head">
+          <span class="settings-title">偏好设置</span>
+          <button type="button" class="settings-close-btn" id="settings-close-btn">收起 Esc</button>
         </div>
-        <div class="sound-popover-row idle-reminder-row" id="idle-reminder-row">
-          <span class="idle-reminder-label">⏱ 久未操作提醒</span>
-          <div class="idle-opt-group" id="idle-opt-group" role="group" aria-label="久未操作提醒时长">
-            <button type="button" class="idle-opt-btn" data-idle-minutes="0" aria-pressed="true">关</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="3" aria-pressed="false">3分</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="5" aria-pressed="false">5分</button>
-            <button type="button" class="idle-opt-btn" data-idle-minutes="10" aria-pressed="false">10分</button>
-          </div>
-        </div>
-        <details class="sound-style-details" id="sound-style-details">
-          <summary class="sound-style-summary">🎵 自定义音效</summary>
-          <div class="sound-style-list" id="sound-style-list">
-            <div class="sound-style-row" data-sfx-row="nav">
-              <span class="sound-style-cat">翻页</span>
-              <div class="sfx-opt-group" role="group" aria-label="翻页音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="default" aria-pressed="true">柔和</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="paper" aria-pressed="false">纸张</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="marimba" aria-pressed="false">木琴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="bubble" aria-pressed="false">水滴</button>
-              </div>
-            </div>
-            <div class="sound-style-row" data-sfx-row="success">
-              <span class="sound-style-cat">做对</span>
-              <div class="sfx-opt-group" role="group" aria-label="做对音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="default" aria-pressed="true">三和弦</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="chime" aria-pressed="false">风铃</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="arcade" aria-pressed="false">游戏</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="bell" aria-pressed="false">钢琴</button>
-              </div>
-            </div>
-            <div class="sound-style-row" data-sfx-row="tap">
-              <span class="sound-style-cat">按键</span>
-              <div class="sfx-opt-group" role="group" aria-label="按键音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="default" aria-pressed="true">轻点</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="mech" aria-pressed="false">机械轴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="wood" aria-pressed="false">木鱼</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="drop" aria-pressed="false">露珠</button>
-              </div>
-            </div>
-            <div class="sound-style-row" data-sfx-row="idle">
-              <span class="sound-style-cat">提醒</span>
-              <div class="sfx-opt-group" role="group" aria-label="久未操作提醒音效">
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="default" aria-pressed="true">滴滴</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="chime" aria-pressed="false">钟声</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="soft" aria-pressed="false">轻唤</button>
-                <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="radar" aria-pressed="false">三连滴</button>
-              </div>
-            </div>
-            <div class="sound-style-foot">
-              <button type="button" class="sound-style-reset-btn" id="sound-style-reset-btn">恢复默认音效</button>
+        <section class="settings-section" aria-label="外观显示">
+          <div class="settings-section-title">外观显示</div>
+          <div class="settings-row">
+            <span class="settings-row-label">明暗主题</span>
+            <div class="settings-seg-group" role="group" aria-label="明暗主题">
+              <button type="button" class="settings-seg-btn" data-theme-option="light" aria-pressed="true">浅色</button>
+              <button type="button" class="settings-seg-btn" data-theme-option="dark" aria-pressed="false">深色</button>
             </div>
           </div>
-        </details>
+          <div class="settings-palette-grid" id="settings-palette-grid" role="group" aria-label="护眼配色">
+            {palette_buttons_html}
+          </div>
+        </section>
+        <section class="settings-section" aria-label="音效与专注提醒">
+          <div class="settings-section-title">音效与专注提醒</div>
+          <div class="sound-popover-row">
+            <button type="button" class="sound-mute-btn" id="sound-mute-btn" title="一键静音/恢复" aria-label="一键静音或恢复音效" aria-pressed="false">🔊</button>
+            <input type="range" class="sound-volume-slider" id="sound-volume-slider" min="0" max="200" step="1" value="100" list="sound-volume-ticks" aria-label="音效音量">
+            <datalist id="sound-volume-ticks"><option value="100"></option></datalist>
+            <span class="sound-volume-value" id="sound-volume-value">100%</span>
+          </div>
+          <div class="sound-popover-row idle-reminder-row" id="idle-reminder-row">
+            <span class="idle-reminder-label">久未操作提醒</span>
+            <div class="idle-opt-group" id="idle-opt-group" role="group" aria-label="久未操作提醒时长">
+              <button type="button" class="idle-opt-btn" data-idle-minutes="0" aria-pressed="true">关</button>
+              <button type="button" class="idle-opt-btn" data-idle-minutes="3" aria-pressed="false">3分</button>
+              <button type="button" class="idle-opt-btn" data-idle-minutes="5" aria-pressed="false">5分</button>
+              <button type="button" class="idle-opt-btn" data-idle-minutes="10" aria-pressed="false">10分</button>
+            </div>
+          </div>
+          <details class="sound-style-details" id="sound-style-details">
+            <summary class="sound-style-summary">🎵 自定义音效</summary>
+            <div class="sound-style-list" id="sound-style-list">
+              <div class="sound-style-row" data-sfx-row="nav">
+                <span class="sound-style-cat">翻页</span>
+                <div class="sfx-opt-group" role="group" aria-label="翻页音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="default" aria-pressed="true">柔和</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="paper" aria-pressed="false">纸张</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="marimba" aria-pressed="false">木琴</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="nav" data-sfx-style="bubble" aria-pressed="false">水滴</button>
+                </div>
+              </div>
+              <div class="sound-style-row" data-sfx-row="success">
+                <span class="sound-style-cat">做对</span>
+                <div class="sfx-opt-group" role="group" aria-label="做对音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="default" aria-pressed="true">三和弦</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="chime" aria-pressed="false">风铃</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="arcade" aria-pressed="false">游戏</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="success" data-sfx-style="bell" aria-pressed="false">钢琴</button>
+                </div>
+              </div>
+              <div class="sound-style-row" data-sfx-row="tap">
+                <span class="sound-style-cat">按键</span>
+                <div class="sfx-opt-group" role="group" aria-label="按键音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="default" aria-pressed="true">轻点</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="mech" aria-pressed="false">机械轴</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="wood" aria-pressed="false">木鱼</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="tap" data-sfx-style="drop" aria-pressed="false">露珠</button>
+                </div>
+              </div>
+              <div class="sound-style-row" data-sfx-row="idle">
+                <span class="sound-style-cat">提醒</span>
+                <div class="sfx-opt-group" role="group" aria-label="久未操作提醒音效">
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="default" aria-pressed="true">滴滴</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="chime" aria-pressed="false">钟声</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="soft" aria-pressed="false">轻唤</button>
+                  <button type="button" class="sfx-preset-btn" data-sfx-cat="idle" data-sfx-style="radar" aria-pressed="false">三连滴</button>
+                </div>
+              </div>
+              <div class="sound-style-foot">
+                <button type="button" class="sound-style-reset-btn" id="sound-style-reset-btn">恢复默认音效</button>
+              </div>
+            </div>
+          </details>
+        </section>
+        <section class="settings-section" aria-label="输入与学习辅助">
+          <div class="settings-section-title">输入与学习辅助</div>
+          <div class="settings-row">
+            <span class="settings-row-label">默认公式输入</span>
+            <div class="settings-seg-group" id="settings-math-mode-group" role="group" aria-label="默认公式输入模式">
+              <button type="button" class="settings-seg-btn" data-math-mode-option="typst" aria-pressed="true">Typst</button>
+              <button type="button" class="settings-seg-btn" data-math-mode-option="latex" aria-pressed="false">LaTeX</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">顶栏计时器</span>
+            <div class="settings-switch-wrap">
+              <button type="button" class="settings-switch active" id="settings-show-timer-btn" role="switch" aria-checked="true" aria-label="显示顶栏计时器">
+                <span class="settings-switch-thumb" aria-hidden="true"></span>
+              </button>
+              <span class="settings-timer-hint" id="settings-timer-hint" hidden></span>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">默认挖空显示</span>
+            <div class="settings-seg-group" id="settings-cloze-mode-group" role="group" aria-label="默认挖空显示">
+              <button type="button" class="settings-seg-btn" data-cloze-default-option="hidden" aria-pressed="true">默认遮挡</button>
+              <button type="button" class="settings-seg-btn" data-cloze-default-option="revealed" aria-pressed="false">默认展开</button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
-    <button type="button" class="topbar-btn theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
 </header>
 
@@ -3409,6 +3822,16 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const rescueCustomNote = document.getElementById('rescue-custom-note');
   const rescueUnmarkBtn = document.getElementById('rescue-unmark-btn');
   const rescueCopyBtn = document.getElementById('rescue-copy-btn');
+  const settingsControl = document.getElementById('settings-control');
+  const settingsToggleBtn = document.getElementById('settings-toggle-btn');
+  const settingsPopover = document.getElementById('settings-popover');
+  const settingsCloseBtn = document.getElementById('settings-close-btn');
+  const settingsPaletteGrid = document.getElementById('settings-palette-grid');
+  const themeOptionBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-theme-option]')] : [];
+  const mathModeOptionBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-math-mode-option]')] : [];
+  const settingsShowTimerBtn = document.getElementById('settings-show-timer-btn');
+  const settingsTimerHint = document.getElementById('settings-timer-hint');
+  const clozeDefaultBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-cloze-default-option]')] : [];
   const soundControl = document.getElementById('sound-control');
   const soundToggleBtn = document.getElementById('sound-toggle-btn');
   const soundPopover = document.getElementById('sound-popover');
@@ -3422,13 +3845,39 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const idleResumeBtn = document.getElementById('idle-resume-btn');
   const idleDisableBtn = document.getElementById('idle-disable-btn');
   const soundStyleDetails = document.getElementById('sound-style-details');
-  const sfxPresetBtns = soundPopover ? [...soundPopover.querySelectorAll('.sfx-preset-btn')] : [];
+  const sfxPresetRoot = settingsPopover || soundPopover;
+  const sfxPresetBtns = sfxPresetRoot ? [...sfxPresetRoot.querySelectorAll('.sfx-preset-btn')] : [];
   const soundStyleResetBtn = document.getElementById('sound-style-reset-btn');
   let onSoundButtonSync = null;
   let onPresetSync = null;
   let onTimerRunningChangeForIdle = null;
   let onIdleContextChange = null;
   let lastTimerRunningForIdle = false;
+
+  const SHOW_TIMER_KEY = 'swipe-review:show-timer';
+  const CLOZE_DEFAULT_KEY = 'swipe-review:cloze-default';
+  function normalizeShowTimerPref(raw) {
+    if (raw === 'off' || raw === 'false' || raw === '0' || raw === false) return false;
+    return true;
+  }
+  function loadShowTimerPref() {
+    try {
+      return normalizeShowTimerPref(localStorage.getItem(SHOW_TIMER_KEY));
+    } catch (_e) {
+      return true;
+    }
+  }
+  function normalizeClozeDefault(raw) {
+    return raw === 'revealed' ? 'revealed' : 'hidden';
+  }
+  function loadClozeDefaultPref() {
+    try {
+      return normalizeClozeDefault(localStorage.getItem(CLOZE_DEFAULT_KEY));
+    } catch (_e) {
+      return 'hidden';
+    }
+  }
+  let showTimerPref = loadShowTimerPref();
 
   const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
   const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
@@ -3891,6 +4340,130 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     SwipeAudio.play(kind);
   }
 
+  let settingsPopoverOpen = false;
+  function setSettingsPopoverOpen(open) {
+    if (!settingsPopover || !settingsToggleBtn) return;
+    if (open && typeof closeTimerPopover === 'function') closeTimerPopover();
+    settingsPopover.hidden = !open;
+    settingsPopoverOpen = Boolean(open);
+    settingsToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function closeSettingsPopover() {
+    setSettingsPopoverOpen(false);
+  }
+  if (settingsToggleBtn && settingsPopover) {
+    settingsToggleBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      setSettingsPopoverOpen(settingsPopover.hidden);
+    });
+  }
+  if (settingsCloseBtn) {
+    settingsCloseBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      closeSettingsPopover();
+    });
+  }
+  if (settingsControl && settingsPopover) {
+    document.addEventListener('click', ev => {
+      if (!settingsPopover.hidden && !settingsControl.contains(ev.target)) {
+        closeSettingsPopover();
+      }
+    });
+  }
+
+  // Wire theme segmented options inside unified settings popover
+  themeOptionBtns.forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const next = btn.dataset.themeOption === 'dark' ? 'dark' : 'light';
+      if (typeof applySwipeTheme === 'function') applySwipeTheme(next);
+    });
+  });
+
+  // Wire 5-palette swatch grid using window.SWIPE_PALETTES / window.applySwipePalette
+  function initSettingsPalettes() {
+    if (!settingsPaletteGrid || !Array.isArray(window.SWIPE_PALETTES)) return;
+    const existing = settingsPaletteGrid.querySelectorAll('[data-palette-option]');
+    if (existing.length === 0) {
+      settingsPaletteGrid.innerHTML = window.SWIPE_PALETTES.map(p => (
+        `<button type="button" class="settings-palette-btn" data-palette-option="${p.id}" aria-pressed="false">`
+        + `<span class="palette-swatch" data-swatch-id="${p.id}" aria-hidden="true"></span>`
+        + `<span class="palette-label">${p.label}</span>`
+        + `<span class="palette-check" aria-hidden="true">✓</span>`
+        + `</button>`
+      )).join('');
+    }
+    const active = typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest';
+    settingsPaletteGrid.querySelectorAll('[data-palette-option]').forEach(btn => {
+      const isAct = btn.dataset.paletteOption === active;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (typeof window.applySwipePalette === 'function') {
+          window.applySwipePalette(btn.dataset.paletteOption);
+        }
+      });
+    });
+  }
+  initSettingsPalettes();
+
+  // Wire default formula input mode options inside unified settings popover
+  function syncMathModeOptionButtons(mode) {
+    const active = mode === 'latex' ? 'latex' : 'typst';
+    mathModeOptionBtns.forEach(btn => {
+      const on = btn.dataset.mathModeOption === active;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function applyGlobalMathMode(mode, persist = true) {
+    const next = mode === 'latex' ? 'latex' : 'typst';
+    if (persist && typeof setPreferredMathMode === 'function') setPreferredMathMode(next);
+    syncMathModeOptionButtons(next);
+    exCards.forEach(card => {
+      const id = card.dataset.exId;
+      if (!state.modes[id] && typeof card._applyAnswerMode === 'function') {
+        card._applyAnswerMode(next);
+      }
+    });
+  }
+  mathModeOptionBtns.forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      applyGlobalMathMode(btn.dataset.mathModeOption, true);
+    });
+  });
+  syncMathModeOptionButtons(typeof getPreferredMathMode === 'function' ? getPreferredMathMode() : 'typst');
+
+  // Wire default cloze display preference across all cards + persistence
+  function applyClozeDefault(mode, persist = true) {
+    const next = normalizeClozeDefault(mode);
+    if (persist) {
+      try { localStorage.setItem(CLOZE_DEFAULT_KEY, next); } catch (_e) {}
+    }
+    const revealed = next === 'revealed';
+    document.querySelectorAll('.cloze-chip').forEach(ch => {
+      ch.dataset.revealed = revealed ? 'true' : 'false';
+    });
+    document.querySelectorAll('.card-cloze-toggle').forEach(btn => {
+      btn.dataset.revealedAll = revealed ? 'true' : 'false';
+      btn.textContent = revealed ? '重新遮罩挖空' : '揭晓全部挖空';
+    });
+    clozeDefaultBtns.forEach(btn => {
+      const on = btn.dataset.clozeDefaultOption === next;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  clozeDefaultBtns.forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      applyClozeDefault(btn.dataset.clozeDefaultOption, true);
+    });
+  });
+  applyClozeDefault(loadClozeDefaultPref(), false);
+
   let soundPopoverPinned = false;
   let soundHoverTimer = null;
   function setSoundPopoverOpen(open, pinned = false) {
@@ -3987,6 +4560,39 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   let timerChimeId = null;
   let lastFormattedTime = '';
 
+  function isTimerBusy() {
+    return Boolean(typeof timerState === 'object' && timerState && timerState.status !== 'idle');
+  }
+  function syncTimerVisibilityUi() {
+    const busy = isTimerBusy();
+    const shouldShow = showTimerPref || busy;
+    if (timerControl) {
+      timerControl.hidden = !shouldShow;
+      if (!shouldShow && typeof closeTimerPopover === 'function') closeTimerPopover();
+    }
+    if (settingsShowTimerBtn) {
+      settingsShowTimerBtn.setAttribute('aria-checked', showTimerPref ? 'true' : 'false');
+      settingsShowTimerBtn.classList.toggle('active', showTimerPref);
+    }
+    if (settingsTimerHint) {
+      if (!showTimerPref && busy) {
+        settingsTimerHint.textContent = '计时中，暂保持显示（重置后隐藏）';
+        settingsTimerHint.hidden = false;
+      } else {
+        settingsTimerHint.textContent = '';
+        settingsTimerHint.hidden = true;
+      }
+    }
+  }
+  if (settingsShowTimerBtn) {
+    settingsShowTimerBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      showTimerPref = !showTimerPref;
+      try { localStorage.setItem(SHOW_TIMER_KEY, showTimerPref ? 'true' : 'false'); } catch (_e) {}
+      syncTimerVisibilityUi();
+    });
+  }
+
   function closeTimerPopover() {
     if (!timerPopover || !timerToggleBtn) return;
     timerPopover.hidden = true;
@@ -3994,7 +4600,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   }
   function setTimerPopoverOpen(open) {
     if (!timerPopover || !timerToggleBtn) return;
-    if (open) closeSoundPopover();
+    if (open) {
+      closeSoundPopover();
+      if (typeof closeSettingsPopover === 'function') closeSettingsPopover();
+    }
     timerPopover.hidden = !open;
     timerToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open && timerState.collapsed && timerState.status !== 'idle') {
@@ -4240,6 +4849,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       lastTimerRunningForIdle = isRunning;
       if (typeof onTimerRunningChangeForIdle === 'function') onTimerRunningChangeForIdle();
     }
+    syncTimerVisibilityUi();
   }
 
   function finishCountdown() {
@@ -4526,7 +5136,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     let timerId = null;
     let beepCount = 0;
     let lastPassiveResetAt = 0;
+    const statusBtn = (typeof settingsToggleBtn !== 'undefined' && settingsToggleBtn) ? settingsToggleBtn : soundToggleBtn;
     let baseSoundTitle = (soundToggleBtn && soundToggleBtn.getAttribute('title')) || '音效音量调节';
+    const baseSettingsTitle = (statusBtn && statusBtn.getAttribute('title')) || '偏好设置';
 
     function getCurrentContext() {
       const card = cards[currentIdx];
@@ -4573,10 +5185,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
-      if (soundToggleBtn) {
+      if (statusBtn) {
         const on = idleMinutes > 0;
-        soundToggleBtn.classList.toggle('has-idle-remind', on);
-        soundToggleBtn.setAttribute('title', on ? `${baseSoundTitle} · 久未操作提醒 ${idleMinutes} 分钟` : baseSoundTitle);
+        statusBtn.classList.toggle('has-idle-remind', on);
+        const prefix = statusBtn === soundToggleBtn ? baseSoundTitle : baseSettingsTitle;
+        statusBtn.setAttribute('title', on ? `${prefix} · 久未操作提醒 ${idleMinutes} 分钟` : prefix);
       }
     }
 
@@ -4714,7 +5327,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   document.addEventListener('click', ev => {
     if (ev === lastSfxEvent) return;
     const target = ev.target && ev.target.closest ? ev.target.closest('button, summary, .cloze-chip, [role="button"]') : null;
-    if (!target || target === soundToggleBtn || target === soundMuteBtn || target.disabled) return;
+    if (!target || target === soundToggleBtn || target === soundMuteBtn || target === settingsToggleBtn || target.disabled) return;
     const explicit = target.dataset ? target.dataset.sfx : '';
     if (explicit) {
       playSfx(explicit, ev);
@@ -4771,6 +5384,23 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     track.dataset.baseX = String(targetX);
   }
 
+  function isEvalWrong(val) {
+    return val === '提示后无思路' || val === '做错' || val === '卡壳/做错';
+  }
+
+  function countEvalStates(cardsList, evalsMap) {
+    const counts = { ok: 0, hint: 0, stuck: 0, wrong: 0, pending: 0 };
+    cardsList.forEach(c => {
+      const v = evalsMap[c.dataset.exId] || '';
+      if (v === '独立做对') counts.ok += 1;
+      else if (v === '看提示做对') counts.hint += 1;
+      else if (v === '提示后无思路') counts.stuck += 1;
+      else if (v === '做错') counts.wrong += 1;
+      else counts.pending += 1;
+    });
+    return counts;
+  }
+
   function isCardWrong(cardId) {
     const c = CTX[cardId];
     if (c && c.kind === 'quick_check' && cardId in state.quizAnswers) {
@@ -4779,7 +5409,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const cardEl = document.getElementById(cardId);
     if (cardEl) {
       const ex = cardEl.querySelector('.exercise-card');
-      if (ex && state.evals[ex.dataset.exId] === '卡壳/做错') return true;
+      if (ex && isEvalWrong(state.evals[ex.dataset.exId])) return true;
     }
     return false;
   }
@@ -4857,6 +5487,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const qcDone = qcCards.filter(c => c.id in state.quizAnswers);
     const qcRight = qcDone.filter(c => state.quizAnswers[c.id] === c.quizAnswer);
     const exDone = exCards.filter(c => Boolean(state.evals[c.dataset.exId])).length;
+    const evalCounts = countEvalStates(exCards, state.evals);
 
     const vEl = document.getElementById('stat-visited');
     const qEl = document.getElementById('stat-qc');
@@ -4866,6 +5497,32 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (qEl) qEl.textContent = qcCards.length ? `${qcRight.length}/${qcCards.length}` : '—';
     if (eEl) eEl.textContent = `${exDone}/${exCards.length}`;
     if (sEl) sEl.textContent = String(stuckIds.length);
+
+    const cOkEl = document.getElementById('eval-count-ok');
+    const cHintEl = document.getElementById('eval-count-hint');
+    const cStuckEl = document.getElementById('eval-count-stuck');
+    const cWrongEl = document.getElementById('eval-count-wrong');
+    if (cOkEl) cOkEl.textContent = String(evalCounts.ok);
+    if (cHintEl) cHintEl.textContent = String(evalCounts.hint);
+    if (cStuckEl) cStuckEl.textContent = String(evalCounts.stuck);
+    if (cWrongEl) cWrongEl.textContent = String(evalCounts.wrong);
+
+    exCards.forEach(card => {
+      const exId = card.dataset.exId;
+      const val = state.evals[exId] || '';
+      const badge = card.querySelector(`[data-eval-badge="${exId}"]`);
+      if (badge) {
+        if (val) {
+          badge.dataset.state = val;
+          badge.textContent = val;
+          badge.hidden = false;
+        } else {
+          delete badge.dataset.state;
+          badge.textContent = '';
+          badge.hidden = true;
+        }
+      }
+    });
 
     const box = document.getElementById('review-stuck-box');
     const list = document.getElementById('review-stuck-list');
@@ -5263,8 +5920,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (nextBeatBtn) {
         nextBeatBtn.hidden = !hasMore;
         if (hasMore) {
-          const upcoming = beats[shown];
-          const customCta = upcoming && upcoming.dataset.cta ? upcoming.dataset.cta : '';
+          const currentBeat = beats[shown - 1];
+          const customCta = currentBeat && currentBeat.dataset.cta ? currentBeat.dataset.cta : '';
           nextBeatBtn.textContent = customCta
             ? `${customCta} (${shown}/${beats.length})`
             : `继续听讲 (${shown}/${beats.length}) ↓`;
@@ -5441,7 +6098,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
         if (next === '独立做对') playSfx('success', ev);
         else if (next === '看提示做对') playSfx('mid', ev);
-        else if (next === '卡壳/做错') playSfx('warn', ev);
+        else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);
         else playSfx('tap', ev);
         if (next) state.evals[id] = next;
         else delete state.evals[id];
@@ -5485,6 +6142,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         applyAnswerMode(nextMode);
         if (nextMode === 'typst' || nextMode === 'latex') {
           setPreferredMathMode(nextMode);
+          syncMathModeOptionButtons(nextMode);
           exCards.forEach(other => {
             if (other === card) return;
             const otherId = other.dataset.exId;
@@ -5515,6 +6173,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
     const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
     const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
+    const evalCounts = countEvalStates(exCards, state.evals);
+    lines.push(`自评统计：独立做对 ${evalCounts.ok}｜看提示做对 ${evalCounts.hint}｜提示后无思路 ${evalCounts.stuck}｜做错 ${evalCounts.wrong}｜待完成 ${evalCounts.pending}`);
     exCards.forEach(card => {
       const id = card.dataset.exId;
       const ev = state.evals[id] || '待完成';
@@ -5771,6 +6431,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         closeTimerPopover();
         return;
       }
+      if (settingsPopover && !settingsPopover.hidden) {
+        ev.preventDefault();
+        closeSettingsPopover();
+        return;
+      }
       if (soundPopover && !soundPopover.hidden) {
         ev.preventDefault();
         closeSoundPopover();
@@ -5783,7 +6448,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       }
       return;
     }
-    if (isTyping || !deckDrawer.hidden || !rescueDrawer.hidden || (timerPopover && !timerPopover.hidden) || (soundPopover && !soundPopover.hidden && (soundPopoverPinned || (soundControl && soundControl.contains(document.activeElement))))) return;
+    if (
+      isTyping
+      || !deckDrawer.hidden
+      || !rescueDrawer.hidden
+      || (timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement)))
+      || (settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement)))
+      || (soundPopover && !soundPopover.hidden && (soundPopoverPinned || (soundControl && soundControl.contains(document.activeElement))))
+    ) return;
 
     if (ev.key === 'ArrowRight' && !isOverview) {
       ev.preventDefault();
