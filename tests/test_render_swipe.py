@@ -687,15 +687,204 @@ console.log('OK');
             'id="sound-mute-btn"',
             'id="sound-volume-slider"',
             'id="sound-volume-value"',
-            'min="0" max="100"',
+            'id="sound-volume-ticks"',
+            'min="0" max="200"',
             "swipe-review:sound",
             "swipe-review:sound-volume",
             "setVolume",
             "getVolumeIcon",
-            "Math.pow(volume, 1.35)",
+            "parseSavedVolume",
+            "volumeScale",
+            "createDynamicsCompressor",
+            "Math.pow(v, 1.35)",
         ):
             self.assertIn(marker, out, f"Missing sound volume marker: {marker}")
         check_inline_js(out)
+
+    def test_issue_12_sound_volume_boost_and_gain_curve(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+
+        # Extract the real SwipeAudio IIFE from the generated HTML and test its behavior
+        m = re.search(r"const SwipeAudio = \(\(\) => \{.*?\n  \}\)\(\);", out, re.S)
+        self.assertIsNotNone(m, "Could not extract SwipeAudio IIFE")
+        swipe_audio_js = m.group(0)
+
+        harness = r"""
+const assert = require('assert');
+function runCase(savedSound, savedVol, hasCompressor = true) {
+  const storage = {};
+  if (savedSound !== null) storage['swipe-review:sound'] = savedSound;
+  if (savedVol !== null) storage['swipe-review:sound-volume'] = savedVol;
+  const localStorage = {
+    getItem: k => (k in storage ? storage[k] : null),
+    setItem: (k, v) => { storage[k] = String(v); },
+  };
+  const makeEl = () => ({
+    textContent: '',
+    value: '',
+    attrs: {},
+    classes: new Set(),
+    classList: {
+      toggle(name, force) { if (force) this._s.add(name); else this._s.delete(name); },
+    },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+  });
+  const soundToggleBtn = makeEl(); soundToggleBtn.classList._s = soundToggleBtn.classes;
+  const soundMuteBtn = makeEl(); soundMuteBtn.classList._s = soundMuteBtn.classes;
+  const soundVolumeSlider = makeEl(); soundVolumeSlider.classList._s = soundVolumeSlider.classes;
+  const soundVolumeValue = makeEl(); soundVolumeValue.classList._s = soundVolumeValue.classes;
+
+  const events = { compressors: [], gains: [], oscs: [], connections: [] };
+  const makeParam = () => ({
+    ops: [],
+    setValueAtTime(v, t) { this.ops.push(['set', v, t]); },
+    linearRampToValueAtTime(v, t) { this.ops.push(['lin', v, t]); },
+    exponentialRampToValueAtTime(v, t) { this.ops.push(['exp', v, t]); },
+  });
+  function FakeAudioContext() {
+    this.currentTime = 1.0;
+    this.state = 'running';
+    this.destination = { kind: 'destination' };
+    this.resume = () => Promise.resolve();
+    this.createOscillator = () => {
+      const o = { kind: 'osc', type: '', frequency: makeParam(), start() {}, stop() {}, connect(dest) { events.connections.push(['osc', dest.kind]); } };
+      events.oscs.push(o);
+      return o;
+    };
+    this.createGain = () => {
+      const g = { kind: 'gain', gain: makeParam(), connect(dest) { events.connections.push(['gain', dest.kind]); } };
+      events.gains.push(g);
+      return g;
+    };
+    this.createBiquadFilter = () => ({
+      kind: 'filter', type: '', frequency: makeParam(),
+      connect(dest) { events.connections.push(['filter', dest.kind]); },
+    });
+    if (hasCompressor) {
+      this.createDynamicsCompressor = () => {
+        const comp = {
+          kind: 'compressor',
+          threshold: makeParam(),
+          knee: makeParam(),
+          ratio: makeParam(),
+          attack: makeParam(),
+          release: makeParam(),
+          connect(dest) { events.connections.push(['compressor', dest.kind]); },
+        };
+        events.compressors.push(comp);
+        return comp;
+      };
+    }
+  }
+  const window = { AudioContext: FakeAudioContext };
+  """ + swipe_audio_js + r"""
+  return { SwipeAudio, storage, soundToggleBtn, soundMuteBtn, soundVolumeSlider, soundVolumeValue, events };
+}
+
+function peakOf(gainNode) {
+  const ops = gainNode.gain.ops;
+  const lin = ops.find(op => op[0] === 'lin');
+  return lin ? lin[1] : 0;
+}
+
+// 1. Default 100%: louder than legacy 0.08 tap peak and routed through DynamicsCompressor
+{
+  const c = runCase(null, null);
+  assert.strictEqual(c.SwipeAudio.getVolume(), 1.0);
+  assert.strictEqual(c.SwipeAudio.isEnabled(), true);
+  assert.strictEqual(c.soundVolumeValue.textContent, '100%');
+  assert.strictEqual(c.soundVolumeValue.classes.has('is-boost'), false);
+  c.SwipeAudio.play('tap');
+  const tapPeak100 = peakOf(c.events.gains[0]);
+  assert.ok(tapPeak100 >= 0.2, `Expected louder default tap peak >= 0.2, got ${tapPeak100}`);
+  assert.strictEqual(c.events.compressors.length, 1);
+  assert.ok(c.events.connections.some(([src, dst]) => src === 'gain' && dst === 'compressor'));
+  assert.ok(c.events.connections.some(([src, dst]) => src === 'compressor' && dst === 'destination'));
+
+  // Hold-before-decay envelope present (setValueAtTime at peak after linearRamp)
+  const ops = c.events.gains[0].gain.ops;
+  assert.strictEqual(ops.length, 4, `Expected attack+hold+decay envelope (4 ops), got ${ops.length}`);
+  assert.strictEqual(ops[1][0], 'lin');
+  assert.strictEqual(ops[2][0], 'set');
+  assert.strictEqual(ops[2][1], ops[1][1]);
+  assert.ok(ops[2][2] > ops[1][2]);
+
+  // 200% boost is strictly louder than 100% and capped under 0.95
+  c.SwipeAudio.setVolume(2.0);
+  assert.strictEqual(c.SwipeAudio.getVolume(), 2.0);
+  assert.strictEqual(c.storage['swipe-review:sound-volume'], '200');
+  assert.strictEqual(c.soundVolumeSlider.value, '200');
+  assert.strictEqual(c.soundVolumeValue.textContent, '200%');
+  assert.strictEqual(c.soundVolumeValue.classes.has('is-boost'), true);
+  c.SwipeAudio.play('tap');
+  const tapPeak200 = peakOf(c.events.gains[1]);
+  assert.ok(tapPeak200 > tapPeak100 * 1.8, `Expected 200% peak >> 100%, got ${tapPeak200} vs ${tapPeak100}`);
+  assert.ok(tapPeak200 <= 0.95);
+
+  // Turning up past 200% clamps to 2.0
+  c.SwipeAudio.setVolume(3.5);
+  assert.strictEqual(c.SwipeAudio.getVolume(), 2.0);
+
+  // Turning down to 50% stays gentler than 100%
+  c.SwipeAudio.setVolume(0.5);
+  c.SwipeAudio.play('tap');
+  const tapPeak50 = peakOf(c.events.gains[2]);
+  assert.ok(tapPeak50 < tapPeak100 * 0.5, `Expected 50% perceptual taper, got ${tapPeak50} vs ${tapPeak100}`);
+  assert.strictEqual(c.soundVolumeValue.classes.has('is-boost'), false);
+
+  // warn at 200% stays capped safely below 1.0 even per-oscillator
+  c.SwipeAudio.setVolume(2.0);
+  c.SwipeAudio.play('warn');
+  for (const g of c.events.gains.slice(3)) {
+    assert.ok(peakOf(g) <= 0.92, `warn gain exceeded ceiling: ${peakOf(g)}`);
+  }
+}
+
+// 2. Backward compatibility with legacy localStorage values
+{
+  assert.strictEqual(runCase('on', '0.5').SwipeAudio.getVolume(), 0.5);
+  assert.strictEqual(runCase('on', '1').SwipeAudio.getVolume(), 1.0);
+  assert.strictEqual(runCase('on', '2').SwipeAudio.getVolume(), 0.02);
+  assert.strictEqual(runCase('on', '75').SwipeAudio.getVolume(), 0.75);
+  assert.strictEqual(runCase('on', '100').SwipeAudio.getVolume(), 1.0);
+  assert.strictEqual(runCase('on', '1.5').SwipeAudio.getVolume(), 1.5);
+  assert.strictEqual(runCase('on', '150').SwipeAudio.getVolume(), 1.5);
+  assert.strictEqual(runCase('on', '200').SwipeAudio.getVolume(), 2.0);
+  assert.strictEqual(runCase('on', '999').SwipeAudio.getVolume(), 2.0);
+  assert.strictEqual(runCase('on', '-5').SwipeAudio.getVolume(), 0);
+  assert.strictEqual(runCase('on', '0').SwipeAudio.isEnabled(), false);
+
+  // Saved muted with 150% restores 150% on toggle
+  const muted = runCase('off', '150');
+  assert.strictEqual(muted.SwipeAudio.isEnabled(), false);
+  assert.strictEqual(muted.SwipeAudio.getVolume(), 0);
+  muted.SwipeAudio.toggle();
+  assert.strictEqual(muted.SwipeAudio.isEnabled(), true);
+  assert.strictEqual(muted.SwipeAudio.getVolume(), 1.5);
+  assert.strictEqual(muted.storage['swipe-review:sound'], 'on');
+  assert.strictEqual(muted.storage['swipe-review:sound-volume'], '150');
+}
+
+// 3. Fallback when DynamicsCompressorNode is unavailable
+{
+  const c = runCase('on', '100', false);
+  c.SwipeAudio.play('tap');
+  assert.strictEqual(c.events.gains.length, 1);
+  assert.ok(c.events.connections.some(([src, dst]) => src === 'gain' && dst === 'destination'));
+}
+console.log('SwipeAudio issue #12 checks passed');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "swipe_audio_check.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"SwipeAudio JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
     def test_issue_8_mobile_touch_swipe_and_widget_guard(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
@@ -733,6 +922,7 @@ console.log('OK');
         for marker in (
             'id="idle-reminder-row"',
             'id="idle-opt-group"',
+            'role="group" aria-label="久未操作提醒时长"',
             'data-idle-minutes="0"',
             'data-idle-minutes="3"',
             'data-idle-minutes="5"',
@@ -742,20 +932,69 @@ console.log('OK');
             'id="idle-disable-btn"',
             ".sound-popover[hidden]",
             ".idle-reminder-toast[hidden]",
+            "left: 12px;",
+            "width: fit-content;",
             "swipe-review:idle-remind-min",
             "IDLE_REMIND_OPTIONS",
             "MAX_IDLE_BEEPS",
             "normalizeIdleMinutes",
+            "shouldPauseIdleReminder",
+            "syncCardContext",
             "idleRemind",
             "visibilitychange",
-            "isOnFinalReviewCard",
             "has-idle-remind",
+            "if (ev.key !== 'Escape') {",
+            "onTimerRunningChangeForIdle",
+            "onIdleContextChange",
+            "if (typeof onIdleContextChange === 'function') onIdleContextChange();",
         ):
             self.assertIn(marker, out, f"Missing idle focus reminder marker: {marker}")
 
-        # Popover styling still keeps volume controls intact
+        # Popover styling preserves #12 volume boost slider and reduced-motion rules
         self.assertIn('id="sound-volume-slider"', out)
+        self.assertIn('max="200"', out)
         self.assertIn('id="sound-mute-btn"', out)
+        rm_chunk = out.split("@media (prefers-reduced-motion: reduce)", 1)[1].split("}", 1)[0]
+        for sel in (".idle-opt-btn", ".sfx-preset-btn", ".sound-style-summary", ".idle-toast-btn"):
+            self.assertIn(sel, rm_chunk, f"Missing reduced-motion transition reset for {sel}")
+
+        # Node runtime behavior checks for pure helpers when node is available
+        node = shutil.which("node")
+        if node:
+            fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
+            self.assertIsNotNone(fn_min)
+            self.assertIsNotNone(fn_pause)
+            harness = f"""
+const assert = require('assert');
+const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
+{fn_min.group(0)}
+{fn_pause.group(0)}
+
+assert.strictEqual(normalizeIdleMinutes('3'), 3);
+assert.strictEqual(normalizeIdleMinutes(10), 10);
+assert.strictEqual(normalizeIdleMinutes(7), 0);
+assert.strictEqual(normalizeIdleMinutes('bad'), 0);
+
+// Paused when off, hidden, running timer, review, exercise, or unanswered quick_check
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 0, hidden: false, timerRunning: false, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: true, timerRunning: false, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: true, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'review', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'exercise', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'quick_check', quizAnswered: false }}), true);
+
+// Active on concept card and answered quick_check card when visible and timer not running
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'concept', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, cardKind: 'quick_check', quizAnswered: true }}), false);
+console.log('OK');
+"""
+            with tempfile.TemporaryDirectory() as tmp:
+                js_path = Path(tmp) / "idle_check.js"
+                js_path.write_text(harness, encoding="utf-8")
+                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, f"Idle reminder JS test failed:\n{proc.stdout}\n{proc.stderr}")
+
         check_inline_js(out)
 
     def test_custom_sound_presets_controls_and_persistence(self) -> None:
@@ -768,11 +1007,19 @@ console.log('OK');
             "swipe-review:sound-presets",
             "SOUND_PRESETS",
             "normalizeSoundPresets",
+            "cachedNoiseBuf",
+            "getNoiseBuffer",
             "playNoise",
+            "getMasterBus(c)",
+            "volumeScale(volume)",
             "setPreset",
             "resetPresets",
         ):
             self.assertIn(marker, out, f"Missing sound preset marker: {marker}")
+
+        # Preset groups use role="group" + aria-pressed (not radio without arrow-key roving)
+        self.assertNotIn('role="radiogroup" aria-label="翻页音效"', out)
+        self.assertNotIn('role="radiogroup" aria-label="久未操作提醒时长"', out)
 
         expected_presets = {
             "nav": ("default", "paper", "marimba", "bubble"),
@@ -784,7 +1031,451 @@ console.log('OK');
             for style in styles:
                 needle = f'data-sfx-cat="{cat}" data-sfx-style="{style}"'
                 self.assertIn(needle, out, f"Missing preset button: {needle}")
+
+        # JSON.parse for saved presets is isolated in its own try/catch
+        self.assertRegex(out, r"try\s*\{\s*const savedPresets = localStorage\.getItem\(SOUND_PRESETS_KEY\);")
+
+        # Node runtime behavior check for normalizeSoundPresets when node is available
+        node = shutil.which("node")
+        if node:
+            fn_presets = re.search(r"function normalizeSoundPresets\(raw\) \{[\s\S]*?\n  \}", out)
+            presets_const = re.search(r"const SOUND_PRESETS = \{[\s\S]*?\n  \};", out)
+            self.assertIsNotNone(fn_presets)
+            self.assertIsNotNone(presets_const)
+            harness = f"""
+const assert = require('assert');
+{presets_const.group(0)}
+{fn_presets.group(0)}
+
+assert.deepStrictEqual(normalizeSoundPresets(null), {{ nav: 'default', success: 'default', tap: 'default', idle: 'default' }});
+assert.deepStrictEqual(normalizeSoundPresets({{ nav: 'paper', success: 'invalid', tap: 123, idle: 'radar' }}), {{ nav: 'paper', success: 'default', tap: 'default', idle: 'radar' }});
+console.log('OK');
+"""
+            with tempfile.TemporaryDirectory() as tmp:
+                js_path = Path(tmp) / "presets_check.js"
+                js_path.write_text(harness, encoding="utf-8")
+                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, f"Sound presets JS test failed:\n{proc.stdout}\n{proc.stderr}")
+
         check_inline_js(out)
+
+    def test_issue_9_markdown_bold_cjk_math_cloze_and_code(self) -> None:
+        # 1. CJK punctuation boundaries inside and around **...**
+        cjk_cases = [
+            ("**“马克思主义中国化”**", "<strong>“马克思主义中国化”</strong>"),
+            ("**内容（说明）**紧接中文", "<strong>内容（说明）</strong>紧接中文"),
+            ("**《书名》**是经典", "<strong>《书名》</strong>是经典"),
+            ("**……**", "<strong>……</strong>"),
+            ("他说**“你好”**，然后走了。", "他说<strong>“你好”</strong>，然后走了。"),
+            ("“**引用加粗**”", "“<strong>引用加粗</strong>”"),
+            ("**加粗**和**再加粗**", "<strong>加粗</strong>和<strong>再加粗</strong>"),
+            ("**a****b**", "<strong>a</strong><strong>b</strong>"),
+        ]
+        for src, expected in cjk_cases:
+            with self.subTest(src=src):
+                self.assertEqual(study.render_inline(src), expected)
+
+        # 2. Bold wrapping inline code, math, math-clozes, and links
+        self.assertEqual(
+            study.render_inline("**含有 `code` 的加粗**"),
+            "<strong>含有 <code>code</code> 的加粗</strong>",
+        )
+        self.assertEqual(
+            study.render_inline("**含有 `a == b` 和 `a**b` 的加粗**"),
+            "<strong>含有 <code>a == b</code> 和 <code>a**b</code> 的加粗</strong>",
+        )
+        self.assertEqual(
+            study.render_inline("**含有 $x+1$ 的加粗**"),
+            '<strong>含有 <span class="math-tex">$x+1$</span> 的加粗</strong>',
+        )
+        self.assertEqual(
+            study.render_inline("**$f(x)$**"),
+            '<strong><span class="math-tex">$f(x)$</span></strong>',
+        )
+        self.assertEqual(
+            study.render_inline("**公式 $x = ==1==$ 加粗**"),
+            r'<strong>公式 <span class="math-tex">$x = {\swipeCloze{1}}$</span> 加粗</strong>',
+        )
+        self.assertEqual(
+            study.render_inline("紧挨$x$**加粗**$y$测试"),
+            '紧挨<span class="math-tex">$x$</span><strong>加粗</strong><span class="math-tex">$y$</span>测试',
+        )
+        self.assertEqual(
+            study.render_inline("[**加粗链接** $x$](https://example.com/a**b**c)"),
+            '<a href="https://example.com/a**b**c" target="_blank" rel="noopener"><strong>加粗链接</strong> <span class="math-tex">$x$</span></a>',
+        )
+        self.assertEqual(
+            study.render_inline("**链接 [文字](https://example.com) 加粗**"),
+            '<strong>链接 <a href="https://example.com" target="_blank" rel="noopener">文字</a> 加粗</strong>',
+        )
+        self.assertEqual(
+            study.render_inline("[参数](https://example.com?a==1&b==2)"),
+            '<a href="https://example.com?a==1&amp;b==2" target="_blank" rel="noopener">参数</a>',
+        )
+
+        # 3. Bold combined with ==cloze== spans (both directions & multiple single-char clozes)
+        bold_cloze = study.render_inline("**==挖空加粗==**")
+        self.assertTrue(bold_cloze.startswith('<strong><span class="cloze-chip"'))
+        self.assertTrue(bold_cloze.endswith("</span></strong>"))
+        self.assertNotIn("**", bold_cloze)
+
+        cloze_bold = study.render_inline("==**加粗挖空**==")
+        self.assertTrue(cloze_bold.startswith('<span class="cloze-chip"'))
+        self.assertIn('<span class="cloze-inner"><strong>加粗挖空</strong></span>', cloze_bold)
+        self.assertNotIn("**", cloze_bold)
+
+        two_bold_clozes = study.render_inline("**==a==**，**==b==**")
+        self.assertEqual(two_bold_clozes.count("<strong>"), 2)
+        self.assertEqual(two_bold_clozes.count('class="cloze-chip"'), 2)
+        self.assertNotIn("**", two_bold_clozes)
+
+        nested_two_clozes = study.render_inline("**==a== 和 ==b==**")
+        self.assertEqual(nested_two_clozes.count("<strong>"), 1)
+        self.assertEqual(nested_two_clozes.count('class="cloze-chip"'), 2)
+        self.assertNotIn("**", nested_two_clozes)
+
+        # 4. Bold interacting with single asterisks, bold-italic, and stray *
+        self.assertEqual(study.render_inline("**a *b* c**"), "<strong>a <em>b</em> c</strong>")
+        self.assertEqual(study.render_inline("**a*b**"), "<strong>a*b</strong>")
+        self.assertEqual(study.render_inline("***粗斜体***"), "<em><strong>粗斜体</strong></em>")
+        self.assertEqual(study.render_inline("**a *b***"), "<strong>a <em>b</em></strong>")
+        self.assertEqual(study.render_inline("*a **b***"), "<em>a <strong>b</strong></em>")
+        self.assertEqual(study.render_inline("a*b**c**"), "a*b<strong>c</strong>")
+        self.assertEqual(
+            study.render_inline("一个 *孤立星号 和 **合法加粗**"),
+            "一个 *孤立星号 和 <strong>合法加粗</strong>",
+        )
+        self.assertEqual(study.render_inline("2 * 3 = 6，且 4 * 5 = 20"), "2 * 3 = 6，且 4 * 5 = 20")
+
+        # 5. Negative cases: code, math, unmatched **, empty ****, whitespace inside **, HTML escaping, sentinel collision
+        self.assertEqual(study.render_inline("`**not bold**`"), "<code>**not bold**</code>")
+        self.assertEqual(study.render_inline("$$a**b$$"), '<span class="math-tex">$$a**b$$</span>')
+        self.assertEqual(study.render_inline("$a**b$"), '<span class="math-tex">$a**b$</span>')
+        self.assertEqual(study.render_inline("**未闭合"), "**未闭合")
+        self.assertEqual(study.render_inline("****"), "****")
+        self.assertEqual(study.render_inline("** **"), "** **")
+        self.assertEqual(study.render_inline("** a**"), "** a**")
+        self.assertEqual(study.render_inline("**a **"), "**a **")
+        self.assertEqual(
+            study.render_inline("**<x>**"),
+            "<strong>&lt;x&gt;</strong>",
+        )
+        sentinel_src = "含 \x00SWIPE0\x00 的 **$x$** 与 `y`"
+        sentinel_out = study.render_inline(sentinel_src)
+        self.assertIn("\x00SWIPE0\x00", sentinel_out)
+        self.assertIn('<strong><span class="math-tex">$x$</span></strong>', sentinel_out)
+        self.assertIn("<code>y</code>", sentinel_out)
+
+        # 6. Full Swipe-Review deck + #deck-context-data stays raw Markdown/LaTeX (</ escaped)
+        lesson = {
+            "kind": "day",
+            "doc_id": "bold-fix-test",
+            "title": "加粗渲染修复测试",
+            "date": "2026-12-22",
+            "mode": "复习",
+            "duration": "10 分钟",
+            "goals": ["验证 **“核心结论”** 和 **$f(x)$**"],
+            "prerequisites": [],
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "单元 1",
+                    "explanation": [
+                        {
+                            "title": "含公式和挖空的加粗",
+                            "board": [
+                                {
+                                    "label": "重点",
+                                    "content": (
+                                        "**“关键定理（一）”**紧接中文：当 **$x \\to 0$** 时，"
+                                        "**代码 `a**b` 不加粗**，且 **==重点==** 与 **公式 $x = ==1==$ 结论**。"
+                                        "另含 `**not bold**`、$$a**b$$ 和 </script>。"
+                                    ),
+                                }
+                            ],
+                            "dialogue": [
+                                {
+                                    "role": "teacher",
+                                    "text": "一个 *孤立星号 和 **“合法加粗”**，紧接 **$y = x^2$**。",
+                                }
+                            ],
+                            "plain": "通俗总结：**“核心词”** 与 **$x+1$**，代码 `**raw**`。",
+                            "analogy": "就像 **《说明》** 里写的那样。",
+                        }
+                    ],
+                }
+            ],
+            "review_points": ["**结论**：记住 **$a+b$**"],
+        }
+        out = swipe.render_day_swipe_html(lesson)
+        card = out.split('id="card-U1-concept-1"', 1)[1].split("</article>", 1)[0]
+        # Strip protected code/math spans before checking for leaked **
+        card_visible = re.sub(r"<code>[\s\S]*?</code>|<span class=\"math-tex\">[\s\S]*?</span>", "", card)
+        self.assertNotIn("**", card_visible)
+        self.assertIn("<strong>“关键定理（一）”</strong>紧接中文", card)
+        self.assertIn('<strong><span class="math-tex">$x \\to 0$</span></strong>', card)
+        self.assertIn("<strong>代码 <code>a**b</code> 不加粗</strong>", card)
+        self.assertIn("<code>**not bold**</code>", card)
+        self.assertIn('<span class="math-tex">$$a**b$$</span>', card)
+        self.assertIn(r'<strong>公式 <span class="math-tex">$x = {\swipeCloze{1}}$</span> 结论</strong>', card)
+
+        # Verify #deck-context-data preserves raw Markdown/LaTeX and escapes </
+        m = CTX_DATA_RE.search(out)
+        self.assertIsNotNone(m)
+        raw_json_str = m.group(1)
+        self.assertNotIn("</script>", raw_json_str)
+        ctx = json.loads(raw_json_str.replace("<\\/", "</"))
+        self.assertIn("**“关键定理（一）”**", ctx["card-U1-concept-1"]["rawText"])
+        self.assertIn("</script>", ctx["card-U1-concept-1"]["rawText"])
+        self.assertIn("**“核心词”**", ctx["card-U1-concept-1"]["plain"])
+
+        check_inline_js(out)
+
+        # 7. Verify JS renderRescueInline behavior in Node.js if available
+        node = shutil.which("node")
+        if node:
+            js_start = out.index("  function renderRescueInline(raw) {")
+            js_end = out.index("  function openRescueDrawer(", js_start)
+            rescue_fn = out[js_start:js_end]
+            harness = f"""
+const assert = require('assert');
+function escapeHtml(s) {{
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}}
+{rescue_fn}
+assert.strictEqual(renderRescueInline('**“核心”**紧接中文'), '<strong>“核心”</strong>紧接中文');
+assert.strictEqual(renderRescueInline('**含 $x+1$ 加粗**'), '<strong>含 <span class="math-tex">$x+1$</span> 加粗</strong>');
+assert.strictEqual(renderRescueInline('`**not bold**`'), '<code>**not bold**</code>');
+assert.strictEqual(renderRescueInline('$$a**b$$'), '<span class="math-tex">$$a**b$$</span>');
+assert.strictEqual(renderRescueInline('**a** 和 **b**'), '<strong>a</strong> 和 <strong>b</strong>');
+assert.strictEqual(renderRescueInline('**a****b**'), '<strong>a</strong><strong>b</strong>');
+assert.strictEqual(renderRescueInline('**a*b**'), '<strong>a*b</strong>');
+assert.strictEqual(renderRescueInline('**未闭合'), '**未闭合');
+assert.strictEqual(renderRescueInline('****'), '****');
+assert.strictEqual(renderRescueInline('**<x>**'), '<strong>&lt;x&gt;</strong>');
+assert.strictEqual(renderRescueInline('**a **b**'), '**a <strong>b</strong>');
+console.log('OK');
+"""
+            with tempfile.TemporaryDirectory() as tmp:
+                js_path = Path(tmp) / "rescue_bold_check.js"
+                js_path.write_text(harness, encoding="utf-8")
+                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, f"JS rescue inline test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_10_multiline_math_cloze_pointer_and_stacking(self) -> None:
+        cases_repro = (
+            "$$\n"
+            "\\begin{cases}\n"
+            "x(\\theta) = ==r(\\theta)\\cos\\theta== \\\\\n"
+            "y(\\theta) = ==r(\\theta)\\sin\\theta==\n"
+            "\\end{cases}\n"
+            "$$"
+        )
+        cases_3row = (
+            "$$\n"
+            "\\begin{cases}\n"
+            "x = ==\\rho\\sin\\varphi\\cos\\theta== \\\\\n"
+            "y = ==\\rho\\sin\\varphi\\sin\\theta== \\\\\n"
+            "z = ==\\rho\\cos\\varphi==\n"
+            "\\end{cases}\n"
+            "$$"
+        )
+        aligned_multi = (
+            "$$\n"
+            "\\begin{aligned}\n"
+            "f(x) &= ==a_1 x== + ==b_1== \\\\\n"
+            "g(x) &= ==a_2 x== + ==b_2==\n"
+            "\\end{aligned}\n"
+            "$$"
+        )
+        frac_stacked = r"$$K = \frac{==x_1 + x_2==}{==y_1 + y_2==}$$"
+
+        for src, expected_count in (
+            (cases_repro, 2),
+            (cases_3row, 3),
+            (aligned_multi, 4),
+            (frac_stacked, 2),
+        ):
+            rendered = study.render_rich_block(src)
+            self.assertIn('<div class="math-block">', rendered)
+            self.assertEqual(rendered.count(r"\swipeCloze{"), expected_count)
+            self.assertNotIn("==", rendered)
+
+        lesson = {
+            "kind": "day",
+            "doc_id": "issue-10-multiline-cloze",
+            "title": "多行公式挖空测试",
+            "date": "2026-12-22",
+            "mode": "复习",
+            "duration": "10 分钟",
+            "goals": ["验证多行公式上下排列挖空均可独立点击"],
+            "prerequisites": [],
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "参数方程",
+                    "explanation": [
+                        {
+                            "title": "极坐标转直角坐标",
+                            "board": [{"label": "复现公式", "content": cases_repro}],
+                            "dialogue": [{"role": "teacher", "text": "逐行点击验证"}],
+                        }
+                    ],
+                }
+            ],
+        }
+        classic_lesson = {
+            **lesson,
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "参数方程",
+                    "explanation": [cases_repro],
+                }
+            ],
+        }
+        swipe_out = swipe.render_day_swipe_html(lesson)
+        classic_out = study.build_html("day", classic_lesson)
+
+        for label, html_text in (("swipe", swipe_out), ("classic", classic_out)):
+            # KaTeX stacking isolation & depth-spacer pointer-events pass-through
+            katex_html_rule = html_text.split(".katex-html {", 1)[1].split("}", 1)[0]
+            self.assertIn("isolation: isolate;", katex_html_rule, f"Missing isolation in {label}")
+            for spacer_sel in (
+                ".katex .vlist-t2 > .vlist-r:nth-child(2),",
+                ".katex .vlist-t2 > .vlist-r:nth-child(2) .vlist,",
+                ".katex .vlist-s,",
+                ".katex .strut,",
+                ".katex .pstrut {",
+            ):
+                self.assertIn(spacer_sel, html_text, f"Missing spacer selector {spacer_sel!r} in {label}")
+            spacer_rule = html_text.split(".katex .vlist-t2 > .vlist-r:nth-child(2),", 1)[1].split("}", 1)[0]
+            self.assertIn("pointer-events: none;", spacer_rule, f"Missing pointer-events: none in {label}")
+
+            chip_rule = html_text.split(".katex .cloze-chip.cloze-math {", 1)[1].split("}", 1)[0]
+            self.assertIn("pointer-events: auto;", chip_rule, f"Missing pointer-events: auto in {label}")
+            self.assertIn("z-index: 1;", chip_rule, f"Missing z-index: 1 in {label}")
+
+            self.assertIn(r"{\swipeCloze{r(\theta)\cos\theta}}", html_text)
+            self.assertIn(r"{\swipeCloze{r(\theta)\sin\theta}}", html_text)
+            check_inline_js(html_text)
+
+        self.assertIn("card-cloze-toggle", swipe_out)
+        m = CTX_DATA_RE.search(swipe_out)
+        self.assertIsNotNone(m)
+        ctx = json.loads(m.group(1).replace("<\\/", "</"))
+        raw_text = ctx["card-U1-concept-1"]["rawText"]
+        self.assertIn(r"==r(\theta)\cos\theta==", raw_text)
+        self.assertIn(r"==r(\theta)\sin\theta==", raw_text)
+        self.assertNotIn(r"\swipeCloze", raw_text)
+
+    def test_issue_11_global_persistent_timer_markup_and_audio_boundary(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        for marker in (
+            'id="timer-control"',
+            'id="timer-toggle-btn"',
+            'id="timer-readout"',
+            'id="timer-dot"',
+            'id="timer-inline-toggle"',
+            'id="timer-inline-hide"',
+            'id="timer-popover"',
+            'id="timer-mode-countdown"',
+            'id="timer-mode-stopwatch"',
+            'data-timer-preset="5"',
+            'data-timer-preset="15"',
+            'data-timer-preset="30"',
+            'data-timer-preset="60"',
+            'id="timer-custom-min"',
+            'id="timer-custom-apply"',
+            'id="timer-start-pause-btn"',
+            'id="timer-reset-btn"',
+            'id="timer-hide-btn"',
+            'id="timer-collapse-btn"',
+            'id="timer-alert-banner"',
+            'id="zen-timer-chip"',
+            "window.SwipeTimer",
+            "[data-timer-start]",
+            "[data-timer-mode=\"stopwatch\"]",
+            "[data-timer-display]",
+            "swipe-timer:change",
+            "swipe-timer:complete",
+            "SwipeAudio.play('mid')",
+            "SwipeAudio.play('success')",
+            "Math.pow(v, 1.35)",
+            "@keyframes timer-gentle-pulse",
+            ".timer-toggle-btn.is-finished { animation: none !important; }",
+        ):
+            self.assertIn(marker, out, f"Missing global timer marker: {marker}")
+
+        # Verify timer popover sits inside fixed topbar (persistent across cards and overview-mode)
+        header_match = re.search(r'<header class="swipe-topbar">([\s\S]*?)</header>', out)
+        self.assertIsNotNone(header_match)
+        self.assertIn('id="timer-control"', header_match.group(1))
+        self.assertIn('id="timer-popover"', header_match.group(1))
+
+        # Esc handler closes timer popover before drawers, and open popover guards global shortcuts
+        esc_idx = out.index("if (ev.key === 'Escape')")
+        esc_block = out[esc_idx : esc_idx + 600]
+        self.assertIn("closeTimerPopover()", esc_block)
+        self.assertIn("(timerPopover && !timerPopover.hidden)", esc_block)
+
+        check_inline_js(out)
+
+    def test_issue_11_global_timer_legacy_json_compatibility(self) -> None:
+        legacy = {
+            "kind": "day",
+            "doc_id": "legacy-timer-check",
+            "title": "旧版 JSON 自动附带全局计时器",
+            "units": [
+                {
+                    "id": "u1",
+                    "title": "概念",
+                    "explanation": ["**核心公式**：$E = mc^2$"],
+                    "examples": [],
+                    "exercises": [],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(legacy)
+        self.assertIn('id="timer-control"', out)
+        self.assertIn("window.SwipeTimer", out)
+        check_inline_js(out)
+
+    def test_issue_11_global_timer_formatting_and_state_logic(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        fn_match = re.search(r"(function formatTimerMs\(ms, mode\) \{[\s\S]*?\n  \})", out)
+        self.assertIsNotNone(fn_match, "Expected formatTimerMs helper in rendered JS")
+        harness = f"""
+const assert = require('assert');
+{fn_match.group(1)}
+
+assert.strictEqual(formatTimerMs(0, 'countdown'), '00:00');
+assert.strictEqual(formatTimerMs(1, 'countdown'), '00:01');
+assert.strictEqual(formatTimerMs(1000, 'countdown'), '00:01');
+assert.strictEqual(formatTimerMs(15 * 60 * 1000, 'countdown'), '15:00');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000, 'countdown'), '60:00');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000 - 1, 'countdown'), '60:00');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000 - 1000, 'countdown'), '59:59');
+assert.strictEqual(formatTimerMs(90 * 60 * 1000, 'countdown'), '1:30:00');
+assert.strictEqual(formatTimerMs(-500, 'countdown'), '00:00');
+
+assert.strictEqual(formatTimerMs(0, 'stopwatch'), '00:00');
+assert.strictEqual(formatTimerMs(999, 'stopwatch'), '00:00');
+assert.strictEqual(formatTimerMs(1000, 'stopwatch'), '00:01');
+assert.strictEqual(formatTimerMs(60 * 60 * 1000, 'stopwatch'), '60:00');
+assert.strictEqual(formatTimerMs(3601 * 1000, 'stopwatch'), '1:00:01');
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "timer_format.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"Timer format test failed:\n{proc.stdout}\n{proc.stderr}")
 
 
 if __name__ == "__main__":
