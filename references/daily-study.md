@@ -24,6 +24,12 @@
 
 这个教学节奏参考了 [Chi 等（1989）](https://education.asu.edu/lcl/publications/chi-m-t-h-bassok-m-lewis-m-reimann-p-glaser-r-1989-self-explanations-how-0) 的自我解释研究、[Renkl 等（2002）](https://doi.org/10.1080/00220970209599510) 的渐进提示消退实验以及 [Rohrer 与 Taylor（2007）](https://doi.org/10.1007/s11251-007-9015-8) 的间隔穿插练习结论。
 
+## 按需画图与 `solution_diagram` 原则
+
+- **什么时候配图**：几何位置关系、函数趋势与间断点、受力分析、电路拓扑、积分区域或流程图等“看一眼图比读三行文字更清楚”的卡片，可添加可折叠的静态内联 SVG 示意图（`diagram` / `diagrams`），配色优先使用 `var(--text)`、`var(--accent)`、`var(--muted)`、`var(--warn)`、`var(--surface)` 等主题变量以兼容浅色/深色主题。纯代数变形、定义背诵等不需要图的卡片保持留白，不强行塞图。
+- **什么时候故意不给题干图**：考查“读题建模、自行画草图或判断边界/间断形状”的练习题，题干刻意留空（或默认折叠提示图），把对应图放在 `solution_diagram` / `solution_diagrams` 里，随解析折叠区一起揭晓。
+- **禁止图文不符**：凡是题干、板书或对话中没有实际附上对应 `diagram` / `widgets` 的卡片，严禁写“如图所示”“看图中箭头”等悬空指引；使用折叠图时建议直接点明图标题（例如“可去间断 vs 连续对比图”）。
+
 ## 零基础 vs 复习模式
 
 - **零基础模式**：多拆前置概念卡与小数字例子，`plain` 和 `analogy` 写细一些，练少而精的基础题。

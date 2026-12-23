@@ -690,6 +690,85 @@ def render_widgets(widgets: Any) -> str:
     return "\n".join(blocks)
 
 
+def _normalize_diagram_list(raw: Any) -> list[Any]:
+    if not raw:
+        return []
+    return raw if isinstance(raw, list) else [raw]
+
+
+def _collect_diagrams(
+    obj: Any,
+    single_key: str = "diagram",
+    plural_key: str = "diagrams",
+) -> list[Any]:
+    if not isinstance(obj, dict):
+        return []
+    out: list[Any] = []
+    out.extend(_normalize_diagram_list(obj.get(single_key)))
+    out.extend(_normalize_diagram_list(obj.get(plural_key)))
+    return out
+
+
+def render_diagrams(
+    raw: Any,
+    *,
+    default_open: bool = True,
+    default_title: str = "示意图",
+) -> str:
+    """Render optional static inline SVG/HTML diagrams as collapsible details or figures."""
+    items = _normalize_diagram_list(raw)
+    if not items:
+        return ""
+    blocks: list[str] = []
+    for idx, item in enumerate(items, start=1):
+        title = ""
+        caption = ""
+        body = ""
+        collapsible = True
+        is_open = default_open
+        if isinstance(item, str):
+            body = item.strip()
+        elif isinstance(item, dict):
+            body = str(item.get("svg") or item.get("html") or "").strip()
+            title = str(item.get("title") or "").strip()
+            caption = str(item.get("caption") or "").strip()
+            collapsible = bool(item.get("collapsible", True))
+            is_open = bool(item.get("default_open", default_open))
+        if not body:
+            continue
+        cap_html = (
+            f'<figcaption class="diagram-caption">{render_inline(caption)}</figcaption>'
+            if caption
+            else ""
+        )
+        figure_html = f'<figure class="card-diagram" data-diagram-idx="{idx}">{body}{cap_html}</figure>'
+        if collapsible:
+            if title:
+                sum_text = title if title.startswith("示意图") else f"示意图 · {title}"
+            else:
+                sum_text = default_title
+            open_attr = " open" if is_open else ""
+            blocks.append(
+                f'<details class="diagram-fold"{open_attr}>'
+                f'<summary>'
+                f'<span class="diagram-summary-label">🖼️ {render_inline(sum_text)}</span>'
+                f'<span class="diagram-fold-hint">展开 / 收起</span>'
+                f'</summary>'
+                f'<div class="diagram-fold-body">{figure_html}</div>'
+                f'</details>'
+            )
+        else:
+            title_html = (
+                f'<div class="diagram-static-title">🖼️ {render_inline(title)}</div>'
+                if title
+                else ""
+            )
+            blocks.append(
+                f'<div class="diagram-static">{title_html}{figure_html}</div>'
+            )
+    return "\n".join(blocks)
+
+
 def make_doc_key(kind: str, data: dict[str, Any]) -> str:
     raw = str(data.get("doc_id") or data.get("title") or kind)
     digest = hashlib.sha1(f"{kind}:{raw}".encode("utf-8")).hexdigest()[:10]
@@ -1151,6 +1230,17 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
         )
 
     sol_html = render_rich_block(ex.get("solution"))
+    prompt_diagrams_html = render_diagrams(
+        _collect_diagrams(ex, "diagram", "diagrams"),
+        default_open=False,
+        default_title="题干示意图",
+    )
+    sol_diagrams_html = render_diagrams(
+        _collect_diagrams(ex, "solution_diagram", "solution_diagrams"),
+        default_open=True,
+        default_title="解答示意图",
+    )
+    sol_body = f"{sol_html}{sol_diagrams_html}"
     comp_html = (
         f'<div class="ex-compare"><strong>变式对照：</strong>{render_inline(str(ex["comparison"]))}</div>'
         if ex.get("comparison")
@@ -1172,6 +1262,7 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
     <div class="eval-group" role="group" aria-label="作答自评">{eval_btns}</div>
   </div>
   <div class="ex-prompt">{render_rich_block(ex.get("prompt"))}</div>
+  {prompt_diagrams_html}
   {comp_html}
   <div class="scratch-wrap">
     <div class="answer-mode-bar" role="group" aria-label="作答方式">
@@ -1194,7 +1285,7 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
   </div>
   <div class="ex-folds">
     {"".join(hint_blocks)}
-    {f'<details class="fold-sub solution-fold"><summary>展开逐步解析与答案</summary><div class="fold-body">{sol_html}</div></details>' if sol_html else ""}
+    {f'<details class="fold-sub solution-fold"><summary>展开逐步解析与答案</summary><div class="fold-body">{sol_body}</div></details>' if sol_body else ""}
   </div>
 </article>
 """
@@ -1236,9 +1327,28 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
     for i, u in enumerate(units, start=1):
         uid = str(u.get("id", f"U{i}"))
         pitfalls = u.get("pitfalls", [])
+        pit_items = []
+        for p in pitfalls:
+            if isinstance(p, dict):
+                p_parts = []
+                p_title = str(p.get("title") or "").strip()
+                if p_title:
+                    p_parts.append(f"<strong>{render_inline(p_title)}</strong>")
+                p_trap = str(p.get("trap") or p.get("mistake") or p.get("body") or "").strip()
+                p_fix = str(p.get("fix") or p.get("rule") or "").strip()
+                if p_trap:
+                    p_parts.append(f"<div>踩坑：{render_inline(p_trap)}</div>")
+                if p_fix:
+                    p_parts.append(f"<div>铁律：{render_inline(p_fix)}</div>")
+                p_diag = render_diagrams(_collect_diagrams(p), default_open=True, default_title="避坑示意图")
+                if p_diag:
+                    p_parts.append(p_diag)
+                pit_items.append(f"<li>{''.join(p_parts)}</li>")
+            else:
+                pit_items.append(f"<li>{render_inline(str(p))}</li>")
         pit_html = (
             '<div class="callout warn"><strong>条件与易错点</strong><ul>'
-            + "".join(f"<li>{render_inline(str(p))}</li>" for p in pitfalls)
+            + "".join(pit_items)
             + "</ul></div>"
             if pitfalls
             else ""
@@ -1252,11 +1362,17 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
                 if isinstance(step, dict):
                     act = render_rich_block(step.get("action"))
                     rsn = render_rich_block(step.get("reason"))
+                    s_diag = render_diagrams(
+                        _collect_diagrams(step),
+                        default_open=True,
+                        default_title=f"第 {s_idx} 步示意图",
+                    )
                     steps_li.append(
                         f'<div class="step-row" data-step-idx="{s_idx}">'
                         f'<div class="step-badge">第 {s_idx} 步</div>'
                         f'<div class="step-content"><div class="step-action">{act}</div>'
                         + (f'<div class="step-reason"><strong>理由：</strong>{rsn}</div>' if rsn else "")
+                        + s_diag
                         + "</div></div>"
                     )
                 else:
@@ -1276,7 +1392,8 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
                 f'<button type="button" class="btn-ghost step-all-btn">展开全部</button>'
                 f'</div></div>'
                 f'<div class="ex-prompt">{render_rich_block(ex.get("prompt"))}</div>'
-                f'<div class="steps-container" data-visible-steps="{len(ex_steps)}">'
+                + render_diagrams(_collect_diagrams(ex), default_open=True, default_title="例题示意图")
+                + f'<div class="steps-container" data-visible-steps="{len(ex_steps)}">'
                 f'<div class="steps-hint">点击右上角“显示第 1 步”逐步查看推导，或点“展开全部”查看完整解答。</div>'
                 f'{"".join(steps_li)}</div>'
                 + (f'<div class="ex-note"><strong>结果检验：</strong>{render_inline(str(ex["check"]))}</div>' if ex.get("check") else "")
@@ -2037,6 +2154,72 @@ a:hover { border-bottom-color: var(--accent); }
   background: #1B211E !important;
   color: #E9EDE9 !important;
   border-color: #343F39 !important;
+}
+.diagram-fold {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-card);
+  overflow: hidden;
+}
+.diagram-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--accent);
+  list-style: none;
+  user-select: none;
+}
+.diagram-fold summary::-webkit-details-marker { display: none; }
+.diagram-fold summary::marker { content: ""; }
+.diagram-fold summary:hover { background: var(--surface-soft); }
+.diagram-summary-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.diagram-fold-hint {
+  flex-shrink: 0;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.diagram-fold-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--surface-soft);
+}
+.diagram-static { margin: 12px 0; }
+.diagram-static-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.card-diagram {
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.card-diagram svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.diagram-caption {
+  margin-top: 8px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
 }
 .cloze-chip {
   display: inline-flex; align-items: center; padding: 1px 8px; margin: 0 2px;

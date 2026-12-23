@@ -25,17 +25,21 @@ python3 scripts/render_study_html.py --schema day
 3. **`day`（每日左黑板 + 右老师对话卡片流课程）**：
    - 顶层：`kind`、`doc_id`、`title`、`date`、`mode`、`duration`、`goals`、`prerequisites`、`completion_criteria`、可选 `map`（`title`/`steps`）、可选 `intro_dialogue`（数组）、可选顶层 `widgets`、`units`、`mixed_exercises`、`review_points`。
    - `units[].explanation`（**新旧兼容**）：
-     - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1}], "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像；`cta` 为读完本条气泡后显示的下一步推进按钮文案，最后一条气泡留空，未填写时回退为 `继续听讲 (k/N) ↓`）
-     - v1 对象：`{"title": "...", "body": "...", "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `body` 放左黑板、`plain/analogy/takeaway` 放右对话）
+     - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1, "diagram": ...}], "diagram": ..., "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像；`cta` 为读完本条气泡后显示的下一步推进按钮文案，最后一条气泡留空，未填写时回退为 `继续听讲 (k/N) ↓`）
+     - v1 对象：`{"title": "...", "body": "...", "diagram": ..., "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `body` 放左黑板、`plain/analogy/takeaway` 放右对话）
      - 旧版字符串：`list[str]` 会自动拆成双栏概念卡（以 `**标题**：` 开头自动提取标题）。
    - `units[].pitfalls`（**新旧兼容**）：
-     - 推荐对象：`{"title": "...", "trap": "...", "fix": "...", "dialogue": [...], "plain": "..."}`（`dialogue` 可选）。
+     - 推荐对象：`{"title": "...", "trap": "...", "fix": "...", "diagram": ..., "dialogue": [...], "plain": "..."}`（`dialogue` 与 `diagram` 可选）。
      - 旧版字符串：`list[str]` 会逐条独立成避坑卡。
    - `units[].quick_checks`（可选）：
-     - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标）。
+     - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "diagram": ..., "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标；`diagram` 默认折叠）。
    - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "dialogue": [...], "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装。
-   - `units[].examples`：可选 `opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
-   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/对照/折叠提示与解析，右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、三态自评；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
+   - `units[].examples`：可选 `diagram`/`diagrams`（题干级示意图）、`opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "diagram": ..., "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
+   - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/可选 `diagram`/`diagrams`（默认折叠，可设 `default_open: true`）/对照/折叠提示与解析（支持 `solution_diagram`/`solution_diagrams` 随答案折叠区揭晓），右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、三态自评；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
+   - **静态示意图 Schema（可选，字段名 `diagram` / `diagrams` 及练习题答案用 `solution_diagram` / `solution_diagrams`）**：
+     - 可传裸 SVG/HTML 字符串、对象 `{"title": "图标题", "caption": "图注", "svg": "<svg>...</svg>", "html": "...", "collapsible": true, "default_open": false}`，或上述元素的数组。
+     - `collapsible` 默认 `true`，渲染为 `<details class="diagram-fold">`（展开/收起由用户控制）；设为 `false` 时直接渲染 `<figure class="card-diagram">`。
+     - 默认展开状态：概念卡（含 `board[]`）、避坑卡、例题（含 `steps[]`）及练习题 `solution_diagram` 默认 `default_open: true`；3 秒快检与练习题题干 `diagram` 默认 `default_open: false`。
    - 参考完整示例：[`examples/day-lesson.json`](../examples/day-lesson.json)。
 4. **`errors`（错题本）**：直接从第一条错题开始，支持筛选、复做日期结果记录、内联复做题与深色模式。
 

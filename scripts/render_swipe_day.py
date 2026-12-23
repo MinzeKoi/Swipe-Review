@@ -1717,6 +1717,14 @@ body.overview-mode .board-pane,
 body.overview-mode .chat-pane {
   overflow: visible;
 }
+body.overview-mode .diagram-fold,
+body.overview-mode .card-diagram {
+  overflow: visible;
+}
+body.overview-mode .card-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
 body.overview-mode [data-beat-idx],
 body.overview-mode [data-board-step],
 body.overview-mode .step-row,
@@ -1972,13 +1980,15 @@ def _normalize_board_blocks(raw: Any) -> list[dict[str, Any]]:
     for item in items:
         if isinstance(item, dict):
             content = _to_plain_text(item.get("content") or item.get("body") or item.get("text"))
-            if not content:
+            b_diagrams = base._collect_diagrams(item)
+            if not content and not b_diagrams:
                 continue
             out.append({
                 "label": str(item.get("label") or "").strip(),
                 "content": content,
                 "step": int(item["step"]) if item.get("step") is not None else None,
                 "accent": bool(item.get("accent", False)),
+                "diagrams": b_diagrams,
             })
         else:
             content = str(item).strip()
@@ -2049,10 +2059,13 @@ def _render_board_blocks_html(blocks: list[dict[str, Any]], *, has_sync_steps: b
             cls += " is-accent"
         step_attr = f' data-board-step="{b["step"]}"' if b.get("step") is not None else ""
         label_html = f'<div class="board-block-label">{html.escape(b["label"])}</div>' if b.get("label") else ""
+        body_html = f'<div class="sc-body">{base.render_rich_block(b["content"])}</div>' if b.get("content") else ""
+        diag_html = base.render_diagrams(b.get("diagrams"), default_open=True, default_title="示意图")
         parts.append(
             f'<div class="{cls}"{step_attr}>'
             f'{label_html}'
-            f'<div class="sc-body">{base.render_rich_block(b["content"])}</div>'
+            f'{body_html}'
+            f'{diag_html}'
             f'</div>'
         )
     return f'<div class="board-stack">{"".join(parts)}</div>'
@@ -2168,6 +2181,17 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
         for idx, h in enumerate(hints, start=1)
     ]
     sol_html = base.render_rich_block(ex.get("solution"))
+    prompt_diagrams_html = base.render_diagrams(
+        base._collect_diagrams(ex, "diagram", "diagrams"),
+        default_open=False,
+        default_title="题干示意图",
+    )
+    sol_diagrams_html = base.render_diagrams(
+        base._collect_diagrams(ex, "solution_diagram", "solution_diagrams"),
+        default_open=True,
+        default_title="解答示意图",
+    )
+    sol_body = f"{sol_html}{sol_diagrams_html}"
     comp_html = (
         f'<div class="ex-compare"><strong>变式对照：</strong>{base.render_inline(str(ex["comparison"]))}</div>'
         if ex.get("comparison")
@@ -2180,8 +2204,8 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
     src_pill = f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else ""
     sol_fold = (
         f'<details class="fold-sub solution-fold"><summary>展开逐步解析与答案</summary>'
-        f'<div class="fold-body">{sol_html}</div></details>'
-        if sol_html
+        f'<div class="fold-body">{sol_body}</div></details>'
+        if sol_body
         else ""
     )
 
@@ -2195,6 +2219,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
       {src_pill}
     </div>
     <div class="ex-prompt board-block is-accent sc-body">{base.render_rich_block(ex.get("prompt"))}</div>
+    {prompt_diagrams_html}
     {comp_html}
     <div class="ex-folds" style="margin-top:12px;">
       {"".join(hint_blocks)}
@@ -2451,9 +2476,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 raw_dlg_text = "\n".join(d["text"] for d in dialogue_list)
                 has_c = _has_cloze(raw_board_text) or _has_cloze(raw_dlg_text) or _has_cloze(c_takeaway)
                 has_sync = any(b.get("step") is not None for b in board_blocks)
+                c_diagrams_html = base.render_diagrams(
+                    base._collect_diagrams(item),
+                    default_open=True,
+                    default_title="示意图",
+                )
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(c_title)}</h2>'
                     + _render_board_blocks_html(board_blocks, has_sync_steps=has_sync)
+                    + c_diagrams_html
                     + (f'<div class="takeaway-bar">一句话记住：{base.render_inline(c_takeaway)}</div>' if c_takeaway else "")
                 )
                 extra_fold = _render_plain_fold(c_plain, c_analogy) if item.get("dialogue") else ""
@@ -2529,12 +2560,18 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     elif p_fix:
                         p_dialogue.append({"role": "tip", "text": "下次遇到类似信号，先稳住套左边黑板绿色框里的正确铁律就行。", "cta": "", "board_step": None, "plain": "", "emoji": "🛡️"})
                 has_c = _has_cloze(p_trap) or _has_cloze(p_fix)
+                p_diagrams_html = base.render_diagrams(
+                    base._collect_diagrams(pit),
+                    default_open=True,
+                    default_title="避坑示意图",
+                )
                 board_inner = (
                     f'<h2 class="sc-title">{base.render_inline(p_title)}</h2>'
                     '<div class="pitfall-grid">'
                     + (f'<div class="pitfall-box pitfall-trap"><div class="pitfall-label">❌ 常见踩坑</div><div class="sc-body">{base.render_rich_block(p_trap)}</div></div>' if p_trap else "")
                     + (f'<div class="pitfall-box pitfall-fix"><div class="pitfall-label">✅ 正确铁律</div><div class="sc-body">{base.render_rich_block(p_fix)}</div></div>' if p_fix else "")
                     + '</div>'
+                    + p_diagrams_html
                 )
                 chat_html, b_ctx = _render_dialogue_pane(
                     card_id,
@@ -2600,9 +2637,15 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 f'</button>'
                 for o_idx, opt in enumerate(qc_opts)
             )
+            qc_diagrams_html = base.render_diagrams(
+                base._collect_diagrams(qc),
+                default_open=False,
+                default_title="题面示意图",
+            )
             board_inner = (
                 f'<h2 class="sc-title">{base.render_inline(qc_title)}</h2>'
                 f'<div class="board-block is-accent sc-body">{base.render_rich_block(qc_prompt)}</div>'
+                f'{qc_diagrams_html}'
             )
             chat_inner = (
                 f'<div class="chat-pane quick-check-box" data-qc-id="{base.esc_attr(card_id)}" data-answer="{qc_ans}">'
@@ -2722,10 +2765,20 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                     "reason": rsn_raw,
                     "plain": stp_plain,
                 })
+                stp_diag = (
+                    base.render_diagrams(
+                        base._collect_diagrams(step),
+                        default_open=True,
+                        default_title=f"第 {s_idx} 步示意图",
+                    )
+                    if isinstance(step, dict)
+                    else ""
+                )
                 board_steps_dom.append(
                     f'<div class="board-step-item" data-step-idx="{s_idx}" hidden>'
                     f'<span class="board-step-badge">第 {s_idx} 步板书</span>'
                     f'<div class="sc-body">{base.render_rich_block(board_raw)}</div>'
+                    f'{stp_diag}'
                     f'</div>'
                 )
                 chat_steps_dom.append(
@@ -2746,6 +2799,11 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 after_notes.append(f'<div class="callout warn" style="margin-top:8px;"><strong>换个问法会怎样：</strong>{base.render_inline(str(ex["boundaries"]))}</div>')
             after_html = f'<div class="ex-after-steps" hidden>{"".join(after_notes)}</div>' if after_notes else ""
 
+            ex_diagrams_html = base.render_diagrams(
+                base._collect_diagrams(ex),
+                default_open=True,
+                default_title="例题示意图",
+            )
             board_inner = (
                 f'<div class="ex-title-wrap" style="margin-bottom:8px;">'
                 f'<span class="pill pill-accent">分步例题</span>'
@@ -2753,6 +2811,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 + '</div>'
                 f'<h2 class="sc-title">{base.render_inline(ex_title)}</h2>'
                 f'<div class="ex-prompt-pinned sc-body">{base.render_rich_block(ex_prompt)}</div>'
+                f'{ex_diagrams_html}'
                 f'<div class="board-steps">'
                 f'<div class="steps-hint board-wait-hint">跟着右边老师一步步走，规范板书会同步写在这里 →</div>'
                 f'{"".join(board_steps_dom)}'
