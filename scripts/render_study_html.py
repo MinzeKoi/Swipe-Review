@@ -20,6 +20,37 @@ import sys
 from pathlib import Path
 from typing import Any
 
+SKILL_REPO_URL = "https://github.com/MinzeKoi/Swipe-Review"
+SKILL_ISSUES_URL = f"{SKILL_REPO_URL}/issues/new"
+SKILL_AUTHOR = "MinzeKoi"
+SKILL_AUTHOR_URL = "https://github.com/MinzeKoi"
+SKILL_LICENSE = "MIT"
+SKILL_UPSTREAM_NAME = "yoli-mi/good-learning"
+SKILL_UPSTREAM_URL = "https://github.com/yoli-mi/good-learning"
+_DEFAULT_SKILL_VERSION = "1.0.0"
+_VERSION_RE = re.compile(r"^[vV]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+DOC_KIND_LABELS: dict[str, str] = {
+    "knowledge": "知识清单",
+    "plan": "备考计划",
+    "day": "每日课程（传统纵排）",
+    "day-swipe": "每日卡片流课程",
+    "errors": "错题本",
+}
+
+
+def _load_skill_version() -> str:
+    version_file = Path(__file__).resolve().parent.parent / "VERSION"
+    try:
+        raw = version_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return _DEFAULT_SKILL_VERSION
+    if not _VERSION_RE.match(raw):
+        return _DEFAULT_SKILL_VERSION
+    return raw[1:] if raw.startswith(("v", "V")) else raw
+
+
+SKILL_VERSION = _load_skill_version()
+
 CLOZE_SPAN_RE = re.compile(r"==[^=\n](?:[^\n]*?[^=\n])??==")
 MATH_OR_CODE_RE = re.compile(r"(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|`[^`\n]+?`)")
 CLOZE_GUARD_RE = re.compile(
@@ -906,6 +937,7 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
     <button type="button" id="kp-copy-btn" class="btn-primary">复制掌握进度摘要</button>
     <div class="toolbar-controls">
       {render_palette_picker()}
+      {render_about_button()}
       <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
     </div>
   </div>
@@ -1130,6 +1162,7 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
     <button type="button" id="plan-copy-btn" class="btn-primary">复制计划进度摘要</button>
     <div class="toolbar-controls">
       {render_palette_picker()}
+      {render_about_button()}
       <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
     </div>
   </div>
@@ -1459,6 +1492,7 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
   <div class="nav-controls">
     <button type="button" id="day-copy-btn" class="btn-primary">复制作答与错题反馈</button>
     {render_palette_picker()}
+    {render_about_button()}
     <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
 </nav>
@@ -1730,6 +1764,7 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
   <button type="button" id="err-copy-btn" class="btn-primary">复制复做记录</button>
   <div class="toolbar-controls">
     {render_palette_picker()}
+    {render_about_button()}
     <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
 </section>
@@ -2289,6 +2324,106 @@ def render_palette_picker() -> str:
     )
 
 
+def render_brand_icon(size: int = 18, variant: str = "compact") -> str:
+    cls = "sr-brand-icon sr-brand-icon-badge" if variant == "badge" else "sr-brand-icon"
+    if variant == "badge":
+        return (
+            f'<svg class="{cls}" width="{size}" height="{size}" viewBox="0 0 64 64" '
+            'fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+            '<rect x="4" y="13" width="12" height="38" rx="6" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="2"/>'
+            '<line x1="7" y1="24" x2="11" y2="24" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
+            '<line x1="7" y1="30" x2="11" y2="30" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
+            '<rect x="48" y="13" width="12" height="38" rx="6" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="2"/>'
+            '<line x1="53" y1="24" x2="57" y2="24" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
+            '<line x1="53" y1="30" x2="57" y2="30" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
+            '<rect x="11" y="7" width="42" height="50" rx="10" fill="var(--surface-elevated)" stroke="var(--accent)" stroke-width="2.6"/>'
+            '<line x1="18" y1="14" x2="25" y2="14" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>'
+            '<line x1="28.5" y1="14" x2="35.5" y2="14" stroke="var(--accent-soft)" stroke-width="2.4" stroke-linecap="round"/>'
+            '<line x1="39" y1="14" x2="46" y2="14" stroke="var(--accent-soft)" stroke-width="2.4" stroke-linecap="round"/>'
+            '<rect x="16" y="20" width="15" height="31" rx="4" fill="var(--board-bg)"/>'
+            '<circle cx="19.5" cy="24" r="0.9" fill="var(--border)"/>'
+            '<circle cx="23.5" cy="24" r="0.9" fill="var(--border)"/>'
+            '<circle cx="27.5" cy="24" r="0.9" fill="var(--border)"/>'
+            '<line x1="19" y1="30" x2="28" y2="30" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>'
+            '<line x1="19" y1="35" x2="26" y2="35" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round" opacity="0.65"/>'
+            '<rect x="19" y="39" width="9" height="6" rx="2.5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3" stroke-dasharray="2 1.6"/>'
+            '<line x1="33.5" y1="20" x2="33.5" y2="51" stroke="var(--border)" stroke-width="1.3"/>'
+            '<circle cx="38" cy="26" r="2.2" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.1"/>'
+            '<rect x="41.5" y="23" width="7.5" height="7" rx="2.5" fill="var(--accent-soft)"/>'
+            '<line x1="43.5" y1="26.5" x2="47" y2="26.5" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>'
+            '<circle cx="38" cy="37.5" r="2.2" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.1"/>'
+            '<rect x="41.5" y="34.5" width="7.5" height="7.5" rx="2.5" fill="var(--warn-soft)"/>'
+            '<line x1="43.5" y1="38.2" x2="47" y2="38.2" stroke="var(--warn)" stroke-width="1.5" stroke-linecap="round"/>'
+            '<rect x="41.5" y="45.5" width="7.5" height="3.2" rx="1.6" fill="var(--accent)"/>'
+            "</svg>"
+        )
+    return (
+        f'<svg class="{cls}" width="{size}" height="{size}" viewBox="0 0 24 24" '
+        'fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        '<rect x="1.5" y="5.5" width="4" height="13" rx="1.5" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="1.3"/>'
+        '<rect x="18.5" y="5.5" width="4" height="13" rx="1.5" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="1.3"/>'
+        '<rect x="4.5" y="3" width="15" height="18" rx="3.4" fill="var(--surface-elevated)" stroke="var(--accent)" stroke-width="1.8"/>'
+        '<line x1="11.6" y1="6.8" x2="11.6" y2="17.2" stroke="var(--border)" stroke-width="1.1"/>'
+        '<line x1="7.4" y1="8.8" x2="9.9" y2="8.8" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>'
+        '<rect x="7.2" y="11.6" width="3" height="3.2" rx="1" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="0.9" stroke-dasharray="1.3 1"/>'
+        '<rect x="13.4" y="7.5" width="3.8" height="3.2" rx="1.1" fill="var(--accent-soft)"/>'
+        '<rect x="13.4" y="12.2" width="3.8" height="3.2" rx="1.1" fill="var(--warn-soft)"/>'
+        "</svg>"
+    )
+
+
+def render_about_button() -> str:
+    return (
+        '<button type="button" class="btn-ghost theme-toggle-btn about-toggle-btn" '
+        'data-about-open aria-haspopup="dialog" aria-controls="about-modal" '
+        'aria-label="关于 Swipe-Review" title="关于 Swipe-Review">'
+        f"{render_brand_icon(17, 'compact')}"
+        "</button>"
+    )
+
+
+def render_about_modal(doc_kind: str = "day") -> str:
+    kind_label = DOC_KIND_LABELS.get(doc_kind, doc_kind)
+    ver_esc = html.escape(SKILL_VERSION)
+    repo_esc = esc_attr(SKILL_REPO_URL)
+    issues_esc = esc_attr(SKILL_ISSUES_URL)
+    author_url_esc = esc_attr(SKILL_AUTHOR_URL)
+    upstream_url_esc = esc_attr(SKILL_UPSTREAM_URL)
+    return (
+        '<div class="about-modal-backdrop" id="about-modal-backdrop" hidden></div>'
+        f'<section class="about-modal" id="about-modal" role="dialog" aria-modal="true" '
+        f'aria-labelledby="about-modal-title" data-skill-version="{esc_attr(SKILL_VERSION)}" '
+        f'data-doc-kind="{esc_attr(doc_kind)}" data-repo-url="{repo_esc}" '
+        f'data-issues-url="{issues_esc}" hidden>'
+        '<div class="about-modal-head">'
+        '<div class="about-modal-brand">'
+        f"{render_brand_icon(46, 'badge')}"
+        '<div class="about-modal-title-wrap">'
+        '<h3 class="about-modal-title" id="about-modal-title">关于 Swipe-Review</h3>'
+        '<div class="about-modal-subtitle">交互式卡片流课程 Skill · 单文件自包含 HTML</div>'
+        "</div>"
+        "</div>"
+        '<button type="button" class="about-modal-close" data-about-close aria-label="关闭关于面板">关闭 Esc</button>'
+        "</div>"
+        '<p class="about-modal-desc">把教材、考纲、真题或长讲义拆解为左右露边的双栏卡片流课程，支持公式内挖空、3 秒快检、分步板书、练习实时预览与双层「没听懂」救援。</p>'
+        '<dl class="about-meta-list">'
+        f'<div class="about-meta-row"><dt>Skill 版本</dt><dd><span class="about-version-badge">v{ver_esc}</span></dd></div>'
+        f'<div class="about-meta-row"><dt>当前页面</dt><dd>{html.escape(kind_label)}</dd></div>'
+        f'<div class="about-meta-row"><dt>GitHub 仓库</dt><dd><a class="about-meta-link" href="{repo_esc}" target="_blank" rel="noopener noreferrer">MinzeKoi/Swipe-Review</a></dd></div>'
+        f'<div class="about-meta-row"><dt>作者维护</dt><dd><a class="about-meta-link" href="{author_url_esc}" target="_blank" rel="noopener noreferrer">{html.escape(SKILL_AUTHOR)}</a></dd></div>'
+        f'<div class="about-meta-row"><dt>演进来源</dt><dd><a class="about-meta-link" href="{upstream_url_esc}" target="_blank" rel="noopener noreferrer">{html.escape(SKILL_UPSTREAM_NAME)}</a></dd></div>'
+        f'<div class="about-meta-row"><dt>开源协议</dt><dd>{html.escape(SKILL_LICENSE)} License</dd></div>'
+        "</dl>"
+        '<p class="about-privacy-note">复制的排查信息仅包含版本号、页面类型、主题配色与窗口/浏览器摘要，不含任何本地文件路径或学习内容。</p>'
+        '<div class="about-modal-actions">'
+        '<button type="button" class="about-action-btn" id="about-copy-env-btn">复制版本与环境信息</button>'
+        f'<a class="about-action-btn" href="{repo_esc}" target="_blank" rel="noopener noreferrer">前往仓库</a>'
+        f'<a class="about-action-btn about-action-primary" href="{issues_esc}" target="_blank" rel="noopener noreferrer">提交 Issue</a>'
+        "</div>"
+        "</section>"
+    )
+
+
 CSS = _build_palette_css() + """
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -2742,10 +2877,199 @@ a:hover { border-bottom-color: var(--accent); }
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .palette-toggle-btn, .palette-popover, .palette-option {
+  .palette-toggle-btn, .palette-popover, .palette-option,
+  .about-toggle-btn, .about-modal-backdrop, .about-modal, .about-modal-close, .about-action-btn {
     transition: none !important;
     animation: none !important;
   }
+}
+.sr-brand-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.about-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 4px 8px;
+}
+.about-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(16, 22, 18, 0.42);
+  backdrop-filter: blur(2px);
+}
+.about-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 95;
+  width: min(468px, calc(100vw - 24px));
+  max-height: min(86dvh, 620px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px 16px;
+  border-radius: 18px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-active);
+  color: var(--text);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
+}
+.about-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.about-modal-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.sr-brand-icon-badge {
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  padding: 3px;
+}
+.about-modal-title-wrap { min-width: 0; }
+.about-modal-title {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+}
+.about-modal-subtitle {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.about-modal-close {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.about-modal-close:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.about-modal-desc {
+  margin: 12px 0;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  color: var(--text);
+}
+.about-meta-list {
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+.about-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.83rem;
+}
+.about-meta-row:last-child { border-bottom: none; }
+.about-meta-row dt {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.about-meta-row dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text);
+  word-break: break-all;
+}
+.about-version-badge {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.about-meta-link {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.about-meta-link:hover { border-bottom-color: var(--accent); }
+.about-privacy-note {
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.about-modal-actions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.about-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.about-action-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.about-action-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.about-action-primary:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
+}
+:root[data-theme="dark"] .about-action-primary,
+:root[data-theme="dark"] .about-action-primary:hover {
+  color: #102018;
 }
 .badge-id, .btn-primary, .chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active, .mode-btn.active {
   color: #fff;
@@ -2788,6 +3112,7 @@ def build_html(
     extra_css: str = "",
     body_class: str = "",
     raw_shell: bool = False,
+    about_kind: str | None = None,
 ) -> str:
     if body_html_override is not None and page_script_override is not None:
         body_html, page_script = body_html_override, page_script_override
@@ -2806,6 +3131,20 @@ def build_html(
     storage_key = json.dumps(make_doc_key(kind, data))
     palette_ids_json = json.dumps(PALETTE_IDS, ensure_ascii=False)
     palette_meta_json = json.dumps(_palette_js_meta(), ensure_ascii=False)
+    about_doc_kind = about_kind or kind
+    about_modal_html = render_about_modal(about_doc_kind)
+    swipe_meta_json = json.dumps(
+        {
+            "version": SKILL_VERSION,
+            "docKind": about_doc_kind,
+            "docKindLabel": DOC_KIND_LABELS.get(about_doc_kind, about_doc_kind),
+            "repoUrl": SKILL_REPO_URL,
+            "issuesUrl": SKILL_ISSUES_URL,
+            "author": SKILL_AUTHOR,
+            "license": SKILL_LICENSE,
+        },
+        ensure_ascii=False,
+    )
     combined_css = f"{CSS}\n{extra_css}" if extra_css else CSS
     body_attr = f' class="{esc_attr(body_class)}"' if body_class else ""
     wrapped_body = body_html if raw_shell else f'<div class="shell">\n    {body_html}\n  </div>'
@@ -2815,6 +3154,7 @@ def build_html(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="generator" content="Swipe-Review/{esc_attr(SKILL_VERSION)}">
   <title>{title}</title>
   <script>
     (() => {{
@@ -2839,8 +3179,10 @@ def build_html(
 </head>
 <body{body_attr}>
   {wrapped_body}
+  {about_modal_html}
   <script>
     const STORAGE_KEY = {storage_key};
+    window.SWIPE_META = {swipe_meta_json};
     function applySwipeTheme(theme) {{
       const next = theme === 'dark' ? 'dark' : 'light';
       document.documentElement.dataset.theme = next;
@@ -3203,6 +3545,80 @@ def build_html(
           return pop && !pop.hidden;
         }});
         if (openCtrl) closePalettePopovers(openCtrl);
+      }});
+      const aboutModal = document.getElementById('about-modal');
+      const aboutBackdrop = document.getElementById('about-modal-backdrop');
+      const aboutCopyEnvBtn = document.getElementById('about-copy-env-btn');
+      let aboutLastTrigger = null;
+      function buildAboutEnvReport() {{
+        const meta = window.SWIPE_META || {{}};
+        const rootEl = document.documentElement;
+        const theme = rootEl && rootEl.dataset && rootEl.dataset.theme === 'dark' ? 'dark' : 'light';
+        const palette = typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest';
+        const vw = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
+        const vh = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
+        const lang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language : 'unknown';
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent.slice(0, 180) : 'unknown';
+        const proto = (typeof location !== 'undefined' && location.protocol) ? location.protocol : 'unknown';
+        return [
+          `Swipe-Review: v${{meta.version || ''}}`,
+          `页面类型: ${{meta.docKindLabel || meta.docKind || 'unknown'}}`,
+          `主题与配色: ${{theme}} / ${{palette}}`,
+          `窗口尺寸: ${{vw}}×${{vh}}`,
+          `打开方式: ${{proto}}`,
+          `语言: ${{lang}}`,
+          `浏览器: ${{ua}}`,
+        ].join('\\n');
+      }}
+      window.isSwipeAboutOpen = function() {{
+        return Boolean(aboutModal && !aboutModal.hidden);
+      }};
+      window.openSwipeAbout = function(triggerEl) {{
+        if (!aboutModal || !aboutBackdrop) return;
+        closePalettePopovers(null);
+        aboutLastTrigger = triggerEl || document.activeElement || null;
+        aboutBackdrop.hidden = false;
+        aboutModal.hidden = false;
+        const closeBtn = aboutModal.querySelector('[data-about-close]');
+        if (closeBtn && typeof closeBtn.focus === 'function') closeBtn.focus();
+      }};
+      window.closeSwipeAbout = function() {{
+        if (!aboutModal || !aboutBackdrop || aboutModal.hidden) return;
+        aboutModal.hidden = true;
+        aboutBackdrop.hidden = true;
+        const target = aboutLastTrigger;
+        aboutLastTrigger = null;
+        if (target && typeof target.focus === 'function') {{
+          try {{ target.focus(); }} catch (_e) {{}}
+        }}
+      }};
+      document.querySelectorAll('[data-about-open]').forEach(btn => {{
+        if (btn.dataset && btn.dataset.aboutManaged === 'true') return;
+        btn.addEventListener('click', ev => {{
+          ev.stopPropagation();
+          window.openSwipeAbout(btn);
+        }});
+      }});
+      document.querySelectorAll('[data-about-close]').forEach(btn => {{
+        btn.addEventListener('click', ev => {{
+          ev.stopPropagation();
+          window.closeSwipeAbout();
+        }});
+      }});
+      if (aboutBackdrop) {{
+        aboutBackdrop.addEventListener('click', () => window.closeSwipeAbout());
+      }}
+      if (aboutCopyEnvBtn) {{
+        aboutCopyEnvBtn.addEventListener('click', ev => {{
+          ev.stopPropagation();
+          copyText(buildAboutEnvReport(), aboutCopyEnvBtn);
+        }});
+      }}
+      document.addEventListener('keydown', ev => {{
+        if (ev.key === 'Escape' && !ev.defaultPrevented && window.isSwipeAboutOpen()) {{
+          ev.preventDefault();
+          window.closeSwipeAbout();
+        }}
       }});
       document.addEventListener('click', ev => {{
         const chip = ev.target && ev.target.closest ? ev.target.closest('.cloze-chip') : null;

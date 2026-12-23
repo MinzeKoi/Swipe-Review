@@ -95,6 +95,9 @@ body.swipe-deck-mode.overview-mode {
   flex: 1;
 }
 .topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -374,6 +377,46 @@ body.swipe-deck-mode.overview-mode {
   line-height: 1.3;
   text-align: right;
 }
+.settings-about-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.settings-about-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.settings-about-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.settings-about-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.settings-about-version {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.settings-about-btn:hover .settings-about-version { color: var(--accent); }
 .sound-popover {
   position: absolute;
   top: calc(100% + 8px);
@@ -2372,7 +2415,7 @@ body.overview-mode .deck-segbar {
 @media (prefers-reduced-motion: reduce) {
   .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn,
   .settings-toggle-btn, .settings-close-btn, .settings-seg-btn, .settings-palette-btn,
-  .settings-switch, .settings-switch-thumb,
+  .settings-switch, .settings-switch-thumb, .settings-about-btn,
   .idle-opt-btn, .sfx-preset-btn, .sound-style-summary, .sound-style-summary::after,
   .sound-style-reset-btn, .idle-toast-btn,
   .timer-mode-btn, .timer-preset-btn, .timer-action-btn, .timer-inline-btn {
@@ -3506,7 +3549,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     body = f"""
 <header class="swipe-topbar">
   <div class="topbar-left">
-    <span class="topbar-brand">Swipe-Review</span>
+    <span class="topbar-brand">{base.render_brand_icon(16, "compact")}<span>Swipe-Review</span></span>
     <span class="topbar-title" title="{base.esc_attr(lesson_title)}">{html.escape(lesson_title)}</span>
     <span class="topbar-counter" id="topbar-counter">01 / {total:02d}</span>
   </div>
@@ -3664,6 +3707,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
             </div>
           </div>
         </section>
+        <div class="settings-about-row">
+          <button type="button" class="settings-about-btn" id="settings-about-btn" data-about-open data-about-managed="true" aria-haspopup="dialog" aria-controls="about-modal">
+            <span class="settings-about-left">{base.render_brand_icon(18, "compact")}<span>关于 Swipe-Review</span></span>
+            <span class="settings-about-version">v{html.escape(base.SKILL_VERSION)}</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -3831,6 +3880,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const mathModeOptionBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-math-mode-option]')] : [];
   const settingsShowTimerBtn = document.getElementById('settings-show-timer-btn');
   const settingsTimerHint = document.getElementById('settings-timer-hint');
+  const settingsAboutBtn = document.getElementById('settings-about-btn');
   const clozeDefaultBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-cloze-default-option]')] : [];
   const soundControl = document.getElementById('sound-control');
   const soundToggleBtn = document.getElementById('sound-toggle-btn');
@@ -4361,6 +4411,16 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     settingsCloseBtn.addEventListener('click', ev => {
       ev.stopPropagation();
       closeSettingsPopover();
+    });
+  }
+  if (settingsAboutBtn) {
+    settingsAboutBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      playSfx('tap');
+      closeSettingsPopover();
+      if (typeof window.openSwipeAbout === 'function') {
+        window.openSwipeAbout(settingsToggleBtn || settingsAboutBtn);
+      }
     });
   }
   if (settingsControl && settingsPopover) {
@@ -6420,6 +6480,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (document.activeElement && document.activeElement.isContentEditable);
 
     if (ev.key === 'Escape') {
+      if (typeof window !== 'undefined' && typeof window.isSwipeAboutOpen === 'function' && window.isSwipeAboutOpen()) {
+        ev.preventDefault();
+        playSfx('tap');
+        if (typeof window.closeSwipeAbout === 'function') window.closeSwipeAbout();
+        return;
+      }
       if (idleReminderToast && !idleReminderToast.hidden) {
         ev.preventDefault();
         playSfx('tap');
@@ -6452,6 +6518,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       isTyping
       || !deckDrawer.hidden
       || !rescueDrawer.hidden
+      || (typeof window !== 'undefined' && typeof window.isSwipeAboutOpen === 'function' && window.isSwipeAboutOpen())
       || (timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement)))
       || (settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement)))
       || (soundPopover && !soundPopover.hidden && (soundPopoverPinned || (soundControl && soundControl.contains(document.activeElement))))
@@ -6603,6 +6670,7 @@ def render_day_swipe_html(data: dict[str, Any]) -> str:
         extra_css=SWIPE_CSS,
         body_class="swipe-deck-mode",
         raw_shell=True,
+        about_kind="day-swipe",
     )
 
 

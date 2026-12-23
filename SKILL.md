@@ -1,11 +1,21 @@
 ---
 name: swipe-review
 description: 将教材、考纲、真题或讲义拆解为可左右滑动的交互卡片流课程，并串联知识清单、备考计划、3秒快检、实战练习与错题复盘。适用于备考、竞赛、零基础自学及需要循序渐进刷卡复习的科目。
+metadata:
+  version: "1.0.0"
+  repository: "https://github.com/MinzeKoi/Swipe-Review"
+  license: "MIT"
 ---
 
 # Swipe-Review
 
 帮助学习者从已有材料建立知识清单、备考计划、**左右滑动卡片流每日课程**与可互动错题本，并根据真实作答与「没听懂」标记持续调整。默认用中文交流。
+
+## 版本与自动检查更新
+
+- 当前版本号以根目录 `VERSION` 为准（与本文件 `metadata.version` 保持一致），生成的单文件 HTML 会在 `<meta name="generator">` 与「关于 Swipe-Review」面板中标注对应版本，方便对照排查问题。
+- 每次新会话首次使用本 Skill 准备计划或生成课程时，可轻量执行 `python3 scripts/check_update.py`（默认 **24 小时**冷却缓存，请求超时 `3s`，仅做只读 HTTPS GET 检查 `MinzeKoi/Swipe-Review` 的最新 Release / `VERSION`，离线或失败时静默跳过，绝不阻塞复习流程；可用 `SWIPE_REVIEW_NO_UPDATE_CHECK=1` 关闭）。
+- 若输出提示有新版本，用一两句话温和告知当前版本、最新版本、更新摘要与更新方式，然后立刻继续当前学习任务，不要擅自执行 `git pull` 或打断用户。
 
 ## 模式与材料核对
 

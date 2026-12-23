@@ -135,7 +135,8 @@
 
 - **主动回忆挖空**：支持 `==关键词==`、`==$LaTeX$==` 以及公式内部 `$$... ==关键项== ...$$`（通过 `\swipeCloze` 渲染），点击或按 `Space` 逐个揭晓；行内代码里的 `a == b` 和单独的 `==` 不会误判。
 - **全局常驻计时器**：顶栏 `⏱` 支持倒计时（`5 / 15 / 30 / 60` 分预设或自定义分钟）与正计时，切卡及「展开全部」模式下始终可见，可一键暂停/继续、重置、隐藏顶栏读数（后台继续计时）并在归零时弹出温和提醒与静音可控的轻柔提示音；自定义卡片还可通过 `data-timer-start` 或 `window.SwipeTimer` 同步驱动全局计时器。
-- **统一偏好设置菜单与 5 套护眼配色**：顶栏收口为 `目录`、`展开全部`、`⏱` 与 `⚙ 设置`，统一管理明暗主题、5 套自习室护眼配色（`forest` / `parchment` / `mist` / `plum` / `crisp`）、0%–200% 音量与一键静音、**翻页 / 做对 / 按键 / 提醒** 4×4 零依赖 Web Audio 自定义音效、久未操作提醒（`3 / 5 / 10 分钟`，做题/未答快检/计时器运行/复盘/后台自动暂停）、默认公式输入模式（`Typst` / `LaTeX`）、顶栏计时器显隐与默认挖空显示（遮挡/展开）。
+- **统一偏好设置菜单、5 套护眼配色与「关于」面板**：顶栏收口为 `目录`、`展开全部`、`⏱` 与 `⚙ 设置`，统一管理明暗主题、5 套自习室护眼配色（`forest` / `parchment` / `mist` / `plum` / `crisp`）、0%–200% 音量与一键静音、**翻页 / 做对 / 按键 / 提醒** 4×4 零依赖 Web Audio 自定义音效、久未操作提醒（`3 / 5 / 10 分钟`，做题/未答快检/计时器运行/复盘/后台自动暂停）、默认公式输入模式（`Typst` / `LaTeX`）、顶栏计时器显隐与默认挖空显示（遮挡/展开）。菜单底部提供**「关于 Swipe-Review」**入口（非滑卡页在工具栏提供品牌图标按钮），展示项目图标、Skill 版本号、仓库地址、作者、协议与一键复制脱敏排查信息。
+- **自动检查更新**：Skill 通过根目录 `VERSION` 维护版本号；`scripts/check_update.py` 在 24 小时冷却缓存内轻量比对 GitHub 最新 Release / `VERSION`，发现新版本时温和提示更新方式，离线或失败时静默跳过（可设 `SWIPE_REVIEW_NO_UPDATE_CHECK=1` 关闭）。
 - **向下兼容旧版 JSON**：原有 `good-learning` 每日课程 JSON 不用改字段，直接渲染为左黑板 + 右对话卡片流。
 - **动效无障碍**：支持 `prefers-reduced-motion`，关掉系统动效后自动收敛过渡动画。
 - **纯净公式上下文**：每张卡的原始 Markdown/LaTeX 单独写入 `#deck-context-data` JSON 块，复制追问提示词时不会混入 KaTeX 渲染噪声。
@@ -196,6 +197,7 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-rev
 | `scripts/render_swipe_day.py` | 每日课程 JSON → Swipe-Review 左右滑卡 HTML | Python 标准库 |
 | `scripts/render_study_html.py` | 统一入口：`knowledge` / `plan` / `day` / `errors` | Python 标准库 |
 | `scripts/render_summary_map.py` | 总结导图 JSON → 可编辑 SVG（可选 PNG） | 标准库（PNG 需 Pillow） |
+| `scripts/check_update.py` | 轻量检查 Skill 新版本（24h 缓存，离线静默跳过） | Python 标准库 |
 
 参数说明与新旧兼容 JSON Schema 见 [references/html-export.md](references/html-export.md)；左黑板 + 右对话的拆卡原则见 [references/daily-study.md](references/daily-study.md)。
 
