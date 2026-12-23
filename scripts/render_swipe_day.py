@@ -35,17 +35,11 @@ SWIPE_CSS = r"""
   --topbar-h: 58px;
   --segbar-h: 20px;
   --dock-h: 64px;
-  --board-bg: #FCFBF8;
-  --board-dot: rgba(47, 82, 65, 0.11);
   --viewport-max-w: 1640px;
   --peek-inset: 144px;
   --card-gap: 18px;
   --card-w: calc(min(100vw, var(--viewport-max-w)) - var(--peek-inset));
   --stage-h: calc(100dvh - var(--topbar-h) - var(--segbar-h) - var(--dock-h));
-}
-:root[data-theme="dark"] {
-  --board-bg: #171D1A;
-  --board-dot: rgba(140, 198, 165, 0.12);
 }
 @media (max-width: 1024px) {
   :root {

@@ -61,3 +61,16 @@ python3 scripts/render_study_html.py --schema day
 - 顶部 `⏱`（全局常驻计时器）：任意课程（无需新增 JSON 字段）均可在顶栏展开，支持 **倒计时**（`5 / 15 / 30 / 60` 分快捷预设或自定义分钟数）与 **正计时** 模式；跨卡片切换及「展开全部」模式全程常驻，桌面端运行中支持行内一键暂停/继续与收起读数（后台继续计时），手机横屏禅模式显示紧凑计时胶囊。倒计时归零时展示温和的「时间到」提醒条（支持 `+5分钟` / `重置` / `知道了`）并调用现有 `SwipeAudio.play()` 发出轻柔提示音（严格遵循全局静音与音量偏好）。自定义卡片 / `widgets` 可通过 `data-timer-start="分钟数"`、`data-timer-mode="stopwatch"`（可选 `data-timer-label="说明"`）、`data-timer-display` 或 `window.SwipeTimer` API 与顶栏全局计时器双向同步。
 - 顶部 `🔊` / `🔉` / `🔈` / `🔇`：点击或悬停展开音量调节滑块（0%–200%，100% 刻度为默认清晰音量，101%–200% 为增益档且内置柔和压缩防爆音）、一键静音/恢复按钮、可选「久未操作提醒」（`关 / 3分 / 5分 / 10分`）以及可折叠的「🎵 自定义音效」面板（支持为**翻页 / 做对 / 按键 / 提醒** 4 类动作分别选择 4 种零依赖 Web Audio 合成音效并即时试听、一键恢复默认），统一作用于卡片切换、按钮反馈、答题提示等所有交互音效；久未操作提醒会在进入做题卡（`exercise`）、未作答的快检卡（`quick_check`）、顶栏全局计时器运行中、收尾复盘卡（`review`）或页面切到后台时自动暂停，避免打断演算与做题思路，离开后自动恢复，单轮最多连续提醒 2 次后等待下次交互重置。偏好分别记住至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`（兼容旧版 0–1 小数与 0–100 百分比记录）、`localStorage["swipe-review:idle-remind-min"]` 与 `localStorage["swipe-review:sound-presets"]`。
 - 顶部 `🌓`：切换温暖纸感浅色主题 / 护眼深色主题（记住选择至 `localStorage["swipe-review:theme"]`）。
+- 护眼配色方案（`localStorage["swipe-review:palette"]`）：
+  - 内置 5 套自习室护眼配色，每套均包含浅色与深色两套完整变量（含 `--board-bg` / `--board-dot`）：
+    - `forest`（默认纸感绿，默认缺省值，与未设置 `data-palette` 时完全一致）
+    - `parchment`（暖杏羊皮纸）
+    - `mist`（清冷雾霭蓝）
+    - `plum`（淡雅暮紫）
+    - `crisp`（纯白高对比）
+  - `knowledge`、`plan`、`errors` 及传统纵排 `day` 页面在 `🌓` 旁提供紧凑的 `🎨` 配色选择弹层（`data-palette-toggle` / `data-palette-popover`），支持 `Esc` 与点击外部关闭，并尊重 `prefers-reduced-motion: reduce`。
+  - `<head>` 防闪烁脚本会在首帧渲染前读取并校验 `localStorage["swipe-review:palette"]`（非法值安全回退为 `forest`）。
+  - 共享 JS API（所有 `build_html()` 生成的页面均可用）：
+    - `window.SWIPE_PALETTES`：`[{id, label, lightSwatch, darkSwatch}, ...]`
+    - `window.getSwipePalette()`：返回经过校验的当前配色 ID（默认 `'forest'`）
+    - `window.applySwipePalette(palette)`：校验并应用 `document.documentElement.dataset.palette`、写入 `localStorage["swipe-review:palette"]`、同步所有 `[data-palette-option]` 的 `active` 与 `aria-pressed` 状态，并返回实际生效的 ID。
