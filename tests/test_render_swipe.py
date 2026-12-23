@@ -1334,6 +1334,325 @@ console.log('OK');
             proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"Timer format test failed:\n{proc.stdout}\n{proc.stderr}")
 
+    def test_issue_17_palettes_tokens_precedence_and_contrast(self) -> None:
+        required_tokens = {
+            "bg",
+            "surface",
+            "surface-soft",
+            "surface-card",
+            "surface-elevated",
+            "surface-inset",
+            "board-bg",
+            "board-dot",
+            "border",
+            "text",
+            "muted",
+            "accent",
+            "accent-strong",
+            "accent-soft",
+            "warn",
+            "warn-soft",
+            "callout-warn-bg",
+            "amber",
+            "amber-soft",
+            "pill-subtle-bg",
+            "solution-summary",
+            "cloze-bg",
+            "cloze-border",
+            "shadow",
+            "shadow-active",
+        }
+        expected_ids = ["forest", "parchment", "mist", "plum", "crisp"]
+        self.assertEqual(study.PALETTE_IDS, expected_ids)
+
+        css = study.CSS
+        self.assertIn(':root,\n:root[data-palette="forest"]', css)
+        self.assertIn(':root[data-theme="dark"],\n:root[data-theme="dark"][data-palette="forest"]', css)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", css)
+
+        # Ensure swipe CSS does not re-declare --board-bg / --board-dot and clobber palette overrides
+        self.assertNotIn("--board-bg:", swipe.SWIPE_CSS)
+        self.assertNotIn("--board-dot:", swipe.SWIPE_CSS)
+
+        def parse_rgb(hex_val: str) -> tuple[int, int, int]:
+            h = hex_val.lstrip("#")
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+        def lum(rgb: tuple[int, int, int]) -> float:
+            def ch(v: int) -> float:
+                x = v / 255.0
+                return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+            return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
+
+        def contrast(c1: str, c2: str) -> float:
+            l1, l2 = lum(parse_rgb(c1)), lum(parse_rgb(c2))
+            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+        anchors = {
+            "parchment": ("#FBF6EC", "#6B5335", "#191511", "#D1A774"),
+            "mist": ("#F4F7FA", "#2F5577", "#131820", "#78AED9"),
+            "plum": ("#F8F5F8", "#624368", "#19151C", "#B991C7"),
+            "crisp": ("#F6F7F8", "#1D4D3D", "#101214", "#6CC9A1"),
+        }
+        for pal in study.PALETTES:
+            pid = pal["id"]
+            self.assertIn(f':root[data-palette="{pid}"]', css)
+            self.assertIn(f':root[data-theme="dark"][data-palette="{pid}"]', css)
+            for mode in ("light", "dark"):
+                tokens = pal[mode]
+                missing = required_tokens - set(tokens.keys())
+                self.assertEqual(missing, set(), f"{pid}/{mode} missing tokens: {missing}")
+                self.assertGreaterEqual(contrast(tokens["text"], tokens["bg"]), 4.5, f"{pid}/{mode} text/bg")
+                self.assertGreaterEqual(contrast(tokens["muted"], tokens["surface"]), 4.5, f"{pid}/{mode} muted/surface")
+                self.assertGreaterEqual(contrast(tokens["accent"], tokens["surface"]), 4.5, f"{pid}/{mode} accent/surface")
+                if mode == "dark":
+                    for k in ("accent", "warn", "amber"):
+                        self.assertGreaterEqual(
+                            contrast("#102018", tokens[k]), 4.5, f"{pid}/dark #102018 on {k}"
+                        )
+            if pid in anchors:
+                l_bg, l_acc, d_bg, d_acc = anchors[pid]
+                self.assertEqual(pal["light"]["bg"], l_bg)
+                self.assertEqual(pal["light"]["accent"], l_acc)
+                self.assertEqual(pal["dark"]["bg"], d_bg)
+                self.assertEqual(pal["dark"]["accent"], d_acc)
+
+    def test_issue_17_palette_picker_markup_on_all_non_swipe_pages(self) -> None:
+        for kind in ("knowledge", "plan", "errors", "day"):
+            out = study.build_html(kind, study.SCHEMAS[kind])
+            self.assertIn("data-palette-control", out, f"{kind} missing data-palette-control")
+            self.assertIn("data-palette-toggle", out, f"{kind} missing data-palette-toggle")
+            self.assertIn("data-palette-popover", out, f"{kind} missing data-palette-popover")
+            self.assertIn("data-theme-toggle", out, f"{kind} missing data-theme-toggle")
+            for pid in ("forest", "parchment", "mist", "plum", "crisp"):
+                self.assertIn(f'data-palette-option="{pid}"', out, f"{kind} missing option {pid}")
+            self.assertIn("swipe-review:palette", out)
+            self.assertIn("window.SWIPE_PALETTES", out)
+            self.assertIn("window.getSwipePalette", out)
+            self.assertIn("window.applySwipePalette", out)
+            check_inline_js(out)
+
+        # Swipe deck also exposes the palette CSS & runtime API without touching topbar markup
+        swipe_out = swipe.render_day_swipe_html(
+            json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        )
+        for pid in ("forest", "parchment", "mist", "plum", "crisp"):
+            self.assertIn(f':root[data-palette="{pid}"]', swipe_out)
+            self.assertIn(f':root[data-theme="dark"][data-palette="{pid}"]', swipe_out)
+        self.assertIn("window.SWIPE_PALETTES", swipe_out)
+        self.assertIn("window.getSwipePalette", swipe_out)
+        self.assertIn("window.applySwipePalette", swipe_out)
+        check_inline_js(swipe_out)
+
+    def test_issue_17_palette_runtime_and_fouc_behavior(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        html_text = study.build_html("knowledge", study.SCHEMAS["knowledge"])
+        scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)</script>", html_text)
+        self.assertGreaterEqual(len(scripts), 2)
+        head_script = scripts[0]
+        main_script = scripts[1]
+
+        # Extract palette helper block from main script
+        helper_match = re.search(
+            r"(const PALETTE_STORAGE_KEY = 'swipe-review:palette';[\s\S]*?window\.applySwipePalette = function\(palette\) \{[\s\S]*?\};)",
+            main_script,
+        )
+        self.assertIsNotNone(helper_match, "Expected palette helper block in main script")
+
+        # Extract DOMContentLoaded palette popover wiring block
+        dom_match = re.search(
+            r"(const activePalette = window\.getSwipePalette\(\);[\s\S]*?if \(openCtrl\) closePalettePopovers\(openCtrl\);\s*\}\);)",
+            main_script,
+        )
+        self.assertIsNotNone(dom_match, "Expected palette popover wiring in DOMContentLoaded")
+
+        harness = f"""
+const assert = require('assert');
+const vm = require('vm');
+
+function makeClassList() {{
+  const set = new Set();
+  return {{
+    add: c => set.add(c),
+    remove: c => set.delete(c),
+    toggle: (c, force) => {{
+      const has = set.has(c);
+      const next = force === undefined ? !has : Boolean(force);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    }},
+    contains: c => set.has(c),
+  }};
+}}
+
+function makeStorage(initial = {{}}, shouldThrow = false) {{
+  const map = new Map(Object.entries(initial));
+  return {{
+    getItem: k => {{ if (shouldThrow) throw new Error('blocked'); return map.has(k) ? map.get(k) : null; }},
+    setItem: (k, v) => {{ if (shouldThrow) throw new Error('blocked'); map.set(k, String(v)); }},
+    _dump: () => Object.fromEntries(map.entries()),
+  }};
+}}
+
+// 1) Head anti-FOUC script validation
+for (const [saved, expected] of [
+  [null, 'forest'],
+  ['parchment', 'parchment'],
+  ['mist', 'mist'],
+  ['plum', 'plum'],
+  ['crisp', 'crisp'],
+  ['forest', 'forest'],
+  ['neon-invalid', 'forest'],
+  ['', 'forest'],
+]) {{
+  const docEl = {{ dataset: {{}} }};
+  const storage = makeStorage(saved === null ? {{}} : {{ 'swipe-review:palette': saved }});
+  vm.runInNewContext({json.dumps(head_script)}, {{
+    localStorage: storage,
+    document: {{ documentElement: docEl }},
+    window: {{ matchMedia: () => ({{ matches: false }}) }},
+  }});
+  assert.strictEqual(docEl.dataset.palette, expected, 'anti-FOUC failed for ' + saved);
+}}
+
+// Head anti-FOUC tolerates throwing localStorage
+{{
+  const docEl = {{ dataset: {{}} }};
+  vm.runInNewContext({json.dumps(head_script)}, {{
+    localStorage: makeStorage({{}}, true),
+    document: {{ documentElement: docEl }},
+    window: {{ matchMedia: () => ({{ matches: false }}) }},
+  }});
+  assert.strictEqual(docEl.dataset.palette, undefined);
+}}
+
+// 2) Runtime API + popover interaction
+const docListeners = {{}};
+const makeBtn = (pid) => {{
+  const attrs = {{}};
+  const listeners = {{}};
+  return {{
+    dataset: {{ paletteOption: pid }},
+    classList: makeClassList(),
+    attrs,
+    setAttribute: (k, v) => {{ attrs[k] = String(v); }},
+    getAttribute: (k) => attrs[k],
+    addEventListener: (t, fn) => {{ (listeners[t] = listeners[t] || []).push(fn); }},
+    trigger: (t, ev) => (listeners[t] || []).forEach(fn => fn(ev || {{ stopPropagation() {{}} }})),
+  }};
+}};
+const optionBtns = ['forest', 'parchment', 'mist', 'plum', 'crisp'].map(makeBtn);
+const popAttrs = {{}};
+const pop = {{
+  hidden: true,
+  classList: makeClassList(),
+  getBoundingClientRect: () => ({{ left: 100 }}),
+}};
+let focused = false;
+const toggleListeners = {{}};
+const toggle = {{
+  attrs: {{}},
+  setAttribute: (k, v) => {{ toggle.attrs[k] = String(v); }},
+  getAttribute: (k) => toggle.attrs[k],
+  focus: () => {{ focused = true; }},
+  addEventListener: (t, fn) => {{ (toggleListeners[t] = toggleListeners[t] || []).push(fn); }},
+  trigger: (t, ev) => (toggleListeners[t] || []).forEach(fn => fn(ev || {{ stopPropagation() {{}} }})),
+}};
+const ctrl = {{
+  querySelector: sel => sel === '[data-palette-popover]' ? pop : (sel === '[data-palette-toggle]' ? toggle : null),
+  querySelectorAll: sel => sel === '[data-palette-option]' ? optionBtns : [],
+}};
+const docEl = {{ dataset: {{}} }};
+const storage = makeStorage();
+const ctx = {{
+  window: {{}},
+  localStorage: storage,
+  document: {{
+    documentElement: docEl,
+    querySelectorAll: sel => {{
+      if (sel === '[data-palette-option]') return optionBtns;
+      if (sel === '[data-palette-control]') return [ctrl];
+      return [];
+    }},
+    addEventListener: (t, fn) => {{ (docListeners[t] = docListeners[t] || []).push(fn); }},
+  }},
+}};
+vm.runInNewContext({json.dumps(helper_match.group(1))} + '\\n' + {json.dumps(dom_match.group(1))}, ctx);
+
+// Check SWIPE_PALETTES contract
+const palettes = JSON.parse(JSON.stringify(ctx.window.SWIPE_PALETTES));
+assert.strictEqual(palettes.length, 5);
+assert.deepStrictEqual(palettes.map(p => p.id), ['forest', 'parchment', 'mist', 'plum', 'crisp']);
+for (const p of palettes) {{
+  assert.deepStrictEqual(Object.keys(p).sort(), ['darkSwatch', 'id', 'label', 'lightSwatch']);
+  assert.match(p.lightSwatch, /^#[0-9A-Fa-f]{{6}}$/);
+  assert.match(p.darkSwatch, /^#[0-9A-Fa-f]{{6}}$/);
+}}
+
+// Default state
+assert.strictEqual(ctx.window.getSwipePalette(), 'forest');
+assert.strictEqual(docEl.dataset.palette, 'forest');
+assert.strictEqual(optionBtns[0].attrs['aria-pressed'], 'true');
+assert.strictEqual(optionBtns[0].classList.contains('active'), true);
+
+// Apply valid palette
+assert.strictEqual(ctx.window.applySwipePalette('mist'), 'mist');
+assert.strictEqual(docEl.dataset.palette, 'mist');
+assert.strictEqual(storage._dump()['swipe-review:palette'], 'mist');
+assert.strictEqual(ctx.window.getSwipePalette(), 'mist');
+assert.strictEqual(optionBtns[2].attrs['aria-pressed'], 'true');
+assert.strictEqual(optionBtns[2].classList.contains('active'), true);
+assert.strictEqual(optionBtns[0].attrs['aria-pressed'], 'false');
+
+// Apply invalid palette -> falls back to forest
+assert.strictEqual(ctx.window.applySwipePalette('invalid'), 'forest');
+assert.strictEqual(docEl.dataset.palette, 'forest');
+assert.strictEqual(storage._dump()['swipe-review:palette'], 'forest');
+
+// Popover toggle open + option click closes & returns focus
+focused = false;
+toggle.trigger('click');
+assert.strictEqual(pop.hidden, false);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'true');
+optionBtns[3].trigger('click'); // plum
+assert.strictEqual(docEl.dataset.palette, 'plum');
+assert.strictEqual(pop.hidden, true);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'false');
+assert.strictEqual(focused, true);
+
+// Popover open + Escape closes & returns focus
+focused = false;
+toggle.trigger('click');
+assert.strictEqual(pop.hidden, false);
+(docListeners.keydown || []).forEach(fn => fn({{ key: 'Escape' }}));
+assert.strictEqual(pop.hidden, true);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'false');
+assert.strictEqual(focused, true);
+
+// Popover open + outside click closes
+toggle.trigger('click');
+assert.strictEqual(pop.hidden, false);
+(docListeners.click || []).forEach(fn => fn({{ target: {{ closest: () => null }} }}));
+assert.strictEqual(pop.hidden, true);
+assert.strictEqual(toggle.attrs['aria-expanded'], 'false');
+
+// Verify getSwipePalette reads validated localStorage if dataset.palette is unset/invalid
+docEl.dataset.palette = 'bogus';
+storage.setItem('swipe-review:palette', 'crisp');
+assert.strictEqual(ctx.window.getSwipePalette(), 'crisp');
+storage.setItem('swipe-review:palette', 'also-bogus');
+assert.strictEqual(ctx.window.getSwipePalette(), 'forest');
+
+console.log('OK');
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            js_path = Path(tmp) / "palette_runtime.js"
+            js_path.write_text(harness, encoding="utf-8")
+            proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"Palette runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

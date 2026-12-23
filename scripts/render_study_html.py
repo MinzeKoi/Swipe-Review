@@ -825,7 +825,10 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
       <option value="已掌握">已掌握</option>
     </select>
     <button type="button" id="kp-copy-btn" class="btn-primary">复制掌握进度摘要</button>
-    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+    <div class="toolbar-controls">
+      {render_palette_picker()}
+      <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+    </div>
   </div>
 </section>
 <main class="stack" id="kp-list">{"".join(cards_html)}</main>
@@ -1046,7 +1049,10 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
     {"".join(phase_filter_btns)}
     <label class="toggle-chip"><input type="checkbox" id="plan-only-open"> 仅看未完成</label>
     <button type="button" id="plan-copy-btn" class="btn-primary">复制计划进度摘要</button>
-    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+    <div class="toolbar-controls">
+      {render_palette_picker()}
+      <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+    </div>
   </div>
 </section>
 <main class="stack">{"".join(day_cards)}</main>
@@ -1330,7 +1336,11 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
 {render_widgets(data.get("widgets"))}
 <nav class="sticky-nav card">
   <div class="nav-links">{"".join(nav_links)}</div>
-  <button type="button" id="day-copy-btn" class="btn-primary">复制作答与错题反馈</button>
+  <div class="nav-controls">
+    <button type="button" id="day-copy-btn" class="btn-primary">复制作答与错题反馈</button>
+    {render_palette_picker()}
+    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+  </div>
 </nav>
 <main class="stack">
   {"".join(units_html)}
@@ -1583,7 +1593,10 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
   </select>
   <label class="toggle-chip"><input type="checkbox" id="err-hide-sim"> 隐藏模拟</label>
   <button type="button" id="err-copy-btn" class="btn-primary">复制复做记录</button>
-  <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+  <div class="toolbar-controls">
+    {render_palette_picker()}
+    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+  </div>
 </section>
 <main class="stack">{"".join(cards_html)}</main>
 """
@@ -1771,62 +1784,377 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
     return body, script
 
 
-CSS = """
-:root {
-  --bg: #F7F6F2;
-  --surface: #FFFFFF;
-  --surface-soft: #F1EFE9;
-  --surface-card: #FCFBF8;
-  --surface-elevated: #FFFFFF;
-  --surface-inset: #FAF9F5;
-  --board-bg: #FCFBF8;
-  --board-dot: rgba(47, 82, 65, 0.11);
-  --border: #DFDDD4;
-  --text: #222B26;
-  --muted: #66726B;
-  --accent: #2F5241;
-  --accent-strong: #234032;
-  --accent-soft: #E6EFEA;
-  --warn: #A95A42;
-  --warn-soft: #F8EAE5;
-  --callout-warn-bg: #FCF8F6;
-  --amber: #9A6B2F;
-  --amber-soft: #FAF1E2;
-  --pill-subtle-bg: #F4F3EE;
-  --solution-summary: #254334;
-  --cloze-bg: #E6EFEA;
-  --cloze-border: #8EB09D;
-  --radius: 14px;
-  --shadow: 0 2px 10px rgba(34, 43, 38, 0.05);
-  --shadow-active: 0 14px 36px rgba(47, 82, 65, 0.14);
-}
-:root[data-theme="dark"] {
-  --bg: #141816;
-  --surface: #1D2320;
-  --surface-soft: #252D29;
-  --surface-card: #202723;
-  --surface-elevated: #242C28;
-  --surface-inset: #1A201D;
-  --board-bg: #171D1A;
-  --board-dot: rgba(140, 198, 165, 0.12);
-  --border: #333E38;
-  --text: #E9EDE9;
-  --muted: #9BA8A1;
-  --accent: #6BB38C;
-  --accent-strong: #87C9A5;
-  --accent-soft: rgba(107, 179, 140, 0.16);
-  --warn: #E2856B;
-  --warn-soft: rgba(226, 133, 107, 0.16);
-  --callout-warn-bg: #2A201E;
-  --amber: #E5AE59;
-  --amber-soft: rgba(229, 174, 89, 0.16);
-  --pill-subtle-bg: #2A332E;
-  --solution-summary: #87C9A5;
-  --cloze-bg: rgba(107, 179, 140, 0.18);
-  --cloze-border: rgba(107, 179, 140, 0.55);
-  --shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
-  --shadow-active: 0 18px 46px rgba(0, 0, 0, 0.52);
-}
+PALETTES: list[dict[str, Any]] = [
+    {
+        "id": "forest",
+        "label": "默认纸感绿",
+        "light_swatch": "#2F5241",
+        "dark_swatch": "#6BB38C",
+        "light": {
+            "bg": "#F7F6F2",
+            "surface": "#FFFFFF",
+            "surface-soft": "#F1EFE9",
+            "surface-card": "#FCFBF8",
+            "surface-elevated": "#FFFFFF",
+            "surface-inset": "#FAF9F5",
+            "board-bg": "#FCFBF8",
+            "board-dot": "rgba(47, 82, 65, 0.11)",
+            "border": "#DFDDD4",
+            "text": "#222B26",
+            "muted": "#66726B",
+            "accent": "#2F5241",
+            "accent-strong": "#234032",
+            "accent-soft": "#E6EFEA",
+            "warn": "#A95A42",
+            "warn-soft": "#F8EAE5",
+            "callout-warn-bg": "#FCF8F6",
+            "amber": "#9A6B2F",
+            "amber-soft": "#FAF1E2",
+            "pill-subtle-bg": "#F4F3EE",
+            "solution-summary": "#254334",
+            "cloze-bg": "#E6EFEA",
+            "cloze-border": "#8EB09D",
+            "shadow": "0 2px 10px rgba(34, 43, 38, 0.05)",
+            "shadow-active": "0 14px 36px rgba(47, 82, 65, 0.14)",
+        },
+        "dark": {
+            "bg": "#141816",
+            "surface": "#1D2320",
+            "surface-soft": "#252D29",
+            "surface-card": "#202723",
+            "surface-elevated": "#242C28",
+            "surface-inset": "#1A201D",
+            "board-bg": "#171D1A",
+            "board-dot": "rgba(140, 198, 165, 0.12)",
+            "border": "#333E38",
+            "text": "#E9EDE9",
+            "muted": "#9BA8A1",
+            "accent": "#6BB38C",
+            "accent-strong": "#87C9A5",
+            "accent-soft": "rgba(107, 179, 140, 0.16)",
+            "warn": "#E2856B",
+            "warn-soft": "rgba(226, 133, 107, 0.16)",
+            "callout-warn-bg": "#2A201E",
+            "amber": "#E5AE59",
+            "amber-soft": "rgba(229, 174, 89, 0.16)",
+            "pill-subtle-bg": "#2A332E",
+            "solution-summary": "#87C9A5",
+            "cloze-bg": "rgba(107, 179, 140, 0.18)",
+            "cloze-border": "rgba(107, 179, 140, 0.55)",
+            "shadow": "0 6px 24px rgba(0, 0, 0, 0.32)",
+            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.52)",
+        },
+    },
+    {
+        "id": "parchment",
+        "label": "暖杏羊皮纸",
+        "light_swatch": "#6B5335",
+        "dark_swatch": "#D1A774",
+        "light": {
+            "bg": "#FBF6EC",
+            "surface": "#FFFCF6",
+            "surface-soft": "#F3EBDC",
+            "surface-card": "#FEFBF4",
+            "surface-elevated": "#FFFDF9",
+            "surface-inset": "#F8F2E6",
+            "board-bg": "#FCF8EF",
+            "board-dot": "rgba(107, 83, 53, 0.12)",
+            "border": "#E3D7C3",
+            "text": "#2D241B",
+            "muted": "#6D5E4C",
+            "accent": "#6B5335",
+            "accent-strong": "#513E26",
+            "accent-soft": "#EFE6D5",
+            "warn": "#A14834",
+            "warn-soft": "#F9E7E1",
+            "callout-warn-bg": "#FCF6F1",
+            "amber": "#8B5E1A",
+            "amber-soft": "#F8EDD7",
+            "pill-subtle-bg": "#F4EDE0",
+            "solution-summary": "#554028",
+            "cloze-bg": "#EFE6D5",
+            "cloze-border": "#B39672",
+            "shadow": "0 2px 10px rgba(45, 36, 27, 0.06)",
+            "shadow-active": "0 14px 36px rgba(107, 83, 53, 0.15)",
+        },
+        "dark": {
+            "bg": "#191511",
+            "surface": "#231E18",
+            "surface-soft": "#2E271F",
+            "surface-card": "#262019",
+            "surface-elevated": "#2C251D",
+            "surface-inset": "#1E1914",
+            "board-bg": "#1D1813",
+            "board-dot": "rgba(209, 167, 116, 0.13)",
+            "border": "#3E352A",
+            "text": "#F2E9DD",
+            "muted": "#B5A591",
+            "accent": "#D1A774",
+            "accent-strong": "#E2BE92",
+            "accent-soft": "rgba(209, 167, 116, 0.18)",
+            "warn": "#E68A70",
+            "warn-soft": "rgba(230, 138, 112, 0.16)",
+            "callout-warn-bg": "#2B201B",
+            "amber": "#E6BA62",
+            "amber-soft": "rgba(230, 186, 98, 0.16)",
+            "pill-subtle-bg": "#322A21",
+            "solution-summary": "#E2BE92",
+            "cloze-bg": "rgba(209, 167, 116, 0.18)",
+            "cloze-border": "rgba(209, 167, 116, 0.55)",
+            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
+            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
+        },
+    },
+    {
+        "id": "mist",
+        "label": "清冷雾霭蓝",
+        "light_swatch": "#2F5577",
+        "dark_swatch": "#78AED9",
+        "light": {
+            "bg": "#F4F7FA",
+            "surface": "#FFFFFF",
+            "surface-soft": "#E9EFF5",
+            "surface-card": "#F9FBFD",
+            "surface-elevated": "#FFFFFF",
+            "surface-inset": "#F1F5F9",
+            "board-bg": "#F8FBFD",
+            "board-dot": "rgba(47, 85, 119, 0.11)",
+            "border": "#D4DEE7",
+            "text": "#1D2833",
+            "muted": "#536475",
+            "accent": "#2F5577",
+            "accent-strong": "#223F5A",
+            "accent-soft": "#E2ECF5",
+            "warn": "#A64B42",
+            "warn-soft": "#F9E7E5",
+            "callout-warn-bg": "#FCF6F5",
+            "amber": "#8A5E22",
+            "amber-soft": "#F9EFE0",
+            "pill-subtle-bg": "#EEF3F8",
+            "solution-summary": "#24435E",
+            "cloze-bg": "#E2ECF5",
+            "cloze-border": "#87A8C4",
+            "shadow": "0 2px 10px rgba(29, 40, 51, 0.05)",
+            "shadow-active": "0 14px 36px rgba(47, 85, 119, 0.14)",
+        },
+        "dark": {
+            "bg": "#131820",
+            "surface": "#1B222D",
+            "surface-soft": "#242D3B",
+            "surface-card": "#1E2632",
+            "surface-elevated": "#232C39",
+            "surface-inset": "#171D26",
+            "board-bg": "#161C25",
+            "board-dot": "rgba(120, 174, 217, 0.13)",
+            "border": "#303C4D",
+            "text": "#E6EDF5",
+            "muted": "#9AAAB9",
+            "accent": "#78AED9",
+            "accent-strong": "#9AC4E5",
+            "accent-soft": "rgba(120, 174, 217, 0.18)",
+            "warn": "#E58B80",
+            "warn-soft": "rgba(229, 139, 128, 0.16)",
+            "callout-warn-bg": "#272022",
+            "amber": "#E6B665",
+            "amber-soft": "rgba(230, 182, 101, 0.16)",
+            "pill-subtle-bg": "#26303F",
+            "solution-summary": "#9AC4E5",
+            "cloze-bg": "rgba(120, 174, 217, 0.18)",
+            "cloze-border": "rgba(120, 174, 217, 0.55)",
+            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
+            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
+        },
+    },
+    {
+        "id": "plum",
+        "label": "淡雅暮紫",
+        "light_swatch": "#624368",
+        "dark_swatch": "#B991C7",
+        "light": {
+            "bg": "#F8F5F8",
+            "surface": "#FFFFFF",
+            "surface-soft": "#EFEAF0",
+            "surface-card": "#FCF9FC",
+            "surface-elevated": "#FFFFFF",
+            "surface-inset": "#F5F0F6",
+            "board-bg": "#FBF8FB",
+            "board-dot": "rgba(98, 67, 104, 0.11)",
+            "border": "#DFD5E2",
+            "text": "#2A212D",
+            "muted": "#66576B",
+            "accent": "#624368",
+            "accent-strong": "#4A3150",
+            "accent-soft": "#ECE3EF",
+            "warn": "#A64952",
+            "warn-soft": "#F9E6E8",
+            "callout-warn-bg": "#FCF6F7",
+            "amber": "#8A5B26",
+            "amber-soft": "#F9EFE1",
+            "pill-subtle-bg": "#F3EEF4",
+            "solution-summary": "#4D3353",
+            "cloze-bg": "#ECE3EF",
+            "cloze-border": "#A88CAD",
+            "shadow": "0 2px 10px rgba(42, 33, 45, 0.05)",
+            "shadow-active": "0 14px 36px rgba(98, 67, 104, 0.14)",
+        },
+        "dark": {
+            "bg": "#19151C",
+            "surface": "#221D27",
+            "surface-soft": "#2C2532",
+            "surface-card": "#25202B",
+            "surface-elevated": "#2B2431",
+            "surface-inset": "#1D1821",
+            "board-bg": "#1C1720",
+            "board-dot": "rgba(185, 145, 199, 0.13)",
+            "border": "#3B3242",
+            "text": "#EFEAF2",
+            "muted": "#AEA2B5",
+            "accent": "#B991C7",
+            "accent-strong": "#CEAEDA",
+            "accent-soft": "rgba(185, 145, 199, 0.18)",
+            "warn": "#E68993",
+            "warn-soft": "rgba(230, 137, 147, 0.16)",
+            "callout-warn-bg": "#2A1F24",
+            "amber": "#E6B668",
+            "amber-soft": "rgba(230, 182, 104, 0.16)",
+            "pill-subtle-bg": "#2F2836",
+            "solution-summary": "#CEAEDA",
+            "cloze-bg": "rgba(185, 145, 199, 0.18)",
+            "cloze-border": "rgba(185, 145, 199, 0.55)",
+            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
+            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
+        },
+    },
+    {
+        "id": "crisp",
+        "label": "纯白高对比",
+        "light_swatch": "#1D4D3D",
+        "dark_swatch": "#6CC9A1",
+        "light": {
+            "bg": "#F6F7F8",
+            "surface": "#FFFFFF",
+            "surface-soft": "#ECEDF0",
+            "surface-card": "#FFFFFF",
+            "surface-elevated": "#FFFFFF",
+            "surface-inset": "#F3F4F6",
+            "board-bg": "#FFFFFF",
+            "board-dot": "rgba(24, 28, 32, 0.10)",
+            "border": "#D2D6DC",
+            "text": "#181C20",
+            "muted": "#525A62",
+            "accent": "#1D4D3D",
+            "accent-strong": "#12382B",
+            "accent-soft": "#E3EFEA",
+            "warn": "#9E3B2B",
+            "warn-soft": "#FAE5E1",
+            "callout-warn-bg": "#FDF7F6",
+            "amber": "#85520E",
+            "amber-soft": "#FAF0DC",
+            "pill-subtle-bg": "#F1F2F4",
+            "solution-summary": "#143A2D",
+            "cloze-bg": "#E3EFEA",
+            "cloze-border": "#6D9D8B",
+            "shadow": "0 2px 10px rgba(24, 28, 32, 0.06)",
+            "shadow-active": "0 14px 36px rgba(24, 28, 32, 0.14)",
+        },
+        "dark": {
+            "bg": "#101214",
+            "surface": "#181B1E",
+            "surface-soft": "#22262A",
+            "surface-card": "#1B1F23",
+            "surface-elevated": "#202429",
+            "surface-inset": "#14171A",
+            "board-bg": "#131619",
+            "board-dot": "rgba(242, 244, 246, 0.10)",
+            "border": "#32383F",
+            "text": "#F2F4F6",
+            "muted": "#A3ABB3",
+            "accent": "#6CC9A1",
+            "accent-strong": "#8ADAB7",
+            "accent-soft": "rgba(108, 201, 161, 0.18)",
+            "warn": "#F08B78",
+            "warn-soft": "rgba(240, 139, 120, 0.16)",
+            "callout-warn-bg": "#271E1D",
+            "amber": "#F0BE62",
+            "amber-soft": "rgba(240, 190, 98, 0.16)",
+            "pill-subtle-bg": "#252A2F",
+            "solution-summary": "#8ADAB7",
+            "cloze-bg": "rgba(108, 201, 161, 0.18)",
+            "cloze-border": "rgba(108, 201, 161, 0.58)",
+            "shadow": "0 6px 24px rgba(0, 0, 0, 0.40)",
+            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.62)",
+        },
+    },
+]
+
+PALETTE_IDS: list[str] = [p["id"] for p in PALETTES]
+
+
+def _palette_js_meta() -> list[dict[str, str]]:
+    return [
+        {
+            "id": p["id"],
+            "label": p["label"],
+            "lightSwatch": p["light_swatch"],
+            "darkSwatch": p["dark_swatch"],
+        }
+        for p in PALETTES
+    ]
+
+
+def _build_palette_css() -> str:
+    blocks: list[str] = []
+    for idx, p in enumerate(PALETTES):
+        pid = p["id"]
+        light_lines = [f"  --{k}: {v};" for k, v in p["light"].items()]
+        dark_lines = [f"  --{k}: {v};" for k, v in p["dark"].items()]
+        if idx == 0:
+            light_lines.append("  --radius: 14px;")
+            light_sel = f':root,\n:root[data-palette="{pid}"]'
+            dark_sel = f':root[data-theme="dark"],\n:root[data-theme="dark"][data-palette="{pid}"]'
+        else:
+            light_sel = f':root[data-palette="{pid}"]'
+            dark_sel = f':root[data-theme="dark"][data-palette="{pid}"]'
+        blocks.append(f"{light_sel} {{\n" + "\n".join(light_lines) + "\n}")
+        blocks.append(f"{dark_sel} {{\n" + "\n".join(dark_lines) + "\n}")
+        blocks.append(
+            f'.palette-swatch[data-swatch-id="{pid}"] {{\n'
+            f'  background: linear-gradient(135deg, {p["light"]["bg"]} 50%, {p["light_swatch"]} 50%);\n'
+            f'}}'
+        )
+        blocks.append(
+            f':root[data-theme="dark"] .palette-swatch[data-swatch-id="{pid}"] {{\n'
+            f'  background: linear-gradient(135deg, {p["dark"]["bg"]} 50%, {p["dark_swatch"]} 50%);\n'
+            f'}}'
+        )
+    return "\n".join(blocks)
+
+
+def render_palette_picker() -> str:
+    opts = []
+    for p in PALETTES:
+        pid = esc_attr(p["id"])
+        label = html.escape(p["label"])
+        opts.append(
+            f'<button type="button" class="palette-option" data-palette-option="{pid}" aria-pressed="false">'
+            f'<span class="palette-swatch" data-swatch-id="{pid}" aria-hidden="true"></span>'
+            f'<span class="palette-label">{label}</span>'
+            f'<span class="palette-check" aria-hidden="true">✓</span>'
+            f"</button>"
+        )
+    return (
+        '<div class="palette-control" data-palette-control>'
+        '<button type="button" class="btn-ghost theme-toggle-btn palette-toggle-btn" '
+        'data-palette-toggle aria-haspopup="true" aria-expanded="false" '
+        'aria-label="选择配色方案" title="选择配色方案">🎨</button>'
+        '<div class="palette-popover" data-palette-popover role="group" aria-label="配色方案" hidden>'
+        '<div class="palette-popover-title">护眼配色</div>'
+        f'<div class="palette-option-list">{"".join(opts)}</div>'
+        "</div></div>"
+    )
+
+
+CSS = _build_palette_css() + """
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { scroll-behavior: smooth; }
@@ -2034,9 +2362,9 @@ a:hover { border-bottom-color: var(--accent); }
   color: #222B26;
 }
 :root[data-theme="dark"] .custom-widget [id*="readout"] {
-  background: #1B211E !important;
-  color: #E9EDE9 !important;
-  border-color: #343F39 !important;
+  background: var(--surface-inset) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
 }
 .cloze-chip {
   display: inline-flex; align-items: center; padding: 1px 8px; margin: 0 2px;
@@ -2101,6 +2429,100 @@ a:hover { border-bottom-color: var(--accent); }
   white-space: nowrap;
 }
 .theme-toggle-btn { padding: 4px 10px; font-size: 0.9rem; line-height: 1.2; }
+.toolbar-controls, .nav-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.palette-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.palette-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  min-width: 176px;
+  max-width: min(230px, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-active);
+}
+.palette-popover.align-left {
+  left: 0;
+  right: auto;
+}
+.palette-popover-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 2px 6px 6px;
+  letter-spacing: 0.04em;
+}
+.palette-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.palette-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.palette-option:hover {
+  background: var(--surface-soft);
+  border-color: var(--border);
+}
+.palette-option.active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.palette-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.palette-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.palette-check {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0;
+  color: var(--accent);
+}
+.palette-option.active .palette-check {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette-toggle-btn, .palette-popover, .palette-option {
+    transition: none !important;
+    animation: none !important;
+  }
+}
 .badge-id, .btn-primary, .chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active, .mode-btn.active {
   color: #fff;
 }
@@ -2125,7 +2547,7 @@ table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 th { background: var(--surface-soft); font-weight: 600; }
 .math-block { overflow-x: auto; margin: 10px 0; text-align: center; }
-.flash { box-shadow: 0 0 0 3px rgba(47, 82, 65, 0.35); }
+.flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 @media (max-width: 640px) {
   .kv { grid-template-columns: 1fr; gap: 2px; }
   .sticky-nav { position: static; }
@@ -2158,6 +2580,8 @@ def build_html(
 
     title = html.escape(str(data.get("title", "Swipe-Review")))
     storage_key = json.dumps(make_doc_key(kind, data))
+    palette_ids_json = json.dumps(PALETTE_IDS, ensure_ascii=False)
+    palette_meta_json = json.dumps(_palette_js_meta(), ensure_ascii=False)
     combined_css = f"{CSS}\n{extra_css}" if extra_css else CSS
     body_attr = f' class="{esc_attr(body_class)}"' if body_class else ""
     wrapped_body = body_html if raw_shell else f'<div class="shell">\n    {body_html}\n  </div>'
@@ -2177,6 +2601,9 @@ def build_html(
         }} else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {{
           document.documentElement.dataset.theme = 'dark';
         }}
+        const validPalettes = {palette_ids_json};
+        const savedPalette = localStorage.getItem('swipe-review:palette');
+        document.documentElement.dataset.palette = validPalettes.includes(savedPalette) ? savedPalette : 'forest';
       }} catch (_e) {{}}
     }})();
   </script>
@@ -2203,6 +2630,38 @@ def build_html(
     window.toggleSwipeTheme = function() {{
       const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
       applySwipeTheme(cur === 'dark' ? 'light' : 'dark');
+    }};
+    const PALETTE_STORAGE_KEY = 'swipe-review:palette';
+    const SWIPE_PALETTES = {palette_meta_json};
+    const SWIPE_PALETTE_IDS = SWIPE_PALETTES.map(p => p.id);
+    window.SWIPE_PALETTES = SWIPE_PALETTES;
+    function normalizeSwipePalette(palette) {{
+      return typeof palette === 'string' && SWIPE_PALETTE_IDS.includes(palette) ? palette : 'forest';
+    }}
+    function syncSwipePaletteButtons(activeId) {{
+      document.querySelectorAll('[data-palette-option]').forEach(btn => {{
+        const active = btn.dataset.paletteOption === activeId;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }});
+    }}
+    window.getSwipePalette = function() {{
+      try {{
+        const fromDom = document.documentElement && document.documentElement.dataset ? document.documentElement.dataset.palette : '';
+        if (typeof fromDom === 'string' && SWIPE_PALETTE_IDS.includes(fromDom)) return fromDom;
+        return normalizeSwipePalette(localStorage.getItem(PALETTE_STORAGE_KEY));
+      }} catch (_e) {{
+        return 'forest';
+      }}
+    }};
+    window.applySwipePalette = function(palette) {{
+      const next = normalizeSwipePalette(palette);
+      if (document.documentElement && document.documentElement.dataset) {{
+        document.documentElement.dataset.palette = next;
+      }}
+      try {{ localStorage.setItem(PALETTE_STORAGE_KEY, next); }} catch (_e) {{}}
+      syncSwipePaletteButtons(next);
+      return next;
     }};
     function loadState(fallback) {{
       try {{
@@ -2459,6 +2918,62 @@ def build_html(
       applySwipeTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
       document.querySelectorAll('[data-theme-toggle]').forEach(btn => {{
         btn.addEventListener('click', () => window.toggleSwipeTheme());
+      }});
+      const activePalette = window.getSwipePalette();
+      if (document.documentElement && document.documentElement.dataset) {{
+        document.documentElement.dataset.palette = activePalette;
+      }}
+      syncSwipePaletteButtons(activePalette);
+      const paletteControls = [...document.querySelectorAll('[data-palette-control]')];
+      function closePalettePopovers(returnFocusFrom) {{
+        paletteControls.forEach(ctrl => {{
+          const pop = ctrl.querySelector('[data-palette-popover]');
+          const toggle = ctrl.querySelector('[data-palette-toggle]');
+          if (pop && !pop.hidden) {{
+            pop.hidden = true;
+            pop.classList.remove('align-left');
+            if (toggle) {{
+              toggle.setAttribute('aria-expanded', 'false');
+              if (returnFocusFrom && ctrl === returnFocusFrom) toggle.focus();
+            }}
+          }}
+        }});
+      }}
+      paletteControls.forEach(ctrl => {{
+        const toggle = ctrl.querySelector('[data-palette-toggle]');
+        const pop = ctrl.querySelector('[data-palette-popover]');
+        if (!toggle || !pop) return;
+        toggle.addEventListener('click', ev => {{
+          ev.stopPropagation();
+          const willOpen = pop.hidden;
+          closePalettePopovers(null);
+          if (willOpen) {{
+            pop.hidden = false;
+            toggle.setAttribute('aria-expanded', 'true');
+            const rect = pop.getBoundingClientRect();
+            if (rect && rect.left < 8) pop.classList.add('align-left');
+          }}
+        }});
+        ctrl.querySelectorAll('[data-palette-option]').forEach(opt => {{
+          opt.addEventListener('click', ev => {{
+            ev.stopPropagation();
+            window.applySwipePalette(opt.dataset.paletteOption);
+            closePalettePopovers(ctrl);
+          }});
+        }});
+      }});
+      document.addEventListener('click', ev => {{
+        if (!paletteControls.length) return;
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-palette-control]') : null;
+        if (!target) closePalettePopovers(null);
+      }});
+      document.addEventListener('keydown', ev => {{
+        if (ev.key !== 'Escape' || !paletteControls.length) return;
+        const openCtrl = paletteControls.find(ctrl => {{
+          const pop = ctrl.querySelector('[data-palette-popover]');
+          return pop && !pop.hidden;
+        }});
+        if (openCtrl) closePalettePopovers(openCtrl);
       }});
       document.addEventListener('click', ev => {{
         const chip = ev.target && ev.target.closest ? ev.target.closest('.cloze-chip') : null;
