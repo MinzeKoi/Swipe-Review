@@ -1662,6 +1662,16 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
         lines.push(`- ${id}：${ev} | 作答${syntaxTag}：${draft}`);
       }
     });
+    if (typeof window.buildSwipePreferenceDiff === 'function') {
+      const diff = window.buildSwipePreferenceDiff({
+        theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+        palette: typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest',
+        math_input_mode: preferredMath,
+      }, { keys: ['theme', 'palette', 'math_input_mode'] });
+      if (diff && Array.isArray(diff.sectionLines) && diff.sectionLines.length) {
+        lines.push('', ...diff.sectionLines);
+      }
+    }
     copyText(lines.join('\\n'), document.getElementById('day-copy-btn'));
   });
 
@@ -2258,6 +2268,99 @@ PALETTES: list[dict[str, Any]] = [
 ]
 
 PALETTE_IDS: list[str] = [p["id"] for p in PALETTES]
+
+SOUND_PRESET_OPTIONS: dict[str, tuple[str, ...]] = {
+    "nav": ("default", "paper", "marimba", "bubble"),
+    "success": ("default", "chime", "arcade", "bell"),
+    "tap": ("default", "mech", "wood", "drop"),
+    "idle": ("default", "chime", "soft", "radar"),
+}
+IDLE_REMIND_OPTIONS: tuple[int, ...] = (0, 3, 5, 10)
+DEFAULT_PREFERENCES: dict[str, Any] = {
+    "theme": None,
+    "palette": "forest",
+    "sound": True,
+    "sound_volume": 100,
+    "idle_remind_min": 0,
+    "sound_presets": {cat: "default" for cat in SOUND_PRESET_OPTIONS},
+    "math_input_mode": "typst",
+    "show_timer": True,
+    "cloze_default": "hidden",
+}
+
+
+def _parse_pref_bool(raw: Any, fallback: bool) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        norm = raw.strip().lower()
+        if norm in ("on", "true", "1", "yes"):
+            return True
+        if norm in ("off", "false", "0", "no"):
+            return False
+    return fallback
+
+
+def _normalize_preferences(raw: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        **DEFAULT_PREFERENCES,
+        "sound_presets": dict(DEFAULT_PREFERENCES["sound_presets"]),
+    }
+    if not isinstance(raw, dict):
+        return out
+
+    theme = raw.get("theme")
+    if isinstance(theme, str) and theme in ("light", "dark"):
+        out["theme"] = theme
+
+    palette = raw.get("palette")
+    if isinstance(palette, str) and palette in PALETTE_IDS:
+        out["palette"] = palette
+
+    if "sound" in raw:
+        out["sound"] = _parse_pref_bool(raw.get("sound"), out["sound"])
+
+    if "sound_volume" in raw and not isinstance(raw.get("sound_volume"), bool):
+        try:
+            vol = float(raw["sound_volume"])
+        except (TypeError, ValueError):
+            vol = float(out["sound_volume"])
+        if vol != vol or vol in (float("inf"), float("-inf")):
+            vol = float(out["sound_volume"])
+        clamped = int(round(max(0.0, min(200.0, vol))))
+        out["sound_volume"] = clamped
+        if clamped == 0:
+            out["sound"] = False
+
+    if "idle_remind_min" in raw and not isinstance(raw.get("idle_remind_min"), bool):
+        try:
+            idle_val = int(float(raw["idle_remind_min"]))
+        except (TypeError, ValueError):
+            idle_val = out["idle_remind_min"]
+        if idle_val in IDLE_REMIND_OPTIONS:
+            out["idle_remind_min"] = idle_val
+
+    raw_presets = raw.get("sound_presets")
+    if isinstance(raw_presets, dict):
+        presets_out = dict(out["sound_presets"])
+        for cat, opts in SOUND_PRESET_OPTIONS.items():
+            val = raw_presets.get(cat)
+            if isinstance(val, str) and val in opts:
+                presets_out[cat] = val
+        out["sound_presets"] = presets_out
+
+    math_mode = raw.get("math_input_mode")
+    if isinstance(math_mode, str) and math_mode in ("typst", "latex"):
+        out["math_input_mode"] = math_mode
+
+    if "show_timer" in raw:
+        out["show_timer"] = _parse_pref_bool(raw.get("show_timer"), out["show_timer"])
+
+    cloze_def = raw.get("cloze_default")
+    if isinstance(cloze_def, str) and cloze_def in ("hidden", "revealed"):
+        out["cloze_default"] = cloze_def
+
+    return out
 
 
 def _palette_js_meta() -> list[dict[str, str]]:
@@ -3131,6 +3234,8 @@ def build_html(
     storage_key = json.dumps(make_doc_key(kind, data))
     palette_ids_json = json.dumps(PALETTE_IDS, ensure_ascii=False)
     palette_meta_json = json.dumps(_palette_js_meta(), ensure_ascii=False)
+    page_defaults = _normalize_preferences(data.get("preferences"))
+    page_defaults_json = json.dumps(page_defaults, ensure_ascii=False).replace("</", "<\\/")
     about_doc_kind = about_kind or kind
     about_modal_html = render_about_modal(about_doc_kind)
     swipe_meta_json = json.dumps(
@@ -3159,15 +3264,21 @@ def build_html(
   <script>
     (() => {{
       try {{
+        const pageDefaults = {page_defaults_json};
         const saved = localStorage.getItem('swipe-review:theme');
+        const defTheme = pageDefaults && (pageDefaults.theme === 'dark' || pageDefaults.theme === 'light') ? pageDefaults.theme : null;
+        const sysTheme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        const initialTheme = defTheme || sysTheme;
+        window.__SWIPE_INITIAL_THEME = initialTheme;
         if (saved === 'dark' || saved === 'light') {{
           document.documentElement.dataset.theme = saved;
-        }} else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {{
-          document.documentElement.dataset.theme = 'dark';
+        }} else {{
+          document.documentElement.dataset.theme = initialTheme;
         }}
         const validPalettes = {palette_ids_json};
+        const defPalette = pageDefaults && validPalettes.includes(pageDefaults.palette) ? pageDefaults.palette : 'forest';
         const savedPalette = localStorage.getItem('swipe-review:palette');
-        document.documentElement.dataset.palette = validPalettes.includes(savedPalette) ? savedPalette : 'forest';
+        document.documentElement.dataset.palette = validPalettes.includes(savedPalette) ? savedPalette : defPalette;
       }} catch (_e) {{}}
     }})();
   </script>
@@ -3183,6 +3294,7 @@ def build_html(
   <script>
     const STORAGE_KEY = {storage_key};
     window.SWIPE_META = {swipe_meta_json};
+    window.SWIPE_PAGE_DEFAULTS = {page_defaults_json};
     function applySwipeTheme(theme) {{
       const next = theme === 'dark' ? 'dark' : 'light';
       document.documentElement.dataset.theme = next;
@@ -3216,13 +3328,19 @@ def build_html(
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       }});
     }}
+    function getDefaultSwipePalette() {{
+      const d = window.SWIPE_PAGE_DEFAULTS;
+      return normalizeSwipePalette(d && d.palette);
+    }}
     window.getSwipePalette = function() {{
       try {{
         const fromDom = document.documentElement && document.documentElement.dataset ? document.documentElement.dataset.palette : '';
         if (typeof fromDom === 'string' && SWIPE_PALETTE_IDS.includes(fromDom)) return fromDom;
-        return normalizeSwipePalette(localStorage.getItem(PALETTE_STORAGE_KEY));
+        const saved = localStorage.getItem(PALETTE_STORAGE_KEY);
+        if (typeof saved === 'string' && SWIPE_PALETTE_IDS.includes(saved)) return saved;
+        return getDefaultSwipePalette();
       }} catch (_e) {{
-        return 'forest';
+        return getDefaultSwipePalette();
       }}
     }};
     window.applySwipePalette = function(palette) {{
@@ -3272,17 +3390,157 @@ def build_html(
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }}
     const MATH_INPUT_MODE_KEY = 'swipe-review:math-input-mode';
+    function getDefaultMathMode() {{
+      const d = window.SWIPE_PAGE_DEFAULTS;
+      return (d && d.math_input_mode === 'latex') ? 'latex' : 'typst';
+    }}
     function getPreferredMathMode() {{
       try {{
-        return localStorage.getItem(MATH_INPUT_MODE_KEY) === 'latex' ? 'latex' : 'typst';
+        const saved = localStorage.getItem(MATH_INPUT_MODE_KEY);
+        if (saved === 'latex' || saved === 'typst') return saved;
+        return getDefaultMathMode();
       }} catch (_e) {{
-        return 'typst';
+        return getDefaultMathMode();
       }}
     }}
     function setPreferredMathMode(mode) {{
       const next = mode === 'latex' ? 'latex' : 'typst';
       try {{ localStorage.setItem(MATH_INPUT_MODE_KEY, next); }} catch (_e) {{}}
     }}
+    const SFX_CAT_LABELS = {{ nav: '翻页', success: '做对', tap: '按键', idle: '提醒' }};
+    const SFX_STYLE_LABELS = {{
+      nav: {{ default: '柔和', paper: '纸张', marimba: '木琴', bubble: '水滴' }},
+      success: {{ default: '三和弦', chime: '风铃', arcade: '游戏', bell: '钢琴' }},
+      tap: {{ default: '轻点', mech: '机械轴', wood: '木鱼', drop: '露珠' }},
+      idle: {{ default: '滴滴', chime: '钟声', soft: '轻唤', radar: '三连滴' }},
+    }};
+    const SFX_VALID_STYLES = {{
+      nav: ['default', 'paper', 'marimba', 'bubble'],
+      success: ['default', 'chime', 'arcade', 'bell'],
+      tap: ['default', 'mech', 'wood', 'drop'],
+      idle: ['default', 'chime', 'soft', 'radar'],
+    }};
+    window.buildSwipePreferenceDiff = function(currentPrefs, options) {{
+      const cur = currentPrefs && typeof currentPrefs === 'object' ? currentPrefs : {{}};
+      const opts = options && typeof options === 'object' ? options : {{}};
+      const base = (opts.baseDefaults && typeof opts.baseDefaults === 'object') ? opts.baseDefaults : (window.SWIPE_PAGE_DEFAULTS || {{}});
+      const allowedKeys = Array.isArray(opts.keys) ? new Set(opts.keys) : null;
+      const hasKey = k => !allowedKeys || allowedKeys.has(k);
+      const lines = [];
+      const patch = {{}};
+
+      if (hasKey('theme') && (cur.theme === 'dark' || cur.theme === 'light')) {{
+        const initTheme = opts.initialTheme || window.__SWIPE_INITIAL_THEME;
+        const baseTheme = (base.theme === 'dark' || base.theme === 'light') ? base.theme : (initTheme === 'dark' ? 'dark' : 'light');
+        if (cur.theme !== baseTheme) {{
+          lines.push(`- 明暗主题：${{cur.theme === 'dark' ? '深色' : '浅色'}}（theme: "${{cur.theme}}"）`);
+          patch.theme = cur.theme;
+        }}
+      }}
+
+      if (hasKey('palette') && typeof cur.palette === 'string') {{
+        const curPalette = normalizeSwipePalette(cur.palette);
+        const basePalette = normalizeSwipePalette(base.palette);
+        if (curPalette !== basePalette) {{
+          const palMeta = (Array.isArray(window.SWIPE_PALETTES) ? window.SWIPE_PALETTES : []).find(p => p.id === curPalette);
+          const palLabel = palMeta && palMeta.label ? palMeta.label : curPalette;
+          lines.push(`- 护眼配色：${{palLabel}}（palette: "${{curPalette}}"）`);
+          patch.palette = curPalette;
+        }}
+      }}
+
+      if (hasKey('sound') || hasKey('sound_volume')) {{
+        const rawBaseVol = (typeof base.sound_volume === 'number' && Number.isFinite(base.sound_volume)) ? Math.round(Math.min(200, Math.max(0, base.sound_volume))) : 100;
+        const baseSound = rawBaseVol === 0 ? false : (base.sound !== false);
+        const hasCurVol = typeof cur.sound_volume === 'number' && Number.isFinite(cur.sound_volume);
+        const curVol = hasCurVol ? Math.round(Math.min(200, Math.max(0, cur.sound_volume))) : rawBaseVol;
+        const curSound = (hasKey('sound_volume') && curVol === 0) ? false : (typeof cur.sound === 'boolean' ? cur.sound : baseSound);
+        if (hasKey('sound_volume') && curVol === 0 && (rawBaseVol !== 0 || baseSound !== false)) {{
+          lines.push('- 音效音量：0% / 静音（sound: false, sound_volume: 0）');
+          patch.sound = false;
+          patch.sound_volume = 0;
+        }} else {{
+          if (hasKey('sound') && curSound !== baseSound) {{
+            lines.push(`- 音效开关：${{curSound ? '开启' : '静音'}}（sound: ${{curSound}}）`);
+            patch.sound = curSound;
+          }}
+          if (hasKey('sound_volume') && curVol !== rawBaseVol) {{
+            const boost = curVol > 100 ? '（增益）' : '';
+            lines.push(`- 音效音量：${{curVol}}%${{boost}}（sound_volume: ${{curVol}}）`);
+            patch.sound_volume = curVol;
+          }}
+        }}
+      }}
+
+      if (hasKey('idle_remind_min') && typeof cur.idle_remind_min === 'number' && Number.isFinite(cur.idle_remind_min)) {{
+        const validIdle = [0, 3, 5, 10];
+        const baseIdle = validIdle.includes(Number(base.idle_remind_min)) ? Number(base.idle_remind_min) : 0;
+        const curIdle = validIdle.includes(Number(cur.idle_remind_min)) ? Number(cur.idle_remind_min) : 0;
+        if (curIdle !== baseIdle) {{
+          const label = curIdle > 0 ? `${{curIdle}} 分钟` : '关';
+          lines.push(`- 久未操作提醒：${{label}}（idle_remind_min: ${{curIdle}}）`);
+          patch.idle_remind_min = curIdle;
+        }}
+      }}
+
+      if (hasKey('sound_presets') && cur.sound_presets && typeof cur.sound_presets === 'object') {{
+        const basePresets = base.sound_presets && typeof base.sound_presets === 'object' ? base.sound_presets : {{}};
+        const changedPresets = {{}};
+        const descParts = [];
+        Object.keys(SFX_VALID_STYLES).forEach(cat => {{
+          const optsList = SFX_VALID_STYLES[cat];
+          const baseVal = optsList.includes(basePresets[cat]) ? basePresets[cat] : 'default';
+          const curVal = optsList.includes(cur.sound_presets[cat]) ? cur.sound_presets[cat] : 'default';
+          if (curVal !== baseVal) {{
+            changedPresets[cat] = curVal;
+            const catLabel = SFX_CAT_LABELS[cat] || cat;
+            const styleLabel = (SFX_STYLE_LABELS[cat] && SFX_STYLE_LABELS[cat][curVal]) || curVal;
+            descParts.push(`${{catLabel}}=${{styleLabel}}`);
+          }}
+        }});
+        if (descParts.length) {{
+          lines.push(`- 自定义音效：${{descParts.join('、')}}（sound_presets: ${{JSON.stringify(changedPresets)}}）`);
+          patch.sound_presets = changedPresets;
+        }}
+      }}
+
+      if (hasKey('math_input_mode') && (cur.math_input_mode === 'typst' || cur.math_input_mode === 'latex')) {{
+        const baseMath = base.math_input_mode === 'latex' ? 'latex' : 'typst';
+        if (cur.math_input_mode !== baseMath) {{
+          lines.push(`- 默认公式输入：${{cur.math_input_mode === 'latex' ? 'LaTeX' : 'Typst'}}（math_input_mode: "${{cur.math_input_mode}}"）`);
+          patch.math_input_mode = cur.math_input_mode;
+        }}
+      }}
+
+      if (hasKey('show_timer') && typeof cur.show_timer === 'boolean') {{
+        const baseShow = base.show_timer !== false;
+        if (cur.show_timer !== baseShow) {{
+          lines.push(`- 顶栏计时器：${{cur.show_timer ? '显示' : '隐藏'}}（show_timer: ${{cur.show_timer}}）`);
+          patch.show_timer = cur.show_timer;
+        }}
+      }}
+
+      if (hasKey('cloze_default') && (cur.cloze_default === 'hidden' || cur.cloze_default === 'revealed')) {{
+        const baseCloze = base.cloze_default === 'revealed' ? 'revealed' : 'hidden';
+        if (cur.cloze_default !== baseCloze) {{
+          lines.push(`- 默认挖空显示：${{cur.cloze_default === 'revealed' ? '默认展开' : '默认遮挡'}}（cloze_default: "${{cur.cloze_default}}"）`);
+          patch.cloze_default = cur.cloze_default;
+        }}
+      }}
+
+      if (!lines.length) {{
+        return {{ lines: [], patch: {{}}, sectionLines: [] }};
+      }}
+      return {{
+        lines,
+        patch,
+        sectionLines: [
+          '【偏好设置变更（供下次生成默认沿用）】',
+          ...lines,
+          `下次 JSON 建议 preferences：${{JSON.stringify(patch)}}`,
+        ],
+      }};
+    }};
     function normalizeAnswerMode(mode, fallback) {{
       if (mode === 'image' || mode === 'latex' || mode === 'typst') return mode;
       return fallback === 'latex' ? 'latex' : 'typst';
