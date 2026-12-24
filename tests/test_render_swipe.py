@@ -2627,11 +2627,13 @@ console.log('OK');
             self.assertEqual(res["latest_version"], "1.2.3")
             self.assertEqual(res["source"], "github_release")
             self.assertEqual(res["url"], "https://github.com/MinzeKoi/Swipe-Review/releases")
+            self.assertIn("帮我更新 Swipe-Review Skill 到最新版", res["update_command"])
             self.assertIn("git pull --ff-only", res["update_command"])
             self.assertNotIn(str(tmp_path), res["update_command"])
             msg = check_update.format_result_text(res)
             self.assertIn("v1.0.0 → v1.2.3", msg)
             self.assertIn("新增关于面板", msg)
+            self.assertIn("帮我更新 Swipe-Review Skill 到最新版", msg)
             self.assertIn("SWIPE_REVIEW_NO_UPDATE_CHECK=1", msg)
             self.assertEqual(len(calls), 1)
 
@@ -2681,7 +2683,37 @@ console.log('OK');
             self.assertEqual(res_raw["source"], "raw_version")
             self.assertEqual(res_raw["latest_version"], "1.1.0")
             self.assertIn("feat: add cool card mode", res_raw["summary"])
+            self.assertIn("帮我更新 Swipe-Review Skill 到最新版", res_raw["update_command"])
             self.assertIn("releases", res_raw["update_command"])
+
+            # 2b. HTTP 403 / 429 rate-limit falls back to raw VERSION without calling commits API
+            for limited_code in (403, 429):
+                rl_calls: list[str] = []
+
+                def rate_limited_fetcher(
+                    url: str, timeout: float, accept: str, code: int = limited_code
+                ) -> tuple[int, str]:
+                    rl_calls.append(url)
+                    if url == check_update.RELEASES_API_URL:
+                        return code, ""
+                    if url == check_update.RAW_VERSION_URL:
+                        return 200, "1.3.0\n"
+                    raise AssertionError(f"Unexpected follow-up API call on HTTP {code}: {url}")
+
+                res_rl = check_update.check_for_updates(
+                    root=fake_root,
+                    cache_path=tmp_path / f"rl-{limited_code}.json",
+                    now_ts=2500.0,
+                    fetcher=rate_limited_fetcher,
+                )
+                self.assertEqual(res_rl["status"], "update_available")
+                self.assertEqual(res_rl["source"], "raw_version")
+                self.assertEqual(res_rl["latest_version"], "1.3.0")
+                self.assertEqual(res_rl["url"], "https://github.com/MinzeKoi/Swipe-Review/releases/latest")
+                self.assertEqual(
+                    rl_calls,
+                    [check_update.RELEASES_API_URL, check_update.RAW_VERSION_URL],
+                )
 
             # 3. Up-to-date stays silent in text mode
             def same_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:

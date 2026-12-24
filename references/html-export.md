@@ -26,7 +26,7 @@ python3 scripts/check_update.py --json --force
 
 - **单一版本源**：根目录 `VERSION`（与 `SKILL.md` 的 `metadata.version` 及 `render_study_html.SKILL_VERSION` 同步），生成的所有 HTML 页面均在 `<meta name="generator">` 与 `window.SWIPE_META` 中写入版本号。
 - **`scripts/check_update.py`**（零第三方依赖）：
-  - 优先查询 GitHub Releases 最新版本（`https://api.github.com/repos/MinzeKoi/Swipe-Review/releases/latest`）；若尚未发布 Release（HTTP 404），回退读取 `main` 分支根目录 `VERSION`。
+  - 优先查询 GitHub Releases 最新版本（`https://api.github.com/repos/MinzeKoi/Swipe-Review/releases/latest`）；若尚未发布 Release（HTTP `404`）或遇到匿名 API 限流（HTTP `403` / `429`），回退读取 `main` 分支根目录 `VERSION`（`403`/`429` 时不再请求 commits API）。
   - 默认按 **24 小时**冷却缓存（`$XDG_CACHE_HOME/swipe-review/update-check.json` 或 `~/.cache/swipe-review/update-check.json`；离线/失败时最短 1 小时内不重复重试），支持 `--interval-hours`、`--force`、`--no-cache`、`--json`、`--verbose` 与 `SWIPE_REVIEW_NO_UPDATE_CHECK=1` 禁用开关。
   - 发现新版本时输出温和的更新提示与更新方式，**不会自动执行 `git pull`**；离线、超时或异常时静默跳过并返回退出码 `0`。
 
