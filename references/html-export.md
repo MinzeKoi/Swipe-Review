@@ -35,7 +35,18 @@ python3 scripts/check_update.py --json --force
 1. **`knowledge`（知识清单）**：包含 `title`、`subject`、`status`、`evidence_note`、可选 `map` 及 `items`。支持筛选、前置编号跳转、深色模式与本地保存掌握状态。
 2. **`plan`（备考计划）**：包含 `title`、`subject`、`exam_date`、`date_range`、`daily_budget`、`baseline`、`missing_materials`、`phases`、`days`、`review_metrics` 与 `adjustment_rules`。支持阶段筛选、勾选任务与实时进度统计。
 3. **`day`（每日左黑板 + 右老师对话卡片流课程）**：
-   - 顶层：`kind`、`doc_id`、`title`、`date`、`mode`、`duration`、`goals`、`prerequisites`、`completion_criteria`、可选 `map`（`title`/`steps`）、可选 `intro_dialogue`（数组）、可选顶层 `widgets`、`units`、`mixed_exercises`、`review_points`。
+   - 顶层：`kind`、`doc_id`、`title`、`date`、`mode`、`duration`、`goals`、`prerequisites`、`completion_criteria`、可选 `preferences`（页面初始偏好默认值，见下）、可选 `map`（`title`/`steps`）、可选 `intro_dialogue`（数组）、可选顶层 `widgets`、`units`、`mixed_exercises`、`review_points`。
+   - 可选顶层 `preferences`（全部文档类型均支持 `theme`/`palette`/`math_input_mode`，卡片流每日课程支持全部 9 项；未填写或非法值安全回退默认，`localStorage` 中用户后续手动调整仍优先）：
+     - `theme`: `"light"` | `"dark"`（缺省跟随系统 `prefers-color-scheme`）
+     - `palette`: `"forest"` | `"parchment"` | `"mist"` | `"plum"` | `"crisp"`（默认 `"forest"`）
+     - `sound`: `true` | `false`（默认 `true`；兼容 `"on"`/`"off"`）
+     - `sound_volume`: `0`–`200` 整数百分比（默认 `100`；设 `0` 自动视作静音）
+     - `idle_remind_min`: `0` | `3` | `5` | `10`（默认 `0` 关）
+     - `sound_presets`: `{"nav": "default|paper|marimba|bubble", "success": "default|chime|arcade|bell", "tap": "default|mech|wood|drop", "idle": "default|chime|soft|radar"}`
+     - `math_input_mode`: `"typst"` | `"latex"`（默认 `"typst"`）
+     - `show_timer`: `true` | `false`（默认 `true`）
+     - `cloze_default`: `"hidden"` | `"revealed"`（默认 `"hidden"`）
+   - **偏好变更自动随反馈附带**：点击「复制今日完整学习反馈」（及传统纵排 `day` 的「复制作答与错题反馈」）时，对比页面初始默认值 `window.SWIPE_PAGE_DEFAULTS` 与当前生效设置；**无差异时不额外附加**，有变更时在末尾追加 `【偏好设置变更（供下次生成默认沿用）】` 与建议 `preferences` JSON 片段，方便 AI 在下一节课时直接设为初始默认值。
    - `units[].explanation`（**新旧兼容**）：
      - v3 双栏对象（推荐）：`{"title": "...", "board": [{"label": "...", "content": "...", "step": 1, "diagram": ...}], "diagram": ..., "dialogue": [{"role": "teacher|student|tip|warn", "emoji": "💡", "text": "...", "cta": "按钮文案", "board_step": 1, "plain": "..."}], "plain": "...", "analogy": "...", "takeaway": "..."}`（`emoji` 可选，省略时按角色与语义自动分配可复用 emoji 头像；`cta` 为读完本条气泡后显示的下一步推进按钮文案，最后一条气泡留空，未填写时回退为 `继续听讲 (k/N) ↓`）
      - v1 对象：`{"title": "...", "body": "...", "diagram": ..., "plain": "...", "analogy": "...", "takeaway": "..."}`（自动把 `body` 放左黑板、`plain/analogy/takeaway` 放右对话）
@@ -69,14 +80,16 @@ python3 scripts/check_update.py --json --force
 - `Space`：优先揭晓当前卡可见的下一个挖空；其次推进右栏对话 / 例题下一步（同步亮出左黑板）；均完成后切到下一张。
 - `U`：打开当前卡的「没听懂」双层救援抽屉。
 - `O`：一键在「左右滑卡流」与「展开全部（截图模式）」之间切换。
-- `Esc`：关闭久未操作提醒条、计时器弹层、音量弹层、目录或救援抽屉。
+- `F`：一键进入 / 退出全屏专注模式（未配合 `Ctrl`/`Cmd`/`Alt` 时生效）。
+- `Esc`：关闭久未操作提醒条、计时器弹层、音量弹层、目录、救援抽屉，或在页内沉浸全屏降级模式下退出沉浸模式。
+- 顶部 `全屏`（`#fullscreen-toggle-btn`）：移动端竖屏与桌面端均可一键触发全屏专注模式（免先横屏），图标与文案随状态同步切换（与横屏快捷栏 `#zen-fs-btn` 联动）。当浏览器不支持原生 Fullscreen API 或受限于 iframe/沙箱权限（如部分 iOS 浏览器或内嵌预览）时，自动无报错优雅降级为页内沉浸模式（`html.swipe-focus-mode`：收起顶栏/底栏、显示底部退出胶囊 `#focus-exit-pill` 与简短顶部提示 `#fs-fallback-toast`，支持 `Esc` 或点击「退出全屏」恢复）。可通过 `window.SwipeFullscreen`（`isActive` / `isNative` / `isFallback` / `enter` / `exit` / `toggle`）调用。
 - 顶部 `⏱`（全局常驻计时器）：任意课程（无需新增 JSON 字段）均可在顶栏展开，支持 **倒计时**（`5 / 15 / 30 / 60` 分快捷预设或自定义分钟数）与 **正计时** 模式；跨卡片切换及「展开全部」模式全程常驻，桌面端运行中支持行内一键暂停/继续与收起读数（后台继续计时），手机横屏禅模式显示紧凑计时胶囊。倒计时归零时展示温和的「时间到」提醒条（支持 `+5分钟` / `重置` / `知道了`）并调用现有 `SwipeAudio.play()` 发出轻柔提示音（严格遵循全局静音与音量偏好）。自定义卡片 / `widgets` 可通过 `data-timer-start="分钟数"`、`data-timer-mode="stopwatch"`（可选 `data-timer-label="说明"`）、`data-timer-display` 或 `window.SwipeTimer` API 与顶栏全局计时器双向同步。
-- 顶部 `⚙ 设置`（统一偏好设置弹层 `#settings-popover`）：汇总外观、音效/提醒与学习辅助偏好（桌面端与手机横竖屏均可滚动，顶栏仅保留 `目录`、`展开全部`、`⏱` 计时器与 `⚙ 设置` 四个主控入口）：
+- 顶部 `⚙ 设置`（统一偏好设置弹层 `#settings-popover`）：汇总外观、音效/提醒与学习辅助偏好（桌面端与手机横竖屏均可滚动，顶栏仅保留 `目录`、`展开全部`、`全屏`、`⏱` 计时器与 `⚙ 设置` 五个主控入口）：
   - **外观显示**：浅色 / 深色分段切换（`data-theme-option="light"|"dark"`，`localStorage["swipe-review:theme"]`）与 5 套护眼配色色块网格（接入 `window.SWIPE_PALETTES` / `window.applySwipePalette`，`localStorage["swipe-review:palette"]`）。
   - **音效与专注提醒**：一键静音/恢复按钮、0%–200% 音量滑块（100% 为默认清晰音量，101%–200% 为内置柔和压缩的增益档）、可选「久未操作提醒」（`关 / 3分 / 5分 / 10分`，启用时在 `⚙ 设置` 按钮右上角显示状态圆点）以及可折叠的「🎵 自定义音效」面板（**翻页 / 做对 / 按键 / 提醒** 4 类 × 4 种零依赖 Web Audio 合成音效，点选试听与恢复默认）。久未操作提醒在 `exercise`、未作答 `quick_check`、顶栏计时器运行中、`review` 卡或页面切后台时自动暂停（`overview` 总览模式忽略单卡类型，仅随关闭/后台/计时器运行暂停），单轮最多连续提醒 2 次。偏好分别保存至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`（兼容旧版 0–1 小数与 0–100 百分比）、`localStorage["swipe-review:idle-remind-min"]` 与 `localStorage["swipe-review:sound-presets"]`。
   - **输入与学习辅助**：默认公式输入模式（`Typst` / `LaTeX`，`localStorage["swipe-review:math-input-mode"]`，切换后立即作用于所有未单独手动切换过的做题卡）、顶栏常驻计时器显示开关（`localStorage["swipe-review:show-timer"]`，默认开启；关闭后若计时器空闲则隐藏顶栏 `⏱`，运行中则保持显示并提示重置后隐藏）以及默认挖空显示（`默认遮挡` / `默认展开`，`localStorage["swipe-review:cloze-default"]`，默认 `hidden`，切换后立即同步全课挖空与卡片切换按钮并记住至下次刷新）。
   - **关于 Swipe-Review**（`#settings-about-btn` → `#about-modal`）：展示主题自适应内联 SVG 品牌图标、当前页面生成所用的 **Skill 版本号**、页面类型、GitHub 仓库地址、作者维护信息、演进来源与 MIT 协议，提供一键前往仓库 / 提交 Issue 与**一键复制版本与环境信息**（仅包含版本号、页面类型、主题配色、窗口尺寸、协议与浏览器摘要，不含本地文件路径或学习内容）。`knowledge`、`plan`、`errors` 及传统纵排 `day` 页面也在工具栏提供同名图标按钮入口（`[data-about-open]`）。
-- 快捷键与弹层优先级：`Esc` 按「关于面板 → 久未操作提醒条 → 计时器弹层 / 偏好设置弹层 → 目录 / 没听懂抽屉」顺序关闭；焦点位于 `#settings-popover` / `#timer-popover` 或任意弹层/「关于」面板打开时，`← / →`、`Space` 等切卡快捷键不会误触。
+- 快捷键与弹层优先级：`Esc` 按「关于面板 → 久未操作提醒条 → 计时器弹层 / 偏好设置弹层 → 目录 / 没听懂抽屉 → 页内沉浸全屏模式」顺序关闭；焦点位于 `#settings-popover` / `#timer-popover` 或任意弹层/「关于」面板打开时，`← / →`、`Space`、`F` 等快捷键不会误触。
 - 护眼配色方案（`localStorage["swipe-review:palette"]`）：
   - 内置 5 套自习室护眼配色，每套均包含浅色与深色两套完整变量（含 `--board-bg` / `--board-dot`）：
     - `forest`（默认纸感绿，默认缺省值，与未设置 `data-palette` 时完全一致）
@@ -91,4 +104,6 @@ python3 scripts/check_update.py --json --force
     - `window.getSwipePalette()`：返回经过校验的当前配色 ID（默认 `'forest'`）
     - `window.applySwipePalette(palette)`：校验并应用 `document.documentElement.dataset.palette`、写入 `localStorage["swipe-review:palette"]`、同步所有 `[data-palette-option]` 的 `active` 与 `aria-pressed` 状态，并返回实际生效的 ID。
     - `window.SWIPE_META`：`{version, docKind, docKindLabel, repoUrl, issuesUrl, author, license}`，与 `<meta name="generator">` 和「关于 Swipe-Review」面板一致。
+    - `window.SWIPE_PAGE_DEFAULTS`：经校验的页面初始偏好默认值对象（由输入 JSON 顶层 `preferences` 归一化得出）。
+    - `window.buildSwipePreferenceDiff(currentPrefs, options?)`：对比当前设置与页面初始默认值，无差异时返回空 `sectionLines`，有差异时返回结构化变更列表与 `preferences` JSON 建议片段。
     - `window.openSwipeAbout(triggerEl)` / `window.closeSwipeAbout()` / `window.isSwipeAboutOpen()`：控制「关于 Swipe-Review」信息面板并维护焦点回落。

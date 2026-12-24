@@ -154,6 +154,10 @@ body.swipe-deck-mode.overview-mode {
   color: #fff;
 }
 :root[data-theme="dark"] .topbar-btn.active { color: #102018; }
+.fullscreen-toggle-btn .fs-icon { flex-shrink: 0; display: block; }
+.fullscreen-toggle-btn .fs-icon-exit { display: none; }
+.fullscreen-toggle-btn.is-fullscreen .fs-icon-enter { display: none; }
+.fullscreen-toggle-btn.is-fullscreen .fs-icon-exit { display: block; }
 .settings-control,
 .sound-control {
   position: relative;
@@ -1041,6 +1045,8 @@ html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
   .swipe-topbar { padding: 0 10px; gap: 6px; }
   .topbar-actions { gap: 4px; }
   .topbar-btn { padding: 4px 8px; font-size: 0.75rem; gap: 3px; }
+  .fs-btn-label { display: none; }
+  .fullscreen-toggle-btn { padding: 4px 7px; }
   .topbar-counter { font-size: 0.72rem; padding: 2px 6px; }
   .timer-inline-btn { display: none !important; }
   .timer-readout { font-size: 0.72rem; }
@@ -2295,6 +2301,121 @@ body.overview-mode .deck-segbar {
   display: none !important;
 }
 
+.zen-pill-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-family: inherit;
+  cursor: pointer;
+}
+.zen-pill-btn[hidden] { display: none; }
+.zen-pill-btn:disabled { opacity: 0.36; cursor: not-allowed; }
+.zen-pill-btn:hover:not(:disabled) { color: var(--accent); }
+.zen-pill-btn:active:not(:disabled) { background: var(--accent-soft); }
+
+/* In-page immersive fallback mode (when native Fullscreen API is unavailable or blocked) */
+html.swipe-focus-mode body:not(.overview-mode) {
+  --topbar-h: 0px;
+  --segbar-h: 6px;
+  --dock-h: 0px;
+  --peek-inset: 32px;
+  --card-gap: 12px;
+  --card-w: calc(min(100vw, var(--viewport-max-w)) - var(--peek-inset));
+  --stage-h: calc(100dvh - var(--topbar-h) - var(--segbar-h) - var(--dock-h));
+}
+html.swipe-focus-mode body:not(.overview-mode) .swipe-topbar,
+html.swipe-focus-mode body:not(.overview-mode) .swipe-dock {
+  display: none;
+}
+html.swipe-focus-mode body:not(.overview-mode) .deck-segbar {
+  padding: 0 8px;
+}
+html.swipe-focus-mode body:not(.overview-mode) .deck-seg {
+  height: 3px;
+}
+html.swipe-focus-mode body:not(.overview-mode) .deck-seg.is-current {
+  height: 5px;
+}
+html.swipe-focus-mode body:not(.overview-mode) .deck-track {
+  padding: 4px 0 6px;
+}
+html.swipe-focus-mode body:not(.overview-mode) .swipe-card {
+  border-radius: 12px;
+}
+html.swipe-focus-mode body:not(.overview-mode) .board-pane,
+html.swipe-focus-mode body:not(.overview-mode) .chat-pane {
+  padding-bottom: 58px;
+}
+html.swipe-focus-mode body:not(.overview-mode) .idle-reminder-toast {
+  bottom: 16px;
+}
+html.swipe-focus-mode body.overview-mode .deck-track {
+  padding: 12px 10px 48px;
+}
+html.swipe-focus-mode body.overview-mode .swipe-card {
+  width: min(1400px, 100%);
+}
+@media (max-width: 640px) {
+  html.swipe-focus-mode body:not(.overview-mode) {
+    --peek-inset: 14px;
+    --card-gap: 8px;
+  }
+}
+.focus-exit-pill {
+  display: none;
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 46;
+  gap: 3px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-elevated) 88%, transparent);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-active);
+}
+html.swipe-focus-mode body:not(.overview-mode) .focus-exit-pill {
+  display: flex;
+}
+.focus-exit-btn {
+  padding: 4px 10px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.fs-fallback-toast {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  max-width: calc(100vw - 24px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-active);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+.fs-fallback-toast[hidden] { display: none; }
+
 .landscape-zen-pill { display: none; }
 @media __LANDSCAPE_COMPACT_MQ__ {
   :root {
@@ -2319,6 +2440,8 @@ body.overview-mode .deck-segbar {
   .topbar-title { font-size: 0.84rem; }
   .topbar-counter { font-size: 0.74rem; padding: 2px 7px; }
   .topbar-btn { padding: 3px 9px; font-size: 0.75rem; }
+  .fs-btn-label { display: none; }
+  .fullscreen-toggle-btn { padding: 3px 7px; }
   .sound-popover { padding: 6px 9px; gap: 5px; top: calc(100% + 6px); border-radius: 12px; }
   .idle-reminder-row { padding-top: 5px; gap: 8px; }
   .idle-reminder-label { font-size: 0.72rem; }
@@ -2387,35 +2510,14 @@ body.overview-mode .deck-segbar {
     box-shadow: var(--shadow);
   }
   body.overview-mode .landscape-zen-pill { display: none !important; }
+  html.swipe-focus-mode body:not(.overview-mode) .focus-exit-pill { display: none !important; }
   html:not(.landscape-zen) .zen-nav-btn { display: none; }
-  .zen-pill-btn {
-    appearance: none;
-    border: none;
-    background: transparent;
-    color: var(--text);
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
-    padding: 4px 8px;
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.2;
-    font-family: inherit;
-    cursor: pointer;
-  }
-  .zen-pill-btn[hidden] { display: none; }
-  .zen-pill-btn:disabled { opacity: 0.36; cursor: not-allowed; }
-  .zen-pill-btn:hover:not(:disabled) { color: var(--accent); }
-  .zen-pill-btn:active:not(:disabled) { background: var(--accent-soft); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn,
   .settings-toggle-btn, .settings-close-btn, .settings-seg-btn, .settings-palette-btn,
-  .settings-switch, .settings-switch-thumb, .settings-about-btn,
+  .settings-switch, .settings-switch-thumb, .settings-about-btn, .fullscreen-toggle-btn,
   .idle-opt-btn, .sfx-preset-btn, .sound-style-summary, .sound-style-summary::after,
   .sound-style-reset-btn, .idle-toast-btn,
   .timer-mode-btn, .timer-preset-btn, .timer-action-btn, .timer-inline-btn {
@@ -3556,6 +3658,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   <div class="topbar-actions">
     <button type="button" class="topbar-btn" id="open-toc-btn">目录 <span class="stuck-pill-count" id="topbar-stuck-count" hidden>0</span></button>
     <button type="button" class="topbar-btn" id="toggle-overview-btn">展开全部</button>
+    <button type="button" class="topbar-btn fullscreen-toggle-btn" id="fullscreen-toggle-btn" title="进入全屏专注模式（快捷键 F）" aria-label="进入全屏专注模式" aria-pressed="false">
+      <svg class="fs-icon fs-icon-enter" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10"/>
+      </svg>
+      <svg class="fs-icon fs-icon-exit" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 2.5V5a1 1 0 0 1-1 1H2.5M13.5 6H11a1 1 0 0 1-1-1V2.5M10 13.5V11a1 1 0 0 1 1-1h2.5M2.5 10H5a1 1 0 0 1 1 1v2.5"/>
+      </svg>
+      <span class="fs-btn-label" id="fs-btn-label">全屏</span>
+    </button>
     <div class="timer-control" id="timer-control">
       <div class="timer-pill-group">
         <button type="button" class="topbar-btn timer-toggle-btn" id="timer-toggle-btn" title="计时器（点击展开）" aria-haspopup="true" aria-expanded="false" aria-controls="timer-popover">
@@ -3751,6 +3862,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   <button type="button" class="zen-pill-btn" id="zen-toggle-btn" title="展开工具栏" aria-label="展开或收起工具栏" aria-pressed="false">☰</button>
 </div>
 
+<div id="focus-exit-pill" class="focus-exit-pill" role="toolbar" aria-label="沉浸全屏快捷栏">
+  <button type="button" class="zen-pill-btn" id="focus-prev-btn" title="上一张" aria-label="上一张">‹</button>
+  <button type="button" class="zen-pill-btn" id="focus-next-btn" title="下一张" aria-label="下一张">›</button>
+  <button type="button" class="zen-pill-btn focus-exit-btn" id="focus-exit-btn" title="退出沉浸全屏（Esc）" aria-label="退出沉浸全屏">退出全屏</button>
+</div>
+
+<div id="fs-fallback-toast" class="fs-fallback-toast" role="status" aria-live="polite" hidden></div>
+
 <div class="idle-reminder-toast" id="idle-reminder-toast" role="status" aria-live="polite" hidden>
   <span class="idle-reminder-msg" id="idle-reminder-msg">⏱ 已久未操作，继续学习吧</span>
   <div class="idle-toast-actions">
@@ -3855,6 +3974,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const zenNextBtn = document.getElementById('zen-next-btn');
   const zenFsBtn = document.getElementById('zen-fs-btn');
   const zenToggleBtn = document.getElementById('zen-toggle-btn');
+  const fsToggleBtn = document.getElementById('fullscreen-toggle-btn');
+  const fsBtnLabel = document.getElementById('fs-btn-label');
+  const focusExitPill = document.getElementById('focus-exit-pill');
+  const focusPrevBtn = document.getElementById('focus-prev-btn');
+  const focusNextBtn = document.getElementById('focus-next-btn');
+  const focusExitBtn = document.getElementById('focus-exit-btn');
+  const fsFallbackToast = document.getElementById('fs-fallback-toast');
+  const PAGE_DEFAULTS = (typeof window !== 'undefined' && window.SWIPE_PAGE_DEFAULTS && typeof window.SWIPE_PAGE_DEFAULTS === 'object') ? window.SWIPE_PAGE_DEFAULTS : {};
   const stuckBtn = document.getElementById('dock-stuck-btn');
   const overviewBtn = document.getElementById('toggle-overview-btn');
   const topStuckCount = document.getElementById('topbar-stuck-count');
@@ -3906,15 +4033,19 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
   const SHOW_TIMER_KEY = 'swipe-review:show-timer';
   const CLOZE_DEFAULT_KEY = 'swipe-review:cloze-default';
+  const DEFAULT_SHOW_TIMER = PAGE_DEFAULTS.show_timer !== false;
+  const DEFAULT_CLOZE_MODE = PAGE_DEFAULTS.cloze_default === 'revealed' ? 'revealed' : 'hidden';
   function normalizeShowTimerPref(raw) {
     if (raw === 'off' || raw === 'false' || raw === '0' || raw === false) return false;
     return true;
   }
   function loadShowTimerPref() {
     try {
-      return normalizeShowTimerPref(localStorage.getItem(SHOW_TIMER_KEY));
+      const raw = localStorage.getItem(SHOW_TIMER_KEY);
+      if (raw === null || raw === '') return DEFAULT_SHOW_TIMER;
+      return normalizeShowTimerPref(raw);
     } catch (_e) {
-      return true;
+      return DEFAULT_SHOW_TIMER;
     }
   }
   function normalizeClozeDefault(raw) {
@@ -3922,12 +4053,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   }
   function loadClozeDefaultPref() {
     try {
-      return normalizeClozeDefault(localStorage.getItem(CLOZE_DEFAULT_KEY));
+      const raw = localStorage.getItem(CLOZE_DEFAULT_KEY);
+      if (raw === null || raw === '') return DEFAULT_CLOZE_MODE;
+      return normalizeClozeDefault(raw);
     } catch (_e) {
-      return 'hidden';
+      return DEFAULT_CLOZE_MODE;
     }
   }
   let showTimerPref = loadShowTimerPref();
+  let clozeDefaultPref = loadClozeDefaultPref();
 
   const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
   const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
@@ -3999,10 +4133,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     let masterOutCtx = null;
     let cachedNoiseBuf = null;
     let cachedNoiseCtx = null;
-    let enabled = true;
-    let volume = 1.0;
-    let lastNonZeroVolume = 1.0;
-    let presets = normalizeSoundPresets(null);
+    const audioDefaults = (typeof PAGE_DEFAULTS !== 'undefined' && PAGE_DEFAULTS && typeof PAGE_DEFAULTS === 'object') ? PAGE_DEFAULTS : {};
+    let enabled = audioDefaults.sound !== false;
+    let volume = (typeof audioDefaults.sound_volume === 'number' && Number.isFinite(audioDefaults.sound_volume))
+      ? Math.min(MAX_VOLUME, Math.max(0, audioDefaults.sound_volume / 100))
+      : 1.0;
+    let lastNonZeroVolume = volume > 0 ? volume : 1.0;
+    if (volume <= 0) enabled = false;
+    let presets = normalizeSoundPresets(audioDefaults.sound_presets);
 
     function parseSavedVolume(raw) {
       const parsed = parseFloat(raw);
@@ -4021,6 +4159,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     try {
       const saved = localStorage.getItem(SOUND_KEY);
       if (saved === 'off') enabled = false;
+      else if (saved === 'on') enabled = true;
       const savedVol = localStorage.getItem(VOLUME_KEY);
       if (savedVol !== null && savedVol !== '') {
         const parsedVol = parseSavedVolume(savedVol);
@@ -4367,6 +4506,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       resetPresets,
       getPresets: () => ({ ...presets }),
       getVolume: () => (enabled ? volume : 0),
+      getRawVolumePct: () => Math.round(volume * 100),
+      isSoundOn: () => enabled,
       isEnabled: () => enabled && volume > 0,
     };
   })();
@@ -4499,6 +4640,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   // Wire default cloze display preference across all cards + persistence
   function applyClozeDefault(mode, persist = true) {
     const next = normalizeClozeDefault(mode);
+    clozeDefaultPref = next;
     if (persist) {
       try { localStorage.setItem(CLOZE_DEFAULT_KEY, next); } catch (_e) {}
     }
@@ -4522,7 +4664,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       applyClozeDefault(btn.dataset.clozeDefaultOption, true);
     });
   });
-  applyClozeDefault(loadClozeDefaultPref(), false);
+  applyClozeDefault(clozeDefaultPref, false);
 
   let soundPopoverPinned = false;
   let soundHoverTimer = null;
@@ -5188,7 +5330,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
   // Optional idle focus reminder (auto-pauses on exercise, unanswered quick_check, running SwipeTimer, review card, or hidden tab)
   const IdleFocusReminder = (() => {
-    let idleMinutes = 0;
+    const idleDefaults = (typeof PAGE_DEFAULTS !== 'undefined' && PAGE_DEFAULTS && typeof PAGE_DEFAULTS === 'object') ? PAGE_DEFAULTS : {};
+    let idleMinutes = normalizeIdleMinutes(idleDefaults.idle_remind_min);
     try {
       const saved = localStorage.getItem(IDLE_REMIND_KEY);
       if (saved !== null && saved !== '') idleMinutes = normalizeIdleMinutes(saved);
@@ -5524,6 +5667,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (prevBtn) prevBtn.disabled = currentIdx === 0;
     if (zenPrevBtn) zenPrevBtn.disabled = currentIdx === 0;
     if (zenNextBtn) zenNextBtn.disabled = currentIdx >= total - 1;
+    if (focusPrevBtn) focusPrevBtn.disabled = currentIdx === 0;
+    if (focusNextBtn) focusNextBtn.disabled = currentIdx >= total - 1;
     if (nextBtn) {
       if (currentIdx === 0 && total > 1) nextBtn.textContent = '开始刷卡 →';
       else if (currentIdx >= total - 1) nextBtn.textContent = '复制今日反馈';
@@ -6274,6 +6419,29 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       });
     }
 
+    if (typeof window.buildSwipePreferenceDiff === 'function') {
+      const audioState = {
+        enabled: typeof SwipeAudio.isSoundOn === 'function' ? SwipeAudio.isSoundOn() : SwipeAudio.isEnabled(),
+        volumePct: typeof SwipeAudio.getRawVolumePct === 'function' ? SwipeAudio.getRawVolumePct() : Math.round(SwipeAudio.getVolume() * 100),
+        presets: SwipeAudio.getPresets(),
+      };
+      const curPrefs = {
+        theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+        palette: typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest',
+        sound: audioState.enabled,
+        sound_volume: audioState.volumePct,
+        idle_remind_min: IdleFocusReminder.getMinutes(),
+        sound_presets: audioState.presets,
+        math_input_mode: preferredMath,
+        show_timer: showTimerPref,
+        cloze_default: clozeDefaultPref,
+      };
+      const diff = window.buildSwipePreferenceDiff(curPrefs);
+      if (diff && Array.isArray(diff.sectionLines) && diff.sectionLines.length) {
+        lines.push('', ...diff.sectionLines);
+      }
+    }
+
     copyText(lines.join('\n'), triggerBtn);
   }
   document.querySelectorAll('.day-copy-trigger').forEach(btn => {
@@ -6511,6 +6679,12 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         ev.preventDefault();
         playSfx('tap');
         closeAllDrawers();
+        return;
+      }
+      if (typeof isFallbackFullscreen !== 'undefined' && isFallbackFullscreen) {
+        ev.preventDefault();
+        playSfx('tap');
+        exitFullscreen();
       }
       return;
     }
@@ -6557,6 +6731,10 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       ev.preventDefault();
       playSfx('tap');
       setOverviewMode(!isOverview);
+    } else if ((ev.key === 'f' || ev.key === 'F') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      playSfx('tap');
+      toggleFullscreen();
     }
   });
 
@@ -6570,36 +6748,148 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     if (!isOverview && viewport.scrollLeft !== 0) viewport.scrollLeft = 0;
   });
 
-  // Mobile landscape immersive (Zen) mode controller
+  // Unified fullscreen controller (native Fullscreen API + graceful in-page focus fallback) + mobile landscape Zen mode
   const landscapeMq = window.matchMedia('__LANDSCAPE_COMPACT_MQ__');
-  const canZenFullscreen = Boolean(
+  const canNativeFullscreen = Boolean(
     (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
     (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)
   );
-  if (zenFsBtn && !canZenFullscreen) zenFsBtn.hidden = true;
   let userExitedZen = false;
+  let isFallbackFullscreen = false;
+  let forcedLandscapeZenByFallback = false;
+  let fsToastTimer = null;
+  let fsRequestSeq = 0;
+  const FS_NATIVE_TIMEOUT_MS = 350;
+
   function isZenFullscreen() {
     return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   }
+  function isAnyFullscreen() {
+    return isZenFullscreen() || isFallbackFullscreen;
+  }
+  function showFsToast(message) {
+    if (!fsFallbackToast) return;
+    fsFallbackToast.textContent = message;
+    fsFallbackToast.hidden = false;
+    if (fsToastTimer) clearTimeout(fsToastTimer);
+    fsToastTimer = setTimeout(() => {
+      fsToastTimer = null;
+      if (fsFallbackToast) fsFallbackToast.hidden = true;
+    }, 3000);
+  }
+  function hideFsToast() {
+    if (fsToastTimer) {
+      clearTimeout(fsToastTimer);
+      fsToastTimer = null;
+    }
+    if (fsFallbackToast) fsFallbackToast.hidden = true;
+  }
+  function enterFallbackFullscreen(reason) {
+    closeSettingsPopover();
+    closeTimerPopover();
+    closeSoundPopover();
+    isFallbackFullscreen = true;
+    document.documentElement.classList.add('swipe-focus-mode');
+    if (landscapeMq.matches && !document.documentElement.classList.contains('landscape-zen')) {
+      forcedLandscapeZenByFallback = true;
+      document.documentElement.classList.add('landscape-zen');
+    }
+    syncZenUi(true);
+    if (reason) showFsToast(reason);
+  }
+  function clearFallbackFullscreen() {
+    const wasFallback = isFallbackFullscreen;
+    isFallbackFullscreen = false;
+    document.documentElement.classList.remove('swipe-focus-mode');
+    hideFsToast();
+    if (forcedLandscapeZenByFallback) {
+      forcedLandscapeZenByFallback = false;
+      if (userExitedZen || !landscapeMq.matches) {
+        document.documentElement.classList.remove('landscape-zen');
+      }
+    }
+    return wasFallback;
+  }
   function syncZenUi(recenter = true) {
     const on = document.documentElement.classList.contains('landscape-zen');
+    const fs = isAnyFullscreen();
     if (zenToggleBtn) {
       zenToggleBtn.textContent = on ? '☰' : '收起';
       zenToggleBtn.setAttribute('aria-pressed', on ? 'false' : 'true');
       zenToggleBtn.setAttribute('title', on ? '展开工具栏' : '收起工具栏');
     }
     if (zenFsBtn) {
-      const fs = isZenFullscreen();
       zenFsBtn.textContent = fs ? '⤢' : '⛶';
       zenFsBtn.setAttribute('aria-pressed', fs ? 'true' : 'false');
       zenFsBtn.setAttribute('title', fs ? '退出全屏' : '进入全屏');
+    }
+    if (fsToggleBtn) {
+      fsToggleBtn.classList.toggle('active', fs);
+      fsToggleBtn.classList.toggle('is-fullscreen', fs);
+      fsToggleBtn.setAttribute('aria-pressed', fs ? 'true' : 'false');
+      fsToggleBtn.setAttribute('title', fs ? '退出全屏（快捷键 F 或 Esc）' : '进入全屏专注模式（快捷键 F）');
+      fsToggleBtn.setAttribute('aria-label', fs ? '退出全屏专注模式' : '进入全屏专注模式');
+    }
+    if (fsBtnLabel) {
+      fsBtnLabel.textContent = fs ? '退出全屏' : '全屏';
     }
     if (recenter) {
       requestAnimationFrame(() => { if (!isOverview) centerCard(currentIdx, false); });
     }
   }
+  async function enterFullscreen() {
+    if (isAnyFullscreen()) return;
+    if (!canNativeFullscreen) {
+      enterFallbackFullscreen('当前环境不支持系统全屏，已切换为页内沉浸模式（按 Esc 退出）');
+      return;
+    }
+    const seq = ++fsRequestSeq;
+    let fallbackTimer = null;
+    try {
+      const el = document.documentElement;
+      const req = el.requestFullscreen
+        ? el.requestFullscreen()
+        : (el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null);
+      if (req && typeof req.then === 'function') {
+        const timeoutPromise = new Promise(resolve => {
+          fallbackTimer = setTimeout(() => resolve('timeout'), FS_NATIVE_TIMEOUT_MS);
+        });
+        // Guard against embedded webviews / iframes where requestFullscreen never settles
+        await Promise.race([
+          req.then(() => 'resolved', () => 'rejected'),
+          timeoutPromise,
+        ]);
+      }
+      if (seq !== fsRequestSeq) return;
+      if (!isZenFullscreen()) {
+        enterFallbackFullscreen('当前环境受限，已切换为页内沉浸模式（按 Esc 退出）');
+      }
+    } catch (_err) {
+      if (seq === fsRequestSeq && !isZenFullscreen()) {
+        enterFallbackFullscreen('当前环境受限，已切换为页内沉浸模式（按 Esc 退出）');
+      }
+    } finally {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      syncZenUi(true);
+    }
+  }
+  async function exitFullscreen() {
+    fsRequestSeq += 1;
+    clearFallbackFullscreen();
+    if (isZenFullscreen()) {
+      try {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+      } catch (_err) {}
+    }
+    syncZenUi(true);
+  }
+  async function toggleFullscreen() {
+    if (isAnyFullscreen()) await exitFullscreen();
+    else await enterFullscreen();
+  }
   function applyZenForViewport(recenter = true) {
-    if (landscapeMq.matches && !userExitedZen) {
+    if (landscapeMq.matches && (!userExitedZen || isFallbackFullscreen)) {
       document.documentElement.classList.add('landscape-zen');
     } else if (!landscapeMq.matches) {
       document.documentElement.classList.remove('landscape-zen');
@@ -6621,6 +6911,21 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
     });
   }
+  if (focusPrevBtn) {
+    focusPrevBtn.addEventListener('click', ev => {
+      if (currentIdx > 0) goToCard(currentIdx - 1, true, ev);
+    });
+  }
+  if (focusNextBtn) {
+    focusNextBtn.addEventListener('click', ev => {
+      if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+    });
+  }
+  if (focusExitBtn) {
+    focusExitBtn.addEventListener('click', () => {
+      exitFullscreen();
+    });
+  }
   if (zenToggleBtn) {
     zenToggleBtn.addEventListener('click', () => {
       document.documentElement.classList.toggle('landscape-zen');
@@ -6628,24 +6933,30 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       syncZenUi(true);
     });
   }
-  if (zenFsBtn && canZenFullscreen) {
-    zenFsBtn.addEventListener('click', async () => {
-      try {
-        if (isZenFullscreen()) {
-          if (document.exitFullscreen) await document.exitFullscreen();
-          else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
-        } else {
-          const el = document.documentElement;
-          if (el.requestFullscreen) await el.requestFullscreen();
-          else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
-        }
-      } catch (_) {} finally {
-        syncZenUi(true);
-      }
+  if (zenFsBtn) {
+    zenFsBtn.addEventListener('click', () => {
+      toggleFullscreen();
     });
   }
-  document.addEventListener('fullscreenchange', () => syncZenUi(true));
-  document.addEventListener('webkitfullscreenchange', () => syncZenUi(true));
+  if (fsToggleBtn) {
+    fsToggleBtn.addEventListener('click', () => {
+      toggleFullscreen();
+    });
+  }
+  function handleNativeFullscreenChange() {
+    if (isZenFullscreen()) clearFallbackFullscreen();
+    syncZenUi(true);
+  }
+  document.addEventListener('fullscreenchange', handleNativeFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleNativeFullscreenChange);
+  window.SwipeFullscreen = {
+    isActive: isAnyFullscreen,
+    isNative: isZenFullscreen,
+    isFallback: () => isFallbackFullscreen,
+    enter: enterFullscreen,
+    exit: exitFullscreen,
+    toggle: toggleFullscreen,
+  };
   applyZenForViewport(false);
 
   // Initial render

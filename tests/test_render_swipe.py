@@ -2872,6 +2872,320 @@ console.log('OK');
             self.assertIsNotNone(proc)
             self.assertEqual(proc.returncode, 0, f"Issue #21 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
 
+    def test_issue_24_preferences_defaults_and_feedback_diff(self) -> None:
+        # 1. Normalization & safety guards
+        self.assertEqual(study._normalize_preferences(None), study.DEFAULT_PREFERENCES)
+        self.assertEqual(study._normalize_preferences("bad"), study.DEFAULT_PREFERENCES)
+        norm = study._normalize_preferences({
+            "theme": "dark",
+            "palette": "parchment",
+            "sound": "off",
+            "sound_volume": 240,
+            "idle_remind_min": 5,
+            "sound_presets": {"nav": "paper", "tap": "invalid", "idle": "radar"},
+            "math_input_mode": "latex",
+            "show_timer": "false",
+            "cloze_default": "revealed",
+            "unknown": "ignored",
+        })
+        self.assertEqual(norm["theme"], "dark")
+        self.assertEqual(norm["palette"], "parchment")
+        self.assertFalse(norm["sound"])
+        self.assertEqual(norm["sound_volume"], 200)
+        self.assertEqual(norm["idle_remind_min"], 5)
+        self.assertEqual(norm["sound_presets"], {"nav": "paper", "success": "default", "tap": "default", "idle": "radar"})
+        self.assertEqual(norm["math_input_mode"], "latex")
+        self.assertFalse(norm["show_timer"])
+        self.assertEqual(norm["cloze_default"], "revealed")
+        self.assertNotIn("unknown", norm)
+
+        zero_vol = study._normalize_preferences({"sound": True, "sound_volume": 0})
+        self.assertEqual(zero_vol["sound_volume"], 0)
+        self.assertFalse(zero_vol["sound"])
+
+        # 2. Rendered HTML embeds SWIPE_PAGE_DEFAULTS & wires preference init + feedback diff
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out_default = swipe.render_day_swipe_html(data)
+        check_inline_js(out_default)
+
+        custom_data = dict(data)
+        custom_data["preferences"] = {
+            "theme": "dark",
+            "palette": "mist",
+            "sound": False,
+            "sound_volume": 40,
+            "idle_remind_min": 10,
+            "sound_presets": {"nav": "marimba", "tap": "mech"},
+            "math_input_mode": "latex",
+            "show_timer": False,
+            "cloze_default": "revealed",
+        }
+        out_custom = swipe.render_day_swipe_html(custom_data)
+        check_inline_js(out_custom)
+        self.assertIn('"palette": "mist"', out_custom)
+        self.assertIn('"sound_volume": 40', out_custom)
+        self.assertIn('"math_input_mode": "latex"', out_custom)
+        self.assertIn("window.__SWIPE_INITIAL_THEME = initialTheme;", out_custom)
+        self.assertIn("else if (saved === 'on') enabled = true;", out_custom)
+        self.assertIn("window.buildSwipePreferenceDiff(curPrefs)", out_custom)
+        self.assertIn("getRawVolumePct: () => Math.round(volume * 100)", out_custom)
+        self.assertIn("isSoundOn: () => enabled", out_custom)
+
+        classic_out = study.build_html("day", custom_data)
+        check_inline_js(classic_out)
+        self.assertIn("window.buildSwipePreferenceDiff({", classic_out)
+        self.assertIn("keys: ['theme', 'palette', 'math_input_mode']", classic_out)
+
+        # Skill instructions document the closed loop
+        skill_md = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        daily_md = (ROOT / "references" / "daily-study.md").read_text(encoding="utf-8")
+        self.assertIn("【偏好设置变更（供下次生成默认沿用）】", skill_md)
+        self.assertIn("preferences", skill_md)
+        self.assertIn("【偏好设置变更（供下次生成默认沿用）】", daily_md)
+
+        # 3. Node runtime test of the extracted buildSwipePreferenceDiff logic
+        if shutil.which("node"):
+            fn_norm_pal = re.search(r"function normalizeSwipePalette\(palette\) \{[\s\S]*?\n    \}", out_default)
+            fn_diff = re.search(r"const SFX_CAT_LABELS = \{[\s\S]*?window\.buildSwipePreferenceDiff = function\(currentPrefs, options\) \{[\s\S]*?\n    \};", out_default)
+            self.assertIsNotNone(fn_norm_pal)
+            self.assertIsNotNone(fn_diff)
+
+            harness = "\n".join([
+                "const assert = require('assert');",
+                f"const SWIPE_PALETTES = {json.dumps(study._palette_js_meta(), ensure_ascii=False)};",
+                "const SWIPE_PALETTE_IDS = SWIPE_PALETTES.map(p => p.id);",
+                f"const window = {{ SWIPE_PALETTES, SWIPE_PAGE_DEFAULTS: {json.dumps(study.DEFAULT_PREFERENCES, ensure_ascii=False)}, __SWIPE_INITIAL_THEME: 'light' }};",
+                fn_norm_pal.group(0),
+                fn_diff.group(0),
+                "const basePrefs = {",
+                "  theme: 'light', palette: 'forest', sound: true, sound_volume: 100,",
+                "  idle_remind_min: 0, sound_presets: { nav: 'default', success: 'default', tap: 'default', idle: 'default' },",
+                "  math_input_mode: 'typst', show_timer: true, cloze_default: 'hidden',",
+                "};",
+                # Zero diff when unchanged
+                "let r = window.buildSwipePreferenceDiff(basePrefs);",
+                "assert.deepStrictEqual(r.lines, []);",
+                "assert.deepStrictEqual(r.sectionLines, []);",
+                "assert.deepStrictEqual(r.patch, {});",
+                # System dark OS with unset theme produces zero diff
+                "r = window.buildSwipePreferenceDiff({ ...basePrefs, theme: 'dark' }, { initialTheme: 'dark' });",
+                "assert.deepStrictEqual(r.lines, []);",
+                # Multiple changes emit Chinese summary + copy-ready JSON patch
+                "const modified = {",
+                "  theme: 'dark', palette: 'parchment', sound: true, sound_volume: 40,",
+                "  idle_remind_min: 5, sound_presets: { nav: 'paper', success: 'default', tap: 'mech', idle: 'default' },",
+                "  math_input_mode: 'latex', show_timer: false, cloze_default: 'revealed',",
+                "};",
+                "r = window.buildSwipePreferenceDiff(modified);",
+                "assert.strictEqual(r.sectionLines[0], '【偏好设置变更（供下次生成默认沿用）】');",
+                "assert.deepStrictEqual(r.patch, {",
+                "  theme: 'dark', palette: 'parchment', sound_volume: 40, idle_remind_min: 5,",
+                "  sound_presets: { nav: 'paper', tap: 'mech' }, math_input_mode: 'latex',",
+                "  show_timer: false, cloze_default: 'revealed',",
+                "});",
+                "const joined = r.sectionLines.join('\\n');",
+                "assert.match(joined, /明暗主题：深色/);",
+                "assert.match(joined, /护眼配色：暖杏羊皮纸/);",
+                "assert.match(joined, /音效音量：40%/);",
+                "assert.match(joined, /久未操作提醒：5 分钟/);",
+                "assert.match(joined, /翻页=纸张、按键=机械轴/);",
+                "assert.match(joined, /默认公式输入：LaTeX/);",
+                "assert.match(joined, /顶栏计时器：隐藏/);",
+                "assert.match(joined, /默认挖空显示：默认展开/);",
+                "assert.ok(r.sectionLines[r.sectionLines.length - 1].includes(JSON.stringify(r.patch)));",
+                # Muting alone keeps volume out of patch
+                "r = window.buildSwipePreferenceDiff({ ...basePrefs, sound: false });",
+                "assert.deepStrictEqual(r.patch, { sound: false });",
+                # Volume 0% emits combined muted + volume 0 once
+                "r = window.buildSwipePreferenceDiff({ ...basePrefs, sound: false, sound_volume: 0 });",
+                "assert.deepStrictEqual(r.patch, { sound: false, sound_volume: 0 });",
+                "assert.strictEqual(r.lines.length, 1);",
+                "assert.match(r.lines[0], /0% \\/ 静音/);",
+                # Next generated HTML with matching defaults emits zero diff
+                "r = window.buildSwipePreferenceDiff(modified, { baseDefaults: { ...basePrefs, ...modified } });",
+                "assert.deepStrictEqual(r.sectionLines, []);",
+                # Classic day subset keys filter out unsupported fields
+                "r = window.buildSwipePreferenceDiff(modified, { keys: ['theme', 'palette', 'math_input_mode'] });",
+                "assert.deepStrictEqual(r.patch, { theme: 'dark', palette: 'parchment', math_input_mode: 'latex' });",
+                "console.log('Issue #24 preference diff checks passed');",
+            ])
+            proc = run_node_script(harness, "prefs_issue24_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issue #24 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_25_fullscreen_button_and_fallback_mode(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        topbar = out.split('<header class="swipe-topbar">', 1)[1].split("</header>", 1)[0]
+        self.assertIn('id="fullscreen-toggle-btn"', topbar)
+        self.assertIn('aria-pressed="false"', topbar)
+        self.assertIn('class="fs-icon fs-icon-enter"', topbar)
+        self.assertIn('class="fs-icon fs-icon-exit"', topbar)
+        self.assertIn('id="fs-btn-label">全屏</span>', topbar)
+
+        for marker in (
+            'id="focus-exit-pill"',
+            'id="focus-prev-btn"',
+            'id="focus-next-btn"',
+            'id="focus-exit-btn"',
+            'id="fs-fallback-toast"',
+            "html.swipe-focus-mode body:not(.overview-mode)",
+            "html.swipe-focus-mode body:not(.overview-mode) .focus-exit-pill",
+            ".fs-btn-label { display: none; }",
+            "window.SwipeFullscreen = {",
+            "focusPrevBtn.disabled = currentIdx === 0",
+            "focusNextBtn.disabled = currentIdx >= total - 1",
+            "(ev.key === 'f' || ev.key === 'F') && !ev.ctrlKey && !ev.metaKey && !ev.altKey",
+            "isFallbackFullscreen",
+        ):
+            self.assertIn(marker, out, f"Missing Issue #25 marker: {marker}")
+
+        # Landscape button must stay visible even when native Fullscreen API is unavailable
+        self.assertNotIn("if (zenFsBtn && !canZenFullscreen) zenFsBtn.hidden = true;", out)
+
+        rm_all = "\n".join(
+            part.split("}\n}", 1)[0]
+            for part in out.split("@media (prefers-reduced-motion: reduce)")[1:]
+        )
+        self.assertIn(".fullscreen-toggle-btn", rm_all)
+
+        # Node runtime checks for native fullscreen + unsupported/rejected/silent fallback paths
+        if shutil.which("node"):
+            ctrl = re.search(
+                r"let userExitedZen = false;[\s\S]*?document\.addEventListener\('fullscreenchange'",
+                out,
+            )
+            self.assertIsNotNone(ctrl)
+            ctrl_body = ctrl.group(0).rsplit("document.addEventListener('fullscreenchange'", 1)[0]
+
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "function makeEl() {",
+                "  const classes = new Set();",
+                "  const attrs = {};",
+                "  const listeners = {};",
+                "  return {",
+                "    textContent: '', hidden: false, attrs, classes,",
+                "    classList: {",
+                "      add: c => classes.add(c),",
+                "      remove: c => classes.delete(c),",
+                "      contains: c => classes.has(c),",
+                "      toggle: (c, f) => { if (f === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); } else if (f) classes.add(c); else classes.delete(c); },",
+                "    },",
+                "    setAttribute: (k, v) => { attrs[k] = String(v); },",
+                "    addEventListener: (k, fn) => { listeners[k] = fn; },",
+                "  };",
+                "}",
+                "async function runScenario(opts) {",
+                "  const root = makeEl();",
+                "  const fsToggleBtn = makeEl();",
+                "  const fsBtnLabel = makeEl();",
+                "  const zenFsBtn = makeEl();",
+                "  const zenToggleBtn = makeEl();",
+                "  const zenPrevBtn = null, zenNextBtn = null, focusPrevBtn = null, focusNextBtn = null, focusExitBtn = null;",
+                "  const fsFallbackToast = makeEl(); fsFallbackToast.hidden = true;",
+                "  let closed = 0;",
+                "  const closeSettingsPopover = () => { closed += 1; };",
+                "  const closeTimerPopover = () => { closed += 1; };",
+                "  const closeSoundPopover = () => { closed += 1; };",
+                "  const isOverview = false, currentIdx = 0, total = 2;",
+                "  const centerCard = () => {};",
+                "  const requestAnimationFrame = fn => fn();",
+                "  const landscapeMq = { matches: Boolean(opts.landscape) };",
+                "  const canNativeFullscreen = Boolean(opts.canNative);",
+                "  const doc = {",
+                "    documentElement: root,",
+                "    fullscreenElement: null,",
+                "    webkitFullscreenElement: null,",
+                "    exitFullscreen: async () => { doc.fullscreenElement = null; },",
+                "  };",
+                "  root.requestFullscreen = opts.requestFn ? () => opts.requestFn(doc) : undefined;",
+                "  const document = doc;",
+                "  const window = {};",
+                ctrl_body,
+                "  await enterFullscreen();",
+                "  const afterEnter = {",
+                "    native: isZenFullscreen(),",
+                "    fallback: isFallbackFullscreen,",
+                "    any: isAnyFullscreen(),",
+                "    focusClass: root.classList.contains('swipe-focus-mode'),",
+                "    zenClass: root.classList.contains('landscape-zen'),",
+                "    toastHidden: fsFallbackToast.hidden,",
+                "    label: fsBtnLabel.textContent,",
+                "    pressed: fsToggleBtn.attrs['aria-pressed'],",
+                "    zenPressed: zenFsBtn.attrs['aria-pressed'],",
+                "    zenGlyph: zenFsBtn.textContent,",
+                "    closed,",
+                "  };",
+                "  await exitFullscreen();",
+                "  const afterExit = {",
+                "    any: isAnyFullscreen(),",
+                "    focusClass: root.classList.contains('swipe-focus-mode'),",
+                "    toastHidden: fsFallbackToast.hidden,",
+                "    label: fsBtnLabel.textContent,",
+                "    pressed: fsToggleBtn.attrs['aria-pressed'],",
+                "    zenPressed: zenFsBtn.attrs['aria-pressed'],",
+                "    zenGlyph: zenFsBtn.textContent,",
+                "  };",
+                "  return { afterEnter, afterExit };",
+                "}",
+                "(async () => {",
+                "  // Case 1: Unsupported native API (e.g. iOS Safari) -> fallback + toast + portrait supported",
+                "  let res = await runScenario({ canNative: false, landscape: false });",
+                "  assert.strictEqual(res.afterEnter.native, false);",
+                "  assert.strictEqual(res.afterEnter.fallback, true);",
+                "  assert.strictEqual(res.afterEnter.focusClass, true);",
+                "  assert.strictEqual(res.afterEnter.toastHidden, false);",
+                "  assert.strictEqual(res.afterEnter.label, '退出全屏');",
+                "  assert.strictEqual(res.afterEnter.pressed, 'true');",
+                "  assert.strictEqual(res.afterEnter.zenPressed, 'true');",
+                "  assert.strictEqual(res.afterEnter.zenGlyph, '⤢');",
+                "  assert.strictEqual(res.afterEnter.closed, 3);",
+                "  assert.strictEqual(res.afterExit.any, false);",
+                "  assert.strictEqual(res.afterExit.focusClass, false);",
+                "  assert.strictEqual(res.afterExit.toastHidden, true);",
+                "  assert.strictEqual(res.afterExit.label, '全屏');",
+                "  assert.strictEqual(res.afterExit.pressed, 'false');",
+                "  assert.strictEqual(res.afterExit.zenGlyph, '⛶');",
+                "  // Case 2: Native API throws/rejects (sandboxed iframe) -> graceful fallback",
+                "  res = await runScenario({ canNative: true, requestFn: async () => { throw new Error('NotAllowedError'); } });",
+                "  assert.strictEqual(res.afterEnter.fallback, true);",
+                "  assert.strictEqual(res.afterEnter.focusClass, true);",
+                "  assert.strictEqual(res.afterEnter.toastHidden, false);",
+                "  assert.strictEqual(res.afterExit.any, false);",
+                "  // Case 3: Native API resolves silently without entering fullscreen -> fallback",
+                "  res = await runScenario({ canNative: true, requestFn: async () => {} });",
+                "  assert.strictEqual(res.afterEnter.fallback, true);",
+                "  assert.strictEqual(res.afterEnter.toastHidden, false);",
+                "  // Case 4: Native API succeeds -> no fallback class, no fallback toast, synced labels",
+                "  res = await runScenario({ canNative: true, requestFn: async (d) => { d.fullscreenElement = d.documentElement; } });",
+                "  assert.strictEqual(res.afterEnter.native, true);",
+                "  assert.strictEqual(res.afterEnter.fallback, false);",
+                "  assert.strictEqual(res.afterEnter.focusClass, false);",
+                "  assert.strictEqual(res.afterEnter.toastHidden, true);",
+                "  assert.strictEqual(res.afterEnter.label, '退出全屏');",
+                "  assert.strictEqual(res.afterEnter.pressed, 'true');",
+                "  assert.strictEqual(res.afterExit.any, false);",
+                "  assert.strictEqual(res.afterExit.label, '全屏');",
+                "  assert.strictEqual(res.afterExit.pressed, 'false');",
+                "  // Case 5: Native API hangs indefinitely (embedded webview) -> timeout fallback + no hang",
+                "  res = await runScenario({ canNative: true, requestFn: () => new Promise(() => {}) });",
+                "  assert.strictEqual(res.afterEnter.native, false);",
+                "  assert.strictEqual(res.afterEnter.fallback, true);",
+                "  assert.strictEqual(res.afterEnter.focusClass, true);",
+                "  assert.strictEqual(res.afterEnter.toastHidden, false);",
+                "  assert.strictEqual(res.afterEnter.label, '退出全屏');",
+                "  assert.strictEqual(res.afterExit.any, false);",
+                "  assert.strictEqual(res.afterExit.focusClass, false);",
+                "  console.log('Issue #25 fullscreen controller checks passed');",
+                "})().catch(err => { console.error(err); process.exit(1); });",
+            ])
+            proc = run_node_script(harness, "fullscreen_issue25_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issue #25 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()
