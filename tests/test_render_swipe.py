@@ -17,6 +17,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_update  # noqa: E402
+import lint_study  # noqa: E402
 import render_study_html as study  # noqa: E402
 import render_swipe_day as swipe  # noqa: E402
 
@@ -933,12 +934,15 @@ console.log('SwipeAudio issue #12 checks passed');
         out = swipe.render_day_swipe_html(data)
         for marker in (
             'id="idle-reminder-row"',
-            'id="idle-opt-group"',
-            'role="group" aria-label="久未操作提醒时长"',
-            'data-idle-minutes="0"',
-            'data-idle-minutes="3"',
-            'data-idle-minutes="5"',
-            'data-idle-minutes="10"',
+            'id="idle-enable-switch"',
+            'id="idle-custom-controls"',
+            'id="idle-unit-group"',
+            'data-idle-unit="min"',
+            'data-idle-unit="sec"',
+            'id="idle-duration-slider"',
+            'id="idle-duration-input"',
+            'id="idle-duration-value"',
+            'id="idle-continuous-switch"',
             'id="idle-reminder-toast"',
             'id="idle-resume-btn"',
             'id="idle-disable-btn"',
@@ -947,20 +951,27 @@ console.log('SwipeAudio issue #12 checks passed');
             "left: 12px;",
             "width: fit-content;",
             "swipe-review:idle-remind-min",
-            "IDLE_REMIND_OPTIONS",
+            "swipe-review:idle-remind-sec",
+            "swipe-review:idle-remind-continuous",
+            "IDLE_CONTINUOUS_INTERVAL_MS",
             "MAX_IDLE_BEEPS",
+            "normalizeIdleSeconds",
             "normalizeIdleMinutes",
+            "formatIdleDuration",
             "shouldPauseIdleReminder",
             "syncCardContext",
             "idleRemind",
             "visibilitychange",
-            "has-idle-remind",
             "if (ev.key !== 'Escape') {",
             "onTimerRunningChangeForIdle",
             "onIdleContextChange",
+            "onIdleUserAction",
             "if (typeof onIdleContextChange === 'function') onIdleContextChange();",
         ):
             self.assertIn(marker, out, f"Missing idle focus reminder marker: {marker}")
+
+        # Issue #29: no persistent dot badge class on settings button
+        self.assertNotIn("has-idle-remind", out)
 
         # Popover styling preserves #12 volume boost slider and reduced-motion rules
         self.assertIn('id="sound-volume-slider"', out)
@@ -971,33 +982,49 @@ console.log('SwipeAudio issue #12 checks passed');
             for part in out.split("@media (prefers-reduced-motion: reduce)")[1:]
         ]
         rm_all = "\n".join(rm_chunks)
-        for sel in (".idle-opt-btn", ".sfx-preset-btn", ".sound-style-summary", ".idle-toast-btn"):
+        for sel in (".idle-custom-controls", ".idle-unit-btn", ".sfx-preset-btn", ".sound-style-summary", ".idle-toast-btn", ".idle-reminder-toast.is-ringing"):
             self.assertIn(sel, rm_all, f"Missing reduced-motion transition reset for {sel}")
 
         # Node runtime behavior checks for pure helpers when node is available
         if shutil.which("node"):
+            fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
             fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
             fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
+            self.assertIsNotNone(fn_sec)
             self.assertIsNotNone(fn_min)
+            self.assertIsNotNone(fn_fmt)
             self.assertIsNotNone(fn_pause)
             harness = f"""
 const assert = require('assert');
-const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
+const IDLE_MIN_SEC = 10;
+const IDLE_MAX_SEC = 3600;
+{fn_sec.group(0)}
 {fn_min.group(0)}
+{fn_fmt.group(0)}
 {fn_pause.group(0)}
 
+assert.strictEqual(normalizeIdleSeconds('45'), 45);
+assert.strictEqual(normalizeIdleSeconds(3), 10);
+assert.strictEqual(normalizeIdleSeconds(9999), 3600);
+assert.strictEqual(normalizeIdleSeconds('bad'), 0);
+assert.strictEqual(normalizeIdleSeconds(0), 0);
 assert.strictEqual(normalizeIdleMinutes('3'), 3);
-assert.strictEqual(normalizeIdleMinutes(10), 10);
-assert.strictEqual(normalizeIdleMinutes(7), 0);
+assert.strictEqual(normalizeIdleMinutes(7), 7);
+assert.strictEqual(normalizeIdleMinutes(0.5), 0.5);
 assert.strictEqual(normalizeIdleMinutes('bad'), 0);
+assert.strictEqual(formatIdleDuration(0), '关');
+assert.strictEqual(formatIdleDuration(45), '45 秒');
+assert.strictEqual(formatIdleDuration(180), '3 分钟');
+assert.strictEqual(formatIdleDuration(95), '1 分 35 秒');
 
 // Paused when off, hidden, running timer, review, exercise, or unanswered quick_check
 assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 0, hidden: false, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: true, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: true, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'review', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'exercise', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'quick_check', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: true, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: true, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'review', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'exercise', quizAnswered: false }}), true);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'quick_check', quizAnswered: false }}), true);
 
 // Overview mode ignores single-card kind/quizAnswered, still pauses for off/hidden/timerRunning
 assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: true, cardKind: 'review', quizAnswered: false }}), false);
@@ -1008,7 +1035,7 @@ assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: true, time
 assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: true, isOverview: true, cardKind: 'concept', quizAnswered: false }}), true);
 
 // Active on concept card and answered quick_check card when visible and timer not running
-assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), false);
 assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 3, hidden: false, timerRunning: false, isOverview: false, cardKind: 'quick_check', quizAnswered: true }}), false);
 console.log('OK');
 """
@@ -1026,12 +1053,16 @@ console.log('OK');
         if not shutil.which("node"):
             self.skipTest("node is not installed")
 
+        fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
         fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
+        fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
         fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
         iife_idle = re.search(r"const IdleFocusReminder = \(\(\) => \{[\s\S]*?\n  \}\)\(\);", out)
         fn_overview = re.search(r"function setOverviewMode\(enabled\) \{[\s\S]*?\n  \}", out)
         esc_block = re.search(r"if \(ev\.key === 'Escape'\) \{[\s\S]*?\n    \}", out)
+        self.assertIsNotNone(fn_sec)
         self.assertIsNotNone(fn_min)
+        self.assertIsNotNone(fn_fmt)
         self.assertIsNotNone(fn_pause)
         self.assertIsNotNone(iife_idle)
         self.assertIsNotNone(fn_overview)
@@ -1044,7 +1075,13 @@ console.log('OK');
             r"""
 const assert = require('assert');
 const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
-const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
+const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';
+const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';
+const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';
+const IDLE_MIN_SEC = 10;
+const IDLE_MAX_SEC = 3600;
+const IDLE_DEFAULT_ACTIVE_SEC = 180;
+const IDLE_CONTINUOUS_INTERVAL_MS = 2400;
 const MAX_IDLE_BEEPS = 2;
 
 let fakeNow = 1000;
@@ -1103,11 +1140,17 @@ const makeBtn = (extra = {}) => ({
 });
 const soundToggleBtn = makeBtn(); soundToggleBtn.classList._s = soundToggleBtn.classes;
 soundToggleBtn.setAttribute('title', '音效音量 100%（点击调节）');
-const opt0 = makeBtn({ dataset: { idleMinutes: '0' } }); opt0.classList._s = opt0.classes;
-const opt3 = makeBtn({ dataset: { idleMinutes: '3' } }); opt3.classList._s = opt3.classes;
-const idleOptBtns = [opt0, opt3];
-const idleReminderToast = { hidden: true, contains: () => false };
+const idleEnableSwitch = makeBtn(); idleEnableSwitch.classList._s = idleEnableSwitch.classes;
+const idleCustomControls = makeBtn(); idleCustomControls.classList._s = idleCustomControls.classes;
+const idleUnitBtns = [];
+const idleDurationSlider = { min: '1', max: '60', step: '1', value: '3' };
+const idleDurationInput = { min: '1', max: '60', step: '1', value: '3' };
+const idleDurationValue = { textContent: '' };
+const idleContinuousSwitch = makeBtn(); idleContinuousSwitch.classList._s = idleContinuousSwitch.classes;
+const idleReminderToast = { hidden: true, classes: new Set(), classList: { toggle(n, f) { if (f) this._s.add(n); else this._s.delete(n); }, remove(n) { this._s.delete(n); } }, contains: () => false };
+idleReminderToast.classList._s = idleReminderToast.classes;
 const idleReminderMsg = { textContent: '' };
+const idleResumeBtn = { textContent: '继续学习' };
 const overviewBtn = makeBtn(); overviewBtn.classList._s = overviewBtn.classes;
 
 const plays = [];
@@ -1133,10 +1176,15 @@ const centerCard = () => {};
 let onSoundButtonSync = null;
 let onTimerRunningChangeForIdle = null;
 let onIdleContextChange = null;
+let onIdleUserAction = null;
 let lastTimerRunningForIdle = false;
 
 """
+            + fn_sec.group(0)
+            + "\n"
             + fn_min.group(0)
+            + "\n"
+            + fn_fmt.group(0)
             + "\n"
             + fn_pause.group(0)
             + "\n"
@@ -1146,13 +1194,13 @@ let lastTimerRunningForIdle = false;
             + r"""
 
 // 1. Base sound title updates cleanly without regex stripping
-assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 100%（点击调节） · 久未操作提醒 3 分钟');
+assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 100%（点击调节） · 走神提醒 3 分钟');
 onSoundButtonSync('音效音量 150%（增益）（点击调节）');
-assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 久未操作提醒 3 分钟');
+assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 走神提醒 3 分钟');
 IdleFocusReminder.setMinutes(0, false);
 assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节）');
 IdleFocusReminder.setMinutes(3, false);
-assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 久未操作提醒 3 分钟');
+assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 走神提醒 3 分钟');
 
 // 2. visibilitychange after 1st beep resumes cleanly for 2nd beep and caps at MAX_IDLE_BEEPS = 2
 plays.length = 0;
@@ -2822,9 +2870,11 @@ console.log('OK');
         topbar = swipe_html.split('<header class="swipe-topbar">', 1)[1].split("</header>", 1)[0]
         brand_span = topbar.split('<span class="topbar-brand">', 1)[1].split("</span></span>", 1)[0]
         self.assertIn("sr-brand-icon", brand_span)
-        settings_pop = topbar.split('id="settings-popover"', 1)[1]
-        self.assertIn('id="settings-about-btn"', settings_pop)
-        self.assertIn(f"v{ver}", settings_pop)
+        # Issue #28: About button sits in the outer topbar, outside #settings-popover
+        settings_pop = topbar.split('id="settings-popover"', 1)[1].split('id="topbar-about-btn"', 1)[0]
+        self.assertNotIn('id="settings-about-btn"', settings_pop)
+        self.assertIn('id="topbar-about-btn"', topbar)
+        self.assertIn(f"v{ver}", topbar.split('id="topbar-about-btn"', 1)[1])
         self.assertIn("isSwipeAboutOpen", swipe_html)
 
         rm_all = "\n".join(
@@ -2832,18 +2882,19 @@ console.log('OK');
             for part in swipe_html.split("@media (prefers-reduced-motion: reduce)")[1:]
         )
         for sel in (
-            ".settings-about-btn",
+            ".about-topbar-btn",
             ".about-toggle-btn",
             ".about-modal-backdrop",
             ".about-modal",
             ".about-modal-close",
             ".about-action-btn",
+            ".about-issue-recopy-btn",
         ):
             self.assertIn(sel, rm_all, f"Missing reduced-motion reset for {sel}")
 
         if shutil.which("node"):
             about_fn = re.search(
-                r"const aboutModal = document\.getElementById\('about-modal'\);[\s\S]*?if \(aboutCopyEnvBtn\) \{[\s\S]*?\n      \}",
+                r"const aboutModal = document\.getElementById\('about-modal'\);[\s\S]*?if \(aboutRecopyIssueBtn\) \{[\s\S]*?\n      \}",
                 swipe_html,
             )
             esc_snippet = re.search(
@@ -2862,16 +2913,29 @@ console.log('OK');
                 "const mockAboutModal = { hidden: true, querySelector: sel => sel === '[data-about-close]' ? closeBtn : null };",
                 "const mockAboutBackdrop = { hidden: true, addEventListener(t, fn) { listeners.backdrop = fn; } };",
                 "const mockAboutCopyBtn = { addEventListener(t, fn) { listeners.copy = fn; } };",
+                "const mockAboutCopyIssueBtn = { addEventListener(t, fn) { listeners.copyIssue = fn; } };",
+                "const mockAboutIssuePreview = { hidden: true, scrollIntoView() {} };",
+                "const mockAboutIssueTextarea = { value: '' };",
+                "const mockAboutRecopyIssueBtn = { addEventListener(t, fn) { listeners.recopyIssue = fn; } };",
                 "const document = {",
                 "  activeElement: triggerBtn,",
                 "  documentElement: { dataset: { theme: 'dark', palette: 'mist' } },",
-                "  getElementById: id => ({ 'about-modal': mockAboutModal, 'about-modal-backdrop': mockAboutBackdrop, 'about-copy-env-btn': mockAboutCopyBtn }[id] || null),",
+                "  getElementById: id => ({",
+                "    'about-modal': mockAboutModal,",
+                "    'about-modal-backdrop': mockAboutBackdrop,",
+                "    'about-copy-env-btn': mockAboutCopyBtn,",
+                "    'about-copy-issue-prompt-btn': mockAboutCopyIssueBtn,",
+                "    'about-issue-preview': mockAboutIssuePreview,",
+                "    'about-issue-prompt-textarea': mockAboutIssueTextarea,",
+                "    'about-recopy-issue-prompt-btn': mockAboutRecopyIssueBtn,",
+                "  }[id] || null),",
                 "  querySelectorAll: () => [],",
                 "  addEventListener(t, fn) { listeners[t] = fn; },",
                 "};",
                 "const window = {",
-                "  SWIPE_META: { version: '1.0.0', docKind: 'day-swipe', docKindLabel: '每日卡片流课程' },",
+                "  SWIPE_META: { version: '1.1.0', docKind: 'day-swipe', docKindLabel: '每日卡片流课程', repoUrl: 'https://github.com/MinzeKoi/Swipe-Review' },",
                 "  getSwipePalette: () => 'mist',",
+                "  getSwipeCurrentCardContext: () => ({ index: 4, total: 14, kind: '例题', title: '例题 1：分界点处的双侧极限' }),",
                 "  innerWidth: 1280, innerHeight: 800,",
                 "};",
                 "const navigator = { language: 'zh-CN', userAgent: 'TestBrowser/1.0' };",
@@ -2887,7 +2951,7 @@ console.log('OK');
                 "assert.strictEqual(focused, 'closeBtn');",
                 "assert.strictEqual(window.isSwipeAboutOpen(), true);",
                 "listeners.copy({ stopPropagation() {} });",
-                "assert.ok(copied.includes('v1.0.0'));",
+                "assert.ok(copied.includes('v1.1.0'));",
                 "assert.ok(copied.includes('每日卡片流课程'));",
                 "assert.ok(copied.includes('dark / mist'));",
                 "assert.ok(copied.includes('file:'));",
@@ -3217,6 +3281,354 @@ console.log('OK');
             proc = run_node_script(harness, "fullscreen_issue25_check.js")
             self.assertIsNotNone(proc)
             self.assertEqual(proc.returncode, 0, f"Issue #25 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_27_static_math_and_layout_linter(self) -> None:
+        # 1. Cross-nested cloze/math (exact Issue #27 case) detected and auto-fixed
+        broken = {
+            "kind": "day",
+            "title": "测试课程",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "单元 1",
+                    "explanation": [
+                        {
+                            "title": "交叉嵌套",
+                            "board": [
+                                {"label": "条件", "content": r"一般 ==$\vec{F}_{\text{合}} \neq \vec{0}==$ 且 $==x+1$==。"},
+                                {"label": "块级", "content": r"==$$\frac{1}{2}==$$"},
+                            ],
+                            "dialogue": [
+                                {"role": "teacher", "text": "第一句", "cta": "错放末尾"},
+                            ],
+                        }
+                    ],
+                    "quick_checks": [
+                        {"id": "QC1", "title": "越界答案", "prompt": "选哪个？", "options": ["A", "B"], "answer": 5}
+                    ],
+                    "widgets": [
+                        {
+                            "title": "溢出 SVG",
+                            "html": "<svg viewBox='0 0 200 100'><text x='230' y='50'>溢出</text></svg>",
+                        }
+                    ],
+                }
+            ],
+        }
+        issues = lint_study.lint_json_data(broken)
+        rules = {i.rule for i in issues}
+        self.assertIn("cloze-math-cross-nesting", rules)
+        self.assertIn("dialogue-cta-alignment", rules)
+        self.assertIn("quick-check-answer-range", rules)
+        self.assertIn("svg-text-overflow", rules)
+
+        # Rendered broken HTML also catches split cloze/math and leaked LaTeX
+        broken_html = swipe.render_day_swipe_html(broken)
+        html_issues = lint_study.lint_html(broken_html)
+        html_rules = {i.rule for i in html_issues}
+        self.assertTrue("html-cloze-math-split" in html_rules or "html-leaked-latex" in html_rules, html_rules)
+
+        # Auto-fix repairs cross-nested cloze/math cleanly
+        fixed, applied = lint_study.fix_json_data(broken)
+        self.assertTrue(applied)
+        fixed_content = fixed["units"][0]["explanation"][0]["board"][0]["content"]
+        self.assertEqual(fixed_content, r"一般 ==$\vec{F}_{\text{合}} \neq \vec{0}$== 且 ==$x+1$==。")
+        self.assertEqual(fixed["units"][0]["explanation"][0]["board"][1]["content"], r"$$==\frac{1}{2}==$$")
+        fixed_html = swipe.render_day_swipe_html(fixed)
+        self.assertEqual(
+            [i for i in lint_study.lint_html(fixed_html) if i.severity == "error"],
+            [],
+        )
+
+        # 2. Lost LaTeX control characters, unbalanced delimiters, and broken math syntax
+        escaped_bad = {"title": "t", "body": "公式 $\x09ext{合} + \x0crac{1}{2} + \x0bec{F}$"}
+        esc_issues = lint_study.lint_json_data(escaped_bad)
+        self.assertIn("escaped-latex-control-char", {i.rule for i in esc_issues})
+        esc_fixed, _ = lint_study.fix_json_data(escaped_bad)
+        self.assertEqual(esc_fixed["body"], r"公式 $\text{合} + \frac{1}{2} + \vec{F}$")
+
+        unbal = {"body": r"落单公式 $x + 1 与 \begin{cases} a"}
+        self.assertIn("unbalanced-math-delimiter", {i.rule for i in lint_study.lint_json_data(unbal)})
+
+        bad_math = {"body": r"错误公式 $\frac{1}{2} + \begin{cases} x$ 与 $\left(x+1$"}
+        self.assertIn("math-syntax-error", {i.rule for i in lint_study.lint_json_data(bad_math)})
+
+        # 3. HTML leaked ** bold & invalid context JSON
+        leaked_html = "<html><body><p>残留 **粗体** 文字</p><script type='application/json' id='deck-context-data'>{bad</script></body></html>"
+        leak_rules = {i.rule for i in lint_study.lint_html(leaked_html)}
+        self.assertIn("html-leaked-markdown-bold", leak_rules)
+        self.assertIn("html-context-json-invalid", leak_rules)
+
+        # 4. Example files and all 4 SCHEMAS + rendered HTMLs pass lint with 0 errors
+        for ex_name in ("day-lesson.json", "day-lesson-humanities.json"):
+            ex_data = json.loads((ROOT / "examples" / ex_name).read_text(encoding="utf-8"))
+            self.assertEqual(lint_study.lint_json_data(ex_data), [], f"{ex_name} JSON lint issues")
+            ex_html = swipe.render_day_swipe_html(ex_data)
+            self.assertEqual(lint_study.lint_html(ex_html), [], f"{ex_name} HTML lint issues")
+        for kind in ("knowledge", "plan", "day", "errors"):
+            s_out = study.build_html(kind, study.SCHEMAS[kind])
+            self.assertEqual(
+                [i for i in lint_study.lint_html(s_out) if i.severity == "error"],
+                [],
+                f"Schema {kind} HTML has lint errors",
+            )
+
+        # 5. CLI rejects broken JSON and succeeds with --auto-fix
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / "broken.json"
+            out_file = tmp_path / "out.html"
+            src.write_text(json.dumps({
+                "kind": "day",
+                "title": "CLI 测试",
+                "units": [{"id": "U1", "title": "U1", "explanation": [{"title": "T", "board": [{"label": "L", "content": r"==$x=1==$"}]}]}],
+            }, ensure_ascii=False), encoding="utf-8")
+            fail_proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "render_swipe_day.py"), str(src), str(out_file)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(fail_proc.returncode, 0)
+            self.assertFalse(out_file.exists())
+            ok_proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "render_swipe_day.py"), str(src), str(out_file), "--auto-fix"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
+            self.assertTrue(out_file.exists())
+
+    def test_issue_28_outer_about_and_agent_issue_prompt(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        topbar = out.split('<header class="swipe-topbar">', 1)[1].split("</header>", 1)[0]
+        settings_pop = topbar.split('id="settings-popover"', 1)[1].split('id="topbar-about-btn"', 1)[0]
+        self.assertIn('id="topbar-about-btn"', topbar)
+        self.assertNotIn('id="settings-about-btn"', settings_pop)
+        self.assertIn('id="about-copy-issue-prompt-btn"', out)
+        self.assertIn("复制报告 Bug 或功能建议的提示词", out)
+        self.assertIn('id="about-issue-preview"', out)
+        self.assertIn('id="about-issue-prompt-textarea"', out)
+        self.assertIn('id="about-recopy-issue-prompt-btn"', out)
+        self.assertNotIn(">提交 Issue</a>", out)
+        self.assertIn("window.getSwipeCurrentCardContext", out)
+        self.assertIn("window.buildSwipeIssuePrompt", out)
+
+        if shutil.which("node"):
+            about_fn = re.search(
+                r"const aboutModal = document\.getElementById\('about-modal'\);[\s\S]*?if \(aboutRecopyIssueBtn\) \{[\s\S]*?\n      \}",
+                out,
+            )
+            self.assertIsNotNone(about_fn)
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "const listeners = {};",
+                "let copied = '';",
+                "const mockAboutModal = { hidden: true, querySelector: () => null };",
+                "const mockAboutBackdrop = { hidden: true, addEventListener() {} };",
+                "const mockAboutCopyIssueBtn = { addEventListener(t, fn) { listeners.copyIssue = fn; } };",
+                "const mockAboutIssuePreview = { hidden: true, scrollIntoView() {} };",
+                "const mockAboutIssueTextarea = { value: '' };",
+                "const mockAboutRecopyIssueBtn = { addEventListener(t, fn) { listeners.recopy = fn; } };",
+                "const document = {",
+                "  activeElement: null,",
+                "  documentElement: { dataset: { theme: 'light', palette: 'forest' } },",
+                "  getElementById: id => ({",
+                "    'about-modal': mockAboutModal,",
+                "    'about-modal-backdrop': mockAboutBackdrop,",
+                "    'about-copy-issue-prompt-btn': mockAboutCopyIssueBtn,",
+                "    'about-issue-preview': mockAboutIssuePreview,",
+                "    'about-issue-prompt-textarea': mockAboutIssueTextarea,",
+                "    'about-recopy-issue-prompt-btn': mockAboutRecopyIssueBtn,",
+                "  }[id] || null),",
+                "  querySelectorAll: () => [],",
+                "  addEventListener() {},",
+                "};",
+                "const window = {",
+                f"  SWIPE_META: {{ version: '{study.SKILL_VERSION}', docKind: 'day-swipe', docKindLabel: '每日卡片流课程', repoUrl: 'https://github.com/MinzeKoi/Swipe-Review' }},",
+                "  getSwipePalette: () => 'forest',",
+                "  getSwipeCurrentCardContext: () => ({ index: 7, total: 14, kind: '例题', title: '例题 1：分界点处的双侧极限' }),",
+                "  innerWidth: 1440, innerHeight: 900,",
+                "};",
+                "const navigator = { language: 'zh-CN', userAgent: 'TestAgent/1.0' };",
+                "const location = { protocol: 'file:', href: 'file:///home/secret-user/private.html' };",
+                "const closePalettePopovers = () => {};",
+                "const copyText = txt => { copied = txt; };",
+                about_fn.group(0),
+                "listeners.copyIssue({ stopPropagation() {} });",
+                "assert.strictEqual(mockAboutIssuePreview.hidden, false);",
+                "assert.strictEqual(mockAboutIssueTextarea.value, copied);",
+                "assert.ok(copied.startsWith('【请在此处补充你的 Bug 现象或功能建议'));",
+                "assert.ok(copied.includes('截图'));",
+                "assert.ok(copied.includes('https://github.com/MinzeKoi/Swipe-Review'));",
+                f"assert.ok(copied.includes('v{study.SKILL_VERSION}'));",
+                "assert.ok(copied.includes('第 7/14 张｜例题 1：分界点处的双侧极限'));",
+                "assert.ok(copied.includes('`bug`') && copied.includes('`enhancement`'));",
+                "assert.ok(!copied.includes('secret-user'));",
+                # User edit preserved on recopy
+                "mockAboutIssueTextarea.value = '用户补充内容\\n' + copied;",
+                "listeners.recopy({ stopPropagation() {} });",
+                "assert.ok(copied.startsWith('用户补充内容'));",
+                # Closing hides preview so next open refreshes context
+                "mockAboutModal.hidden = false; window.closeSwipeAbout();",
+                "assert.strictEqual(mockAboutIssuePreview.hidden, true);",
+                "console.log('Issue #28 outer about & issue prompt checks passed');",
+            ])
+            proc = run_node_script(harness, "issue28_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issue #28 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_issue_29_no_settings_badge_dot(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        self.assertNotIn("has-idle-remind", out)
+        self.assertNotIn(".settings-toggle-btn.has-idle-remind::after", out)
+
+    def test_issue_30_and_31_skill_guidelines_and_example_upgrades(self) -> None:
+        skill_md = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        daily_md = (ROOT / "references" / "daily-study.md").read_text(encoding="utf-8")
+        export_md = (ROOT / "references" / "html-export.md").read_text(encoding="utf-8")
+        # Issue #30: linked trend chart & SVG anti-overlap guidelines
+        self.assertIn("实时联动趋势", skill_md)
+        self.assertIn("示意图 + 实时联动趋势图", daily_md)
+        self.assertIn("viewBox", daily_md)
+        self.assertIn("实时联动趋势", export_md)
+        # Issue #31: mandatory diagrams on graphical examples
+        self.assertIn("必须绘制清晰的主题自适应内联 SVG 示意图", skill_md)
+        self.assertIn("图形相关例题必须配图", daily_md)
+        self.assertIn("solution_diagram", daily_md)
+        self.assertIn("必须配图", export_md)
+
+        # Example lesson upgraded: E1 has diagram + widget has synced guide lines
+        ex = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        e1 = ex["units"][0]["examples"][0]
+        self.assertIn("diagram", e1)
+        self.assertTrue(e1["diagram"].get("default_open"))
+        self.assertIn("<svg", e1["diagram"]["svg"])
+        widget_html = ex["units"][0]["widgets"][0]["html"]
+        self.assertIn("id='w-guide-v'", widget_html)
+        self.assertIn("id='w-guide-h'", widget_html)
+        self.assertIn("id='w-pt-label'", widget_html)
+        self.assertEqual(lint_study.lint_json_data(ex), [])
+
+    def test_issue_32_custom_idle_duration_and_continuous_ringing(self) -> None:
+        # 1. Python _normalize_preferences supports custom duration (min/sec) & continuous ringing
+        norm_min = study._normalize_preferences({"idle_remind_min": 7, "idle_remind_continuous": True})
+        self.assertEqual(norm_min["idle_remind_min"], 7)
+        self.assertEqual(norm_min["idle_remind_sec"], 420)
+        self.assertTrue(norm_min["idle_remind_continuous"])
+
+        norm_frac = study._normalize_preferences({"idle_remind_min": 0.5})
+        self.assertEqual(norm_frac["idle_remind_sec"], 30)
+        self.assertEqual(norm_frac["idle_remind_min"], 0.5)
+
+        norm_sec = study._normalize_preferences({"idle_remind_sec": 45, "idle_remind_min": 5, "idle_remind_continuous": "on"})
+        self.assertEqual(norm_sec["idle_remind_sec"], 45)
+        self.assertTrue(norm_sec["idle_remind_continuous"])
+
+        norm_low = study._normalize_preferences({"idle_remind_sec": 2})
+        self.assertEqual(norm_low["idle_remind_sec"], 10)
+        norm_high = study._normalize_preferences({"idle_remind_sec": 9999})
+        self.assertEqual(norm_high["idle_remind_sec"], 3600)
+
+        # 2. Node runtime checks: preference diff + continuous ringing stop-on-interaction
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+        if shutil.which("node"):
+            fn_norm_pal = re.search(r"function normalizeSwipePalette\(palette\) \{[\s\S]*?\n    \}", out)
+            fn_diff = re.search(r"const SFX_CAT_LABELS = \{[\s\S]*?window\.buildSwipePreferenceDiff = function\(currentPrefs, options\) \{[\s\S]*?\n    \};", out)
+            fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
+            fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
+            iife_idle = re.search(r"const IdleFocusReminder = \(\(\) => \{[\s\S]*?\n  \}\)\(\);", out)
+            self.assertTrue(all([fn_norm_pal, fn_diff, fn_sec, fn_min, fn_fmt, fn_pause, iife_idle]))
+
+            harness = "\n".join([
+                "const assert = require('assert');",
+                f"const SWIPE_PALETTES = {json.dumps(study._palette_js_meta(), ensure_ascii=False)};",
+                "const SWIPE_PALETTE_IDS = SWIPE_PALETTES.map(p => p.id);",
+                f"const window = {{ SWIPE_PALETTES, SWIPE_PAGE_DEFAULTS: {json.dumps(study.DEFAULT_PREFERENCES, ensure_ascii=False)}, __SWIPE_INITIAL_THEME: 'light' }};",
+                fn_norm_pal.group(0),
+                fn_diff.group(0),
+                # Diff emits idle_remind_min for exact minutes, idle_remind_sec for custom seconds, and continuous flag
+                "let r = window.buildSwipePreferenceDiff({ idle_remind_sec: 420, idle_remind_min: 7, idle_remind_continuous: true });",
+                "assert.deepStrictEqual(r.patch, { idle_remind_min: 7, idle_remind_continuous: true });",
+                "r = window.buildSwipePreferenceDiff({ idle_remind_sec: 45, idle_remind_continuous: false });",
+                "assert.deepStrictEqual(r.patch, { idle_remind_sec: 45 });",
+                # Continuous ringing runtime loop + stop on user interaction
+                "const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';",
+                "const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';",
+                "const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';",
+                "const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';",
+                "const IDLE_MIN_SEC = 10; const IDLE_MAX_SEC = 3600; const IDLE_DEFAULT_ACTIVE_SEC = 180;",
+                "const IDLE_CONTINUOUS_INTERVAL_MS = 2400; const MAX_IDLE_BEEPS = 2;",
+                "let nextTimerId = 1; const scheduled = new Map();",
+                "const setTimeout = (fn, ms) => { const id = nextTimerId++; scheduled.set(id, { fn, ms }); return id; };",
+                "const clearTimeout = id => scheduled.delete(id);",
+                "const fireNext = () => { const e = scheduled.entries().next(); if (e.done) return null; const [id, v] = e.value; scheduled.delete(id); v.fn(); return v.ms; };",
+                "const storage = {};",
+                "const localStorage = { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } };",
+                "const listeners = new Map();",
+                "const document = { hidden: false, addEventListener(t, fn) { if (!listeners.has(t)) listeners.set(t, []); listeners.get(t).push(fn); } };",
+                "const dispatch = (t, ev = {}) => (listeners.get(t) || []).forEach(fn => fn(ev));",
+                "const makeCls = () => ({ _s: new Set(), toggle(n, f) { if (f) this._s.add(n); else this._s.delete(n); }, remove(n) { this._s.delete(n); } });",
+                "const idleEnableSwitch = { attrs: {}, classList: makeCls(), setAttribute(k, v) { this.attrs[k] = v; } };",
+                "const idleCustomControls = { classList: makeCls() };",
+                "const idleUnitBtns = [];",
+                "const idleDurationSlider = {}; const idleDurationInput = {}; const idleDurationValue = { textContent: '' };",
+                "const idleContinuousSwitch = { attrs: {}, classList: makeCls(), setAttribute(k, v) { this.attrs[k] = v; } };",
+                "const idleReminderToast = { hidden: true, classList: makeCls(), contains: () => false };",
+                "const idleReminderMsg = { textContent: '' };",
+                "const idleResumeBtn = { textContent: '继续学习' };",
+                "const soundToggleBtn = null; const settingsToggleBtn = null;",
+                "const plays = []; let audioEnabled = true;",
+                "const SwipeAudio = { isEnabled: () => audioEnabled, play: k => { if (audioEnabled) plays.push(k); } };",
+                "const cards = [{ dataset: { cardId: 'c1', cardKind: 'concept' } }];",
+                "let currentIdx = 0; let isOverview = false; const timerState = { status: 'idle' }; const state = { quizAnswers: {} };",
+                "let onSoundButtonSync = null; let onTimerRunningChangeForIdle = null; let onIdleContextChange = null; let onIdleUserAction = null; let lastTimerRunningForIdle = false;",
+                fn_sec.group(0),
+                fn_min.group(0),
+                fn_fmt.group(0),
+                fn_pause.group(0),
+                iife_idle.group(0),
+                "IdleFocusReminder.setSeconds(45, false);",
+                "IdleFocusReminder.setContinuous(true, false);",
+                "assert.strictEqual(storage[IDLE_REMIND_SEC_KEY], '45');",
+                "assert.strictEqual(storage[IDLE_REMIND_CONTINUOUS_KEY], 'true');",
+                "assert.strictEqual(scheduled.size, 1);",
+                "assert.strictEqual(scheduled.values().next().value.ms, 45000);",
+                # Trigger continuous ringing: loops every 2400ms beyond MAX_IDLE_BEEPS=2
+                "fireNext();",
+                "assert.strictEqual(IdleFocusReminder.isRinging(), true);",
+                "assert.strictEqual(idleResumeBtn.textContent, '继续学习 / 停止响铃');",
+                "assert.strictEqual(idleReminderToast.classList._s.has('is-ringing'), true);",
+                "assert.strictEqual(fireNext(), 2400);",
+                "assert.strictEqual(fireNext(), 2400);",
+                "assert.strictEqual(fireNext(), 2400);",
+                "assert.strictEqual(plays.length, 4);",
+                # Respects global mute
+                "audioEnabled = false; fireNext(); assert.strictEqual(plays.length, 4); audioEnabled = true;",
+                # Card switch / user action immediately stops ringing and restarts timer
+                "onIdleUserAction();",
+                "assert.strictEqual(IdleFocusReminder.isRinging(), false);",
+                "assert.strictEqual(idleReminderToast.hidden, true);",
+                "assert.strictEqual(idleResumeBtn.textContent, '继续学习');",
+                "assert.strictEqual(scheduled.size, 1);",
+                "assert.strictEqual(scheduled.values().next().value.ms, 45000);",
+                # Re-trigger and verify visibilitychange(hidden) stops ringing
+                "fireNext(); assert.strictEqual(IdleFocusReminder.isRinging(), true);",
+                "document.hidden = true; dispatch('visibilitychange');",
+                "assert.strictEqual(IdleFocusReminder.isRinging(), false);",
+                "assert.strictEqual(scheduled.size, 0);",
+                "console.log('Issue #32 custom duration & continuous ringing checks passed');",
+            ])
+            proc = run_node_script(harness, "issue32_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issue #32 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
 
 
 if __name__ == "__main__":

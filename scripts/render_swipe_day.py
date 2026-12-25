@@ -169,17 +169,8 @@ body.swipe-deck-mode.overview-mode {
   gap: 5px;
   position: relative;
 }
-.settings-toggle-btn.has-idle-remind::after,
-.sound-toggle-btn.has-idle-remind::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  right: 3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1.5px var(--surface-elevated);
+.about-topbar-btn {
+  gap: 5px;
 }
 .settings-popover {
   position: absolute;
@@ -381,77 +372,8 @@ body.swipe-deck-mode.overview-mode {
   line-height: 1.3;
   text-align: right;
 }
-.settings-about-row {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.settings-about-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 9px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-  color: var(--text);
-  font-size: 0.78rem;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-.settings-about-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-.settings-about-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-.settings-about-version {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.71rem;
-  font-weight: 700;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.settings-about-btn:hover .settings-about-version { color: var(--accent); }
-.sound-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 7px;
-  max-width: calc(100vw - 20px);
-  max-height: calc(100dvh - var(--topbar-h) - 24px);
-  overflow-y: auto;
-  padding: 8px 11px;
-  border-radius: 14px;
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-active);
-  white-space: nowrap;
-}
-.sound-popover-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.sound-popover-row .sound-volume-slider {
-  flex: 1;
-  min-width: 96px;
-  width: auto;
-}
 .idle-reminder-row {
-  padding-top: 2px;
+  padding-top: 4px;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: nowrap;
@@ -463,31 +385,107 @@ body.swipe-deck-mode.overview-mode {
   white-space: nowrap;
   user-select: none;
 }
-.idle-opt-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.idle-opt-btn {
+.idle-custom-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-soft);
-  color: var(--text);
+  transition: opacity 0.15s ease;
+}
+.idle-custom-controls.is-disabled {
+  opacity: 0.62;
+}
+.idle-duration-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.idle-unit-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
   border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 0.74rem;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.idle-unit-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.7rem;
   font-weight: 600;
   font-family: inherit;
-  line-height: 1.45;
+  line-height: 1.4;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
 }
-.idle-opt-btn:hover { border-color: var(--accent); color: var(--accent); }
-.idle-opt-btn.active {
+.idle-unit-btn:hover { color: var(--accent); }
+.idle-unit-btn.active {
   background: var(--accent);
-  border-color: var(--accent);
   color: #fff;
 }
-:root[data-theme="dark"] .idle-opt-btn.active { color: #102018; }
+:root[data-theme="dark"] .idle-unit-btn.active { color: #102018; }
+.idle-duration-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.idle-custom-controls.is-disabled .idle-duration-value {
+  color: var(--muted);
+}
+.idle-duration-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.idle-duration-slider {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.idle-duration-input {
+  width: 58px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  text-align: center;
+}
+.idle-duration-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.idle-continuous-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+.idle-continuous-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  user-select: none;
+}
 .sound-style-details {
   border-top: 1px solid var(--border);
   padding-top: 6px;
@@ -583,7 +581,10 @@ body.swipe-deck-mode.overview-mode {
   border-color: var(--border);
   background: var(--surface-soft);
 }
-.sound-toggle-btn.has-idle-remind { position: relative; }
+@keyframes idleRingPulse {
+  0%, 100% { box-shadow: var(--shadow-active); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 32%, transparent), var(--shadow-active); }
+}
 .idle-reminder-toast {
   position: fixed;
   left: 12px;
@@ -607,6 +608,10 @@ body.swipe-deck-mode.overview-mode {
   color: var(--text);
   font-size: 0.86rem;
   font-weight: 600;
+}
+.idle-reminder-toast.is-ringing {
+  border-color: color-mix(in srgb, var(--warn) 72%, var(--border));
+  animation: idleRingPulse 1.6s ease-in-out infinite;
 }
 body.overview-mode .idle-reminder-toast,
 html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
@@ -1046,7 +1051,9 @@ html.landscape-zen body:not(.overview-mode) .idle-reminder-toast {
   .topbar-actions { gap: 4px; }
   .topbar-btn { padding: 4px 8px; font-size: 0.75rem; gap: 3px; }
   .fs-btn-label { display: none; }
-  .fullscreen-toggle-btn { padding: 4px 7px; }
+  .about-btn-label { display: none; }
+  .fullscreen-toggle-btn,
+  .about-topbar-btn { padding: 4px 7px; }
   .topbar-counter { font-size: 0.72rem; padding: 2px 6px; }
   .timer-inline-btn { display: none !important; }
   .timer-readout { font-size: 0.72rem; }
@@ -2441,11 +2448,17 @@ html.swipe-focus-mode body:not(.overview-mode) .focus-exit-pill {
   .topbar-counter { font-size: 0.74rem; padding: 2px 7px; }
   .topbar-btn { padding: 3px 9px; font-size: 0.75rem; }
   .fs-btn-label { display: none; }
-  .fullscreen-toggle-btn { padding: 3px 7px; }
+  .about-btn-label { display: none; }
+  .fullscreen-toggle-btn,
+  .about-topbar-btn { padding: 3px 7px; }
   .sound-popover { padding: 6px 9px; gap: 5px; top: calc(100% + 6px); border-radius: 12px; }
-  .idle-reminder-row { padding-top: 5px; gap: 8px; }
+  .idle-reminder-row { padding-top: 4px; gap: 8px; }
   .idle-reminder-label { font-size: 0.72rem; }
-  .idle-opt-btn { padding: 1px 6px; font-size: 0.7rem; }
+  .idle-custom-controls { padding: 6px 8px; gap: 5px; }
+  .idle-unit-btn { padding: 1px 6px; font-size: 0.68rem; }
+  .idle-duration-value,
+  .idle-duration-input,
+  .idle-continuous-label { font-size: 0.7rem; }
   .sound-style-details { padding-top: 5px; }
   .sound-style-summary { font-size: 0.72rem; }
   .sound-style-list { gap: 5px; padding-top: 5px; }
@@ -2517,13 +2530,14 @@ html.swipe-focus-mode body:not(.overview-mode) .focus-exit-pill {
 @media (prefers-reduced-motion: reduce) {
   .deck-track, .swipe-card, .deck-seg, .cloze-chip .cloze-inner, .sound-mute-btn,
   .settings-toggle-btn, .settings-close-btn, .settings-seg-btn, .settings-palette-btn,
-  .settings-switch, .settings-switch-thumb, .settings-about-btn, .fullscreen-toggle-btn,
-  .idle-opt-btn, .sfx-preset-btn, .sound-style-summary, .sound-style-summary::after,
+  .settings-switch, .settings-switch-thumb, .about-topbar-btn, .fullscreen-toggle-btn,
+  .idle-custom-controls, .idle-unit-btn, .sfx-preset-btn, .sound-style-summary, .sound-style-summary::after,
   .sound-style-reset-btn, .idle-toast-btn,
   .timer-mode-btn, .timer-preset-btn, .timer-action-btn, .timer-inline-btn {
     transition: none !important;
   }
   .is-just-revealed,
+  .idle-reminder-toast.is-ringing,
   .timer-toggle-btn.is-finished { animation: none !important; }
 }
 """
@@ -3739,12 +3753,28 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
             <span class="sound-volume-value" id="sound-volume-value">100%</span>
           </div>
           <div class="sound-popover-row idle-reminder-row" id="idle-reminder-row">
-            <span class="idle-reminder-label">久未操作提醒</span>
-            <div class="idle-opt-group" id="idle-opt-group" role="group" aria-label="久未操作提醒时长">
-              <button type="button" class="idle-opt-btn" data-idle-minutes="0" aria-pressed="true">关</button>
-              <button type="button" class="idle-opt-btn" data-idle-minutes="3" aria-pressed="false">3分</button>
-              <button type="button" class="idle-opt-btn" data-idle-minutes="5" aria-pressed="false">5分</button>
-              <button type="button" class="idle-opt-btn" data-idle-minutes="10" aria-pressed="false">10分</button>
+            <span class="idle-reminder-label">走神提醒（久未操作）</span>
+            <button type="button" class="settings-switch" id="idle-enable-switch" role="switch" aria-checked="false" aria-label="开启走神提醒">
+              <span class="settings-switch-thumb" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="idle-custom-controls is-disabled" id="idle-custom-controls">
+            <div class="idle-duration-top">
+              <div class="idle-unit-group" id="idle-unit-group" role="group" aria-label="走神提醒时长单位">
+                <button type="button" class="idle-unit-btn active" data-idle-unit="min" aria-pressed="true">分钟</button>
+                <button type="button" class="idle-unit-btn" data-idle-unit="sec" aria-pressed="false">秒</button>
+              </div>
+              <span class="idle-duration-value" id="idle-duration-value">3 分钟</span>
+            </div>
+            <div class="idle-duration-row">
+              <input type="range" class="idle-duration-slider" id="idle-duration-slider" min="1" max="60" step="1" value="3" aria-label="自定义走神提醒时长">
+              <input type="number" class="idle-duration-input" id="idle-duration-input" min="1" max="60" step="1" value="3" inputmode="numeric" aria-label="输入走神提醒时长数值">
+            </div>
+            <div class="idle-continuous-row" id="idle-continuous-row">
+              <span class="idle-continuous-label">触发后持续响铃</span>
+              <button type="button" class="settings-switch" id="idle-continuous-switch" role="switch" aria-checked="false" aria-label="触发后持续响铃">
+                <span class="settings-switch-thumb" aria-hidden="true"></span>
+              </button>
             </div>
           </div>
           <details class="sound-style-details" id="sound-style-details">
@@ -3818,14 +3848,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
             </div>
           </div>
         </section>
-        <div class="settings-about-row">
-          <button type="button" class="settings-about-btn" id="settings-about-btn" data-about-open data-about-managed="true" aria-haspopup="dialog" aria-controls="about-modal">
-            <span class="settings-about-left">{base.render_brand_icon(18, "compact")}<span>关于 Swipe-Review</span></span>
-            <span class="settings-about-version">v{html.escape(base.SKILL_VERSION)}</span>
-          </button>
-        </div>
       </div>
     </div>
+    <button type="button" class="topbar-btn about-topbar-btn" id="topbar-about-btn" data-about-open data-about-managed="true" title="关于 Swipe-Review（v{html.escape(base.SKILL_VERSION)}）" aria-label="关于 Swipe-Review" aria-haspopup="dialog" aria-controls="about-modal">
+      {base.render_brand_icon(16, "compact")}<span class="about-btn-label">关于</span>
+    </button>
   </div>
 </header>
 
@@ -4007,7 +4034,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const mathModeOptionBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-math-mode-option]')] : [];
   const settingsShowTimerBtn = document.getElementById('settings-show-timer-btn');
   const settingsTimerHint = document.getElementById('settings-timer-hint');
-  const settingsAboutBtn = document.getElementById('settings-about-btn');
+  const topbarAboutBtn = document.getElementById('topbar-about-btn');
   const clozeDefaultBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-cloze-default-option]')] : [];
   const soundControl = document.getElementById('sound-control');
   const soundToggleBtn = document.getElementById('sound-toggle-btn');
@@ -4015,8 +4042,13 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   const soundMuteBtn = document.getElementById('sound-mute-btn');
   const soundVolumeSlider = document.getElementById('sound-volume-slider');
   const soundVolumeValue = document.getElementById('sound-volume-value');
-  const idleOptGroup = document.getElementById('idle-opt-group');
-  const idleOptBtns = idleOptGroup ? [...idleOptGroup.querySelectorAll('.idle-opt-btn')] : [];
+  const idleEnableSwitch = document.getElementById('idle-enable-switch');
+  const idleCustomControls = document.getElementById('idle-custom-controls');
+  const idleUnitBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-idle-unit]')] : [];
+  const idleDurationSlider = document.getElementById('idle-duration-slider');
+  const idleDurationInput = document.getElementById('idle-duration-input');
+  const idleDurationValue = document.getElementById('idle-duration-value');
+  const idleContinuousSwitch = document.getElementById('idle-continuous-switch');
   const idleReminderToast = document.getElementById('idle-reminder-toast');
   const idleReminderMsg = document.getElementById('idle-reminder-msg');
   const idleResumeBtn = document.getElementById('idle-resume-btn');
@@ -4029,6 +4061,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   let onPresetSync = null;
   let onTimerRunningChangeForIdle = null;
   let onIdleContextChange = null;
+  let onIdleUserAction = null;
   let lastTimerRunningForIdle = false;
 
   const SHOW_TIMER_KEY = 'swipe-review:show-timer';
@@ -4064,14 +4097,37 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   let clozeDefaultPref = loadClozeDefaultPref();
 
   const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
-  const IDLE_REMIND_OPTIONS = [0, 3, 5, 10];
+  const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';
+  const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';
+  const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';
+  const IDLE_MIN_SEC = 10;
+  const IDLE_MAX_SEC = 3600;
+  const IDLE_DEFAULT_ACTIVE_SEC = 180;
+  const IDLE_CONTINUOUS_INTERVAL_MS = 2400;
   const MAX_IDLE_BEEPS = 2;
+  function normalizeIdleSeconds(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.round(Math.min(IDLE_MAX_SEC, Math.max(IDLE_MIN_SEC, n)));
+  }
   function normalizeIdleMinutes(raw) {
     const n = Number(raw);
-    return IDLE_REMIND_OPTIONS.includes(n) ? n : 0;
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return normalizeIdleSeconds(n * 60) / 60;
+  }
+  function formatIdleDuration(secRaw) {
+    const sec = normalizeIdleSeconds(secRaw);
+    if (sec <= 0) return '关';
+    if (sec % 60 === 0) return `${sec / 60} 分钟`;
+    if (sec < 60) return `${sec} 秒`;
+    return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
   }
   function shouldPauseIdleReminder(ctx) {
-    if (!ctx || ctx.idleMinutes <= 0 || ctx.hidden || ctx.timerRunning) return true;
+    if (!ctx || ctx.hidden || ctx.timerRunning) return true;
+    const sec = (typeof ctx.idleSeconds === 'number' && Number.isFinite(ctx.idleSeconds))
+      ? ctx.idleSeconds
+      : ((Number(ctx.idleMinutes) || 0) * 60);
+    if (sec <= 0) return true;
     if (ctx.isOverview) return false;
     if (ctx.cardKind === 'review' || ctx.cardKind === 'exercise') return true;
     if (ctx.cardKind === 'quick_check' && !ctx.quizAnswered) return true;
@@ -4554,16 +4610,31 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       closeSettingsPopover();
     });
   }
-  if (settingsAboutBtn) {
-    settingsAboutBtn.addEventListener('click', ev => {
+  if (topbarAboutBtn) {
+    topbarAboutBtn.addEventListener('click', ev => {
       ev.stopPropagation();
       playSfx('tap');
       closeSettingsPopover();
+      if (typeof closeTimerPopover === 'function') closeTimerPopover();
       if (typeof window.openSwipeAbout === 'function') {
-        window.openSwipeAbout(settingsToggleBtn || settingsAboutBtn);
+        window.openSwipeAbout(topbarAboutBtn);
       }
     });
   }
+  window.getSwipeCurrentCardContext = function() {
+    const card = cards[currentIdx];
+    if (!card) return null;
+    const cardId = card.dataset ? (card.dataset.cardId || '') : '';
+    const info = (cardId && CTX && CTX[cardId]) ? CTX[cardId] : null;
+    return {
+      index: currentIdx + 1,
+      total,
+      cardId,
+      kind: (info && info.kindLabel) || (card.dataset && card.dataset.cardKind) || '',
+      title: (info && info.title) || '',
+      unitTitle: (info && info.unitTitle) || '',
+    };
+  };
   if (settingsControl && settingsPopover) {
     document.addEventListener('click', ev => {
       if (!settingsPopover.hidden && !settingsControl.contains(ev.target)) {
@@ -5328,15 +5399,40 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   ensureTimerTick();
   renderTimerUi(true);
 
-  // Optional idle focus reminder (auto-pauses on exercise, unanswered quick_check, running SwipeTimer, review card, or hidden tab)
+  // Optional idle focus reminder (custom duration in min/sec + optional continuous ringing; auto-pauses on exercise, unanswered quick_check, running SwipeTimer, review card, or hidden tab)
   const IdleFocusReminder = (() => {
     const idleDefaults = (typeof PAGE_DEFAULTS !== 'undefined' && PAGE_DEFAULTS && typeof PAGE_DEFAULTS === 'object') ? PAGE_DEFAULTS : {};
-    let idleMinutes = normalizeIdleMinutes(idleDefaults.idle_remind_min);
+    let idleSeconds = 0;
+    if (typeof idleDefaults.idle_remind_sec === 'number' && Number.isFinite(idleDefaults.idle_remind_sec)) {
+      idleSeconds = normalizeIdleSeconds(idleDefaults.idle_remind_sec);
+    } else if (typeof idleDefaults.idle_remind_min === 'number' && Number.isFinite(idleDefaults.idle_remind_min)) {
+      idleSeconds = normalizeIdleSeconds(idleDefaults.idle_remind_min * 60);
+    }
+    let lastActiveSeconds = idleSeconds > 0 ? idleSeconds : IDLE_DEFAULT_ACTIVE_SEC;
+    let continuousRing = Boolean(idleDefaults.idle_remind_continuous);
     try {
-      const saved = localStorage.getItem(IDLE_REMIND_KEY);
-      if (saved !== null && saved !== '') idleMinutes = normalizeIdleMinutes(saved);
+      const savedSec = localStorage.getItem(IDLE_REMIND_SEC_KEY);
+      if (savedSec !== null && savedSec !== '') {
+        idleSeconds = normalizeIdleSeconds(savedSec);
+      } else {
+        const savedMin = localStorage.getItem(IDLE_REMIND_KEY);
+        if (savedMin !== null && savedMin !== '') idleSeconds = normalizeIdleSeconds(Number(savedMin) * 60);
+      }
+      const savedLast = localStorage.getItem(IDLE_REMIND_LAST_SEC_KEY);
+      if (savedLast !== null && savedLast !== '') {
+        const parsedLast = normalizeIdleSeconds(savedLast);
+        if (parsedLast > 0) lastActiveSeconds = parsedLast;
+      } else if (idleSeconds > 0) {
+        lastActiveSeconds = idleSeconds;
+      }
+      const savedCont = localStorage.getItem(IDLE_REMIND_CONTINUOUS_KEY);
+      if (savedCont === 'true' || savedCont === '1') continuousRing = true;
+      else if (savedCont === 'false' || savedCont === '0') continuousRing = false;
     } catch (_e) {}
+    let durationUnit = (lastActiveSeconds > 0 && lastActiveSeconds < 60) || (lastActiveSeconds > 0 && lastActiveSeconds % 60 !== 0) ? 'sec' : 'min';
     let timerId = null;
+    let ringTimerId = null;
+    let isRinging = false;
     let beepCount = 0;
     let lastPassiveResetAt = 0;
     const statusBtn = (typeof settingsToggleBtn !== 'undefined' && settingsToggleBtn) ? settingsToggleBtn : soundToggleBtn;
@@ -5348,7 +5444,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       const cardId = card && card.dataset ? card.dataset.cardId : '';
       const cardKind = card && card.dataset ? card.dataset.cardKind : '';
       return {
-        idleMinutes,
+        idleSeconds,
+        idleMinutes: idleSeconds / 60,
         hidden: Boolean(document.hidden),
         timerRunning: Boolean(timerState && timerState.status === 'running'),
         isOverview: Boolean(isOverview),
@@ -5368,38 +5465,127 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       }
     }
 
+    function stopRinging() {
+      if (ringTimerId !== null) {
+        clearTimeout(ringTimerId);
+        ringTimerId = null;
+      }
+      isRinging = false;
+      if (idleReminderToast && idleReminderToast.classList) {
+        idleReminderToast.classList.remove('is-ringing');
+      }
+      if (idleResumeBtn) {
+        idleResumeBtn.textContent = '继续学习';
+      }
+    }
+
     function hideToast() {
+      stopRinging();
       if (idleReminderToast) idleReminderToast.hidden = true;
     }
 
-    function showToast() {
+    function showToast(ringing = false) {
       if (!idleReminderToast) return;
+      const label = formatIdleDuration(idleSeconds);
       if (idleReminderMsg) {
         const muteNote = SwipeAudio.isEnabled() ? '' : '（当前已静音）';
-        idleReminderMsg.textContent = `⏱ 已超过 ${idleMinutes} 分钟未操作，继续学习吧${muteNote}`;
+        idleReminderMsg.textContent = ringing
+          ? `🔔 已超过 ${label} 未操作，持续提醒中…${muteNote}`
+          : `⏱ 已超过 ${label} 未操作，继续学习吧${muteNote}`;
+      }
+      if (idleResumeBtn) {
+        idleResumeBtn.textContent = ringing ? '继续学习 / 停止响铃' : '继续学习';
+      }
+      if (idleReminderToast.classList) {
+        idleReminderToast.classList.toggle('is-ringing', Boolean(ringing));
       }
       idleReminderToast.hidden = false;
     }
 
+    function syncUnitControls() {
+      const displaySec = idleSeconds > 0 ? idleSeconds : (lastActiveSeconds > 0 ? lastActiveSeconds : IDLE_DEFAULT_ACTIVE_SEC);
+      if (idleUnitBtns && idleUnitBtns.length) {
+        idleUnitBtns.forEach(btn => {
+          const active = btn.dataset.idleUnit === durationUnit;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
+      if (idleDurationSlider) {
+        if (durationUnit === 'sec') {
+          idleDurationSlider.min = String(IDLE_MIN_SEC);
+          idleDurationSlider.max = '300';
+          idleDurationSlider.step = '5';
+          idleDurationSlider.value = String(Math.min(300, Math.max(IDLE_MIN_SEC, displaySec)));
+        } else {
+          idleDurationSlider.min = '1';
+          idleDurationSlider.max = '60';
+          idleDurationSlider.step = '1';
+          idleDurationSlider.value = String(Math.min(60, Math.max(1, Math.round(displaySec / 60))));
+        }
+      }
+      if (idleDurationInput) {
+        if (durationUnit === 'sec') {
+          idleDurationInput.min = String(IDLE_MIN_SEC);
+          idleDurationInput.max = String(IDLE_MAX_SEC);
+          idleDurationInput.step = '1';
+          idleDurationInput.value = String(displaySec);
+        } else {
+          idleDurationInput.min = '1';
+          idleDurationInput.max = '60';
+          idleDurationInput.step = '1';
+          idleDurationInput.value = String(Math.min(60, Math.max(1, Math.round(displaySec / 60))));
+        }
+      }
+      if (idleDurationValue) {
+        idleDurationValue.textContent = formatIdleDuration(displaySec);
+      }
+    }
+
     function syncUi(nextBaseTitle) {
       if (typeof nextBaseTitle === 'string' && nextBaseTitle) baseSoundTitle = nextBaseTitle;
-      idleOptBtns.forEach(btn => {
-        const active = Number(btn.dataset.idleMinutes) === idleMinutes;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
-      if (statusBtn) {
-        const on = idleMinutes > 0;
-        statusBtn.classList.toggle('has-idle-remind', on);
-        const prefix = statusBtn === soundToggleBtn ? baseSoundTitle : baseSettingsTitle;
-        statusBtn.setAttribute('title', on ? `${prefix} · 久未操作提醒 ${idleMinutes} 分钟` : prefix);
+      const on = idleSeconds > 0;
+      if (idleEnableSwitch) {
+        idleEnableSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
+        if (idleEnableSwitch.classList) idleEnableSwitch.classList.toggle('active', on);
       }
+      if (idleCustomControls && idleCustomControls.classList) {
+        idleCustomControls.classList.toggle('is-disabled', !on);
+      }
+      if (idleContinuousSwitch) {
+        idleContinuousSwitch.setAttribute('aria-checked', continuousRing ? 'true' : 'false');
+        if (idleContinuousSwitch.classList) idleContinuousSwitch.classList.toggle('active', continuousRing);
+      }
+      syncUnitControls();
+      if (statusBtn) {
+        const prefix = statusBtn === soundToggleBtn ? baseSoundTitle : baseSettingsTitle;
+        const modeNote = continuousRing ? ' · 持续响铃' : '';
+        statusBtn.setAttribute('title', on ? `${prefix} · 走神提醒 ${formatIdleDuration(idleSeconds)}${modeNote}` : prefix);
+      }
+    }
+
+    function persistDuration() {
+      try {
+        localStorage.setItem(IDLE_REMIND_SEC_KEY, String(idleSeconds));
+        localStorage.setItem(IDLE_REMIND_KEY, idleSeconds % 60 === 0 ? String(idleSeconds / 60) : String(Math.round((idleSeconds / 60) * 10000) / 10000));
+        localStorage.setItem(IDLE_REMIND_LAST_SEC_KEY, String(lastActiveSeconds));
+      } catch (_e) {}
     }
 
     function scheduleTimer() {
       clearTimer();
       if (isPaused()) return;
-      timerId = setTimeout(triggerReminder, idleMinutes * 60 * 1000);
+      timerId = setTimeout(triggerReminder, idleSeconds * 1000);
+    }
+
+    function ringLoopTick() {
+      ringTimerId = null;
+      if (!isRinging || isPaused()) {
+        stopRinging();
+        return;
+      }
+      SwipeAudio.play('idleRemind');
+      ringTimerId = setTimeout(ringLoopTick, IDLE_CONTINUOUS_INTERVAL_MS);
     }
 
     function triggerReminder() {
@@ -5407,9 +5593,16 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       if (isPaused()) return;
       beepCount += 1;
       SwipeAudio.play('idleRemind');
-      showToast();
+      if (continuousRing) {
+        isRinging = true;
+        showToast(true);
+        if (ringTimerId !== null) clearTimeout(ringTimerId);
+        ringTimerId = setTimeout(ringLoopTick, IDLE_CONTINUOUS_INTERVAL_MS);
+        return;
+      }
+      showToast(false);
       if (beepCount < MAX_IDLE_BEEPS) {
-        timerId = setTimeout(triggerReminder, idleMinutes * 60 * 1000);
+        timerId = setTimeout(triggerReminder, idleSeconds * 1000);
       }
     }
 
@@ -5420,15 +5613,15 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         beepCount = 0;
         return;
       }
-      if (timerId === null && beepCount < MAX_IDLE_BEEPS) {
+      if (!isRinging && timerId === null && beepCount < MAX_IDLE_BEEPS) {
         scheduleTimer();
       }
     }
 
     function recordActivity(isDirectGesture = false) {
-      if (idleMinutes <= 0) return;
+      if (idleSeconds <= 0) return;
       if (!isDirectGesture) {
-        if (idleReminderToast && !idleReminderToast.hidden) return;
+        if (isRinging || (idleReminderToast && !idleReminderToast.hidden)) return;
         const now = Date.now();
         if (now - lastPassiveResetAt < 500) return;
         lastPassiveResetAt = now;
@@ -5444,24 +5637,59 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       scheduleTimer();
     }
 
-    function setMinutes(nextRaw, announce = false) {
-      idleMinutes = normalizeIdleMinutes(nextRaw);
-      try {
-        localStorage.setItem(IDLE_REMIND_KEY, String(idleMinutes));
-      } catch (_e) {}
+    function setSeconds(nextRaw, announce = false) {
+      idleSeconds = normalizeIdleSeconds(nextRaw);
+      if (idleSeconds > 0) lastActiveSeconds = idleSeconds;
+      persistDuration();
       beepCount = 0;
       hideToast();
       syncUi();
       scheduleTimer();
       if (announce) {
-        if (idleMinutes > 0) SwipeAudio.play('idleRemind');
+        if (idleSeconds > 0) SwipeAudio.play('idleRemind');
         else SwipeAudio.play('tap');
       }
+    }
+
+    function setMinutes(nextRaw, announce = false) {
+      const mins = Number(nextRaw);
+      setSeconds((!Number.isFinite(mins) || mins <= 0) ? 0 : mins * 60, announce);
+    }
+
+    function setEnabled(enabled, announce = false) {
+      if (enabled) setSeconds(lastActiveSeconds > 0 ? lastActiveSeconds : IDLE_DEFAULT_ACTIVE_SEC, announce);
+      else setSeconds(0, announce);
+    }
+
+    function setContinuous(nextVal, announce = false) {
+      continuousRing = Boolean(nextVal);
+      try {
+        localStorage.setItem(IDLE_REMIND_CONTINUOUS_KEY, continuousRing ? 'true' : 'false');
+      } catch (_e) {}
+      if (!continuousRing && isRinging) {
+        stopRinging();
+        if (idleReminderToast && !idleReminderToast.hidden) showToast(false);
+      }
+      syncUi();
+      if (announce) SwipeAudio.play('tap');
+    }
+
+    function setUnit(nextUnit) {
+      durationUnit = nextUnit === 'sec' ? 'sec' : 'min';
+      syncUnitControls();
+    }
+
+    function applyUnitValue(rawVal, announce = false) {
+      const num = Number(rawVal);
+      if (!Number.isFinite(num) || num <= 0) return;
+      const secs = durationUnit === 'sec' ? num : (num * 60);
+      setSeconds(secs, announce);
     }
 
     onSoundButtonSync = syncUi;
     onTimerRunningChangeForIdle = syncCardContext;
     onIdleContextChange = syncCardContext;
+    onIdleUserAction = () => recordActivity(true);
     lastTimerRunningForIdle = Boolean(timerState && timerState.status === 'running');
     syncUi();
     syncCardContext();
@@ -5489,27 +5717,76 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         clearTimer();
+        stopRinging();
       } else {
         syncCardContext();
       }
     });
 
     return {
+      setSeconds,
       setMinutes,
+      setEnabled,
+      setContinuous,
+      setUnit,
+      applyUnitValue,
       dismiss,
       syncUi,
       syncCardContext,
-      getMinutes: () => idleMinutes,
+      stopRinging,
+      getSeconds: () => idleSeconds,
+      getMinutes: () => (idleSeconds % 60 === 0 ? idleSeconds / 60 : Math.round((idleSeconds / 60) * 10000) / 10000),
+      isContinuous: () => continuousRing,
+      isRinging: () => isRinging,
+      getUnit: () => durationUnit,
     };
   })();
 
-  idleOptBtns.forEach(btn => {
+  if (idleEnableSwitch) {
+    idleEnableSwitch.addEventListener('click', ev => {
+      ev.stopPropagation();
+      lastSfxEvent = ev;
+      IdleFocusReminder.setEnabled(IdleFocusReminder.getSeconds() <= 0, true);
+    });
+  }
+  idleUnitBtns.forEach(btn => {
     btn.addEventListener('click', ev => {
       ev.stopPropagation();
       lastSfxEvent = ev;
-      IdleFocusReminder.setMinutes(Number(btn.dataset.idleMinutes), true);
+      SwipeAudio.play('tap');
+      IdleFocusReminder.setUnit(btn.dataset.idleUnit);
     });
   });
+  if (idleDurationSlider) {
+    idleDurationSlider.addEventListener('input', ev => {
+      ev.stopPropagation();
+      IdleFocusReminder.applyUnitValue(idleDurationSlider.value, false);
+    });
+    idleDurationSlider.addEventListener('change', ev => {
+      ev.stopPropagation();
+      if (IdleFocusReminder.getSeconds() > 0) SwipeAudio.play('idleRemind');
+    });
+  }
+  if (idleDurationInput) {
+    const commitIdleInput = ev => {
+      ev.stopPropagation();
+      const raw = idleDurationInput.value;
+      if (raw === '' || raw === null) return;
+      IdleFocusReminder.applyUnitValue(raw, false);
+    };
+    idleDurationInput.addEventListener('input', commitIdleInput);
+    idleDurationInput.addEventListener('change', ev => {
+      commitIdleInput(ev);
+      if (IdleFocusReminder.getSeconds() > 0) SwipeAudio.play('idleRemind');
+    });
+  }
+  if (idleContinuousSwitch) {
+    idleContinuousSwitch.addEventListener('click', ev => {
+      ev.stopPropagation();
+      lastSfxEvent = ev;
+      IdleFocusReminder.setContinuous(!IdleFocusReminder.isContinuous(), true);
+    });
+  }
   if (idleResumeBtn) {
     idleResumeBtn.addEventListener('click', ev => {
       ev.stopPropagation();
@@ -5781,6 +6058,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     }
     if (isOverview) cards[currentIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
     else centerCard(currentIdx, animate);
+    if (nextIdx !== prevIdx && typeof onIdleUserAction === 'function') onIdleUserAction();
     if (typeof onIdleContextChange === 'function') onIdleContextChange();
   }
 
@@ -6430,7 +6708,9 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         palette: typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest',
         sound: audioState.enabled,
         sound_volume: audioState.volumePct,
+        idle_remind_sec: IdleFocusReminder.getSeconds(),
         idle_remind_min: IdleFocusReminder.getMinutes(),
+        idle_remind_continuous: IdleFocusReminder.isContinuous(),
         sound_presets: audioState.presets,
         math_input_mode: preferredMath,
         show_timer: showTimerPref,
@@ -6991,10 +7271,30 @@ def main() -> None:
     )
     parser.add_argument("source", type=Path, help="Input daily JSON file")
     parser.add_argument("output", type=Path, help="Output HTML file")
+    parser.add_argument("--no-lint", action="store_true", help="Skip post-render static lint checks")
+    parser.add_argument("--auto-fix", action="store_true", help="Auto-fix safe cloze/math issues before rendering")
     args = parser.parse_args()
 
     data = json.loads(args.source.read_text(encoding="utf-8"))
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    import lint_study  # noqa: E402
+
+    if args.auto_fix:
+        data, fixes = lint_study.fix_json_data(data)
+        for fx in fixes:
+            print(f"[auto-fix] {fx}", file=sys.stderr)
+
+    json_issues = [] if args.no_lint else lint_study.lint_json_data(data, kind="day")
     html_out = render_day_swipe_html(data)
+    html_issues = [] if args.no_lint else lint_study.lint_html(html_out)
+    all_issues = json_issues + html_issues
+    if all_issues:
+        print(lint_study.format_issues(all_issues, str(args.source)), file=sys.stderr)
+        if any(i.severity == "error" for i in all_issues):
+            raise SystemExit(1)
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html_out, encoding="utf-8")
     print(f"Rendered {args.output} (day · swipe-review v3 teacher-left+blackboard+sfx)")

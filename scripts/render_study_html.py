@@ -27,7 +27,7 @@ SKILL_AUTHOR_URL = "https://github.com/MinzeKoi"
 SKILL_LICENSE = "MIT"
 SKILL_UPSTREAM_NAME = "yoli-mi/good-learning"
 SKILL_UPSTREAM_URL = "https://github.com/yoli-mi/good-learning"
-_DEFAULT_SKILL_VERSION = "1.0.0"
+_DEFAULT_SKILL_VERSION = "1.1.0"
 _VERSION_RE = re.compile(r"^[vV]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 DOC_KIND_LABELS: dict[str, str] = {
     "knowledge": "知识清单",
@@ -2276,12 +2276,16 @@ SOUND_PRESET_OPTIONS: dict[str, tuple[str, ...]] = {
     "idle": ("default", "chime", "soft", "radar"),
 }
 IDLE_REMIND_OPTIONS: tuple[int, ...] = (0, 3, 5, 10)
+IDLE_REMIND_MIN_SEC = 10
+IDLE_REMIND_MAX_SEC = 3600
 DEFAULT_PREFERENCES: dict[str, Any] = {
     "theme": None,
     "palette": "forest",
     "sound": True,
     "sound_volume": 100,
     "idle_remind_min": 0,
+    "idle_remind_sec": 0,
+    "idle_remind_continuous": False,
     "sound_presets": {cat: "default" for cat in SOUND_PRESET_OPTIONS},
     "math_input_mode": "typst",
     "show_timer": True,
@@ -2332,13 +2336,35 @@ def _normalize_preferences(raw: Any) -> dict[str, Any]:
         if clamped == 0:
             out["sound"] = False
 
-    if "idle_remind_min" in raw and not isinstance(raw.get("idle_remind_min"), bool):
+    if "idle_remind_sec" in raw and not isinstance(raw.get("idle_remind_sec"), bool):
         try:
-            idle_val = int(float(raw["idle_remind_min"]))
+            sec_raw = float(raw["idle_remind_sec"])
         except (TypeError, ValueError):
-            idle_val = out["idle_remind_min"]
-        if idle_val in IDLE_REMIND_OPTIONS:
-            out["idle_remind_min"] = idle_val
+            sec_raw = -1.0
+        if sec_raw == sec_raw and sec_raw not in (float("inf"), float("-inf")):
+            if sec_raw <= 0:
+                out["idle_remind_sec"] = 0
+                out["idle_remind_min"] = 0
+            else:
+                sec = int(round(max(float(IDLE_REMIND_MIN_SEC), min(float(IDLE_REMIND_MAX_SEC), sec_raw))))
+                out["idle_remind_sec"] = sec
+                out["idle_remind_min"] = (sec // 60) if sec % 60 == 0 else round(sec / 60.0, 4)
+    elif "idle_remind_min" in raw and not isinstance(raw.get("idle_remind_min"), bool):
+        try:
+            min_raw = float(raw["idle_remind_min"])
+        except (TypeError, ValueError):
+            min_raw = -1.0
+        if min_raw == min_raw and min_raw not in (float("inf"), float("-inf")):
+            if min_raw <= 0:
+                out["idle_remind_sec"] = 0
+                out["idle_remind_min"] = 0
+            elif min_raw <= 60.0:
+                sec = int(round(max(float(IDLE_REMIND_MIN_SEC), min(float(IDLE_REMIND_MAX_SEC), min_raw * 60.0))))
+                out["idle_remind_sec"] = sec
+                out["idle_remind_min"] = (sec // 60) if sec % 60 == 0 else round(sec / 60.0, 4)
+
+    if "idle_remind_continuous" in raw:
+        out["idle_remind_continuous"] = _parse_pref_bool(raw.get("idle_remind_continuous"), out["idle_remind_continuous"])
 
     raw_presets = raw.get("sound_presets")
     if isinstance(raw_presets, dict):
@@ -2517,11 +2543,18 @@ def render_about_modal(doc_kind: str = "day") -> str:
         f'<div class="about-meta-row"><dt>演进来源</dt><dd><a class="about-meta-link" href="{upstream_url_esc}" target="_blank" rel="noopener noreferrer">{html.escape(SKILL_UPSTREAM_NAME)}</a></dd></div>'
         f'<div class="about-meta-row"><dt>开源协议</dt><dd>{html.escape(SKILL_LICENSE)} License</dd></div>'
         "</dl>"
-        '<p class="about-privacy-note">复制的排查信息仅包含版本号、页面类型、主题配色与窗口/浏览器摘要，不含任何本地文件路径或学习内容。</p>'
+        '<p class="about-privacy-note">复制的排查信息与提 Issue 提示词仅包含版本号、页面类型、当前卡片标题、主题配色与窗口/浏览器摘要，不含任何本地文件路径或私密学习内容。</p>'
         '<div class="about-modal-actions">'
         '<button type="button" class="about-action-btn" id="about-copy-env-btn">复制版本与环境信息</button>'
         f'<a class="about-action-btn" href="{repo_esc}" target="_blank" rel="noopener noreferrer">前往仓库</a>'
-        f'<a class="about-action-btn about-action-primary" href="{issues_esc}" target="_blank" rel="noopener noreferrer">提交 Issue</a>'
+        '<button type="button" class="about-action-btn about-action-primary" id="about-copy-issue-prompt-btn">复制报告 Bug 或功能建议的提示词</button>'
+        "</div>"
+        '<div class="about-issue-preview" id="about-issue-preview" hidden>'
+        '<div class="about-issue-preview-head">'
+        '<span class="about-issue-preview-title">Agent 提 Issue 提示词预览（可确认或手动修改）</span>'
+        '<button type="button" class="about-issue-recopy-btn" id="about-recopy-issue-prompt-btn">重新复制</button>'
+        "</div>"
+        '<textarea class="about-issue-textarea" id="about-issue-prompt-textarea" rows="9" aria-label="报告 Bug 或功能建议的 Agent 提示词预览"></textarea>'
         "</div>"
         "</section>"
     )
@@ -2981,7 +3014,7 @@ a:hover { border-bottom-color: var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .palette-toggle-btn, .palette-popover, .palette-option,
-  .about-toggle-btn, .about-modal-backdrop, .about-modal, .about-modal-close, .about-action-btn {
+  .about-toggle-btn, .about-modal-backdrop, .about-modal, .about-modal-close, .about-action-btn, .about-issue-recopy-btn {
     transition: none !important;
     animation: none !important;
   }
@@ -3011,11 +3044,11 @@ a:hover { border-bottom-color: var(--accent); }
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 95;
-  width: min(468px, calc(100vw - 24px));
-  max-height: min(86dvh, 620px);
+  width: min(500px, calc(100vw - 24px));
+  max-height: min(86dvh, 660px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 18px 20px 16px;
+  padding: 0 20px 16px;
   border-radius: 18px;
   background: var(--surface-elevated);
   border: 1px solid var(--border);
@@ -3024,11 +3057,15 @@ a:hover { border-bottom-color: var(--accent); }
   font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
 }
 .about-modal-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-elevated);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 12px;
+  padding: 16px 0 12px;
   border-bottom: 1px solid var(--border);
 }
 .about-modal-brand {
@@ -3173,6 +3210,60 @@ a:hover { border-bottom-color: var(--accent); }
 :root[data-theme="dark"] .about-action-primary,
 :root[data-theme="dark"] .about-action-primary:hover {
   color: #102018;
+}
+.about-issue-preview {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.about-issue-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.about-issue-preview-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.about-issue-recopy-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.about-issue-recopy-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.about-issue-textarea {
+  width: 100%;
+  min-height: 148px;
+  max-height: 220px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+  font-size: 0.78rem;
+  line-height: 1.52;
+  resize: vertical;
+}
+.about-issue-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 .badge-id, .btn-primary, .chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active, .mode-btn.active {
   color: #fff;
@@ -3472,14 +3563,45 @@ def build_html(
         }}
       }}
 
-      if (hasKey('idle_remind_min') && typeof cur.idle_remind_min === 'number' && Number.isFinite(cur.idle_remind_min)) {{
-        const validIdle = [0, 3, 5, 10];
-        const baseIdle = validIdle.includes(Number(base.idle_remind_min)) ? Number(base.idle_remind_min) : 0;
-        const curIdle = validIdle.includes(Number(cur.idle_remind_min)) ? Number(cur.idle_remind_min) : 0;
-        if (curIdle !== baseIdle) {{
-          const label = curIdle > 0 ? `${{curIdle}} 分钟` : '关';
-          lines.push(`- 久未操作提醒：${{label}}（idle_remind_min: ${{curIdle}}）`);
-          patch.idle_remind_min = curIdle;
+      if ((hasKey('idle_remind_min') || hasKey('idle_remind_sec')) && (
+        (typeof cur.idle_remind_sec === 'number' && Number.isFinite(cur.idle_remind_sec)) ||
+        (typeof cur.idle_remind_min === 'number' && Number.isFinite(cur.idle_remind_min))
+      )) {{
+        const toIdleSec = (secVal, minVal) => {{
+          if (typeof secVal === 'number' && Number.isFinite(secVal)) {{
+            return secVal <= 0 ? 0 : Math.round(Math.min(3600, Math.max(10, secVal)));
+          }}
+          if (typeof minVal === 'number' && Number.isFinite(minVal)) {{
+            return minVal <= 0 ? 0 : Math.round(Math.min(3600, Math.max(10, minVal * 60)));
+          }}
+          return 0;
+        }};
+        const formatIdlePrefLabel = sec => {{
+          if (sec <= 0) return '关';
+          if (sec % 60 === 0) return `${{sec / 60}} 分钟`;
+          if (sec < 60) return `${{sec}} 秒`;
+          return `${{Math.floor(sec / 60)}} 分 ${{sec % 60}} 秒`;
+        }};
+        const baseSec = toIdleSec(base.idle_remind_sec, base.idle_remind_min);
+        const curSec = toIdleSec(cur.idle_remind_sec, cur.idle_remind_min);
+        if (curSec !== baseSec) {{
+          const label = formatIdlePrefLabel(curSec);
+          if (curSec % 60 === 0) {{
+            const mins = curSec / 60;
+            lines.push(`- 久未操作提醒：${{label}}（idle_remind_min: ${{mins}}）`);
+            patch.idle_remind_min = mins;
+          }} else {{
+            lines.push(`- 久未操作提醒：${{label}}（idle_remind_sec: ${{curSec}}）`);
+            patch.idle_remind_sec = curSec;
+          }}
+        }}
+      }}
+
+      if (hasKey('idle_remind_continuous') && typeof cur.idle_remind_continuous === 'boolean') {{
+        const baseCont = Boolean(base.idle_remind_continuous);
+        if (cur.idle_remind_continuous !== baseCont) {{
+          lines.push(`- 走神提醒持续响铃：${{cur.idle_remind_continuous ? '开启' : '关闭'}}（idle_remind_continuous: ${{cur.idle_remind_continuous}}）`);
+          patch.idle_remind_continuous = cur.idle_remind_continuous;
         }}
       }}
 
@@ -3807,6 +3929,10 @@ def build_html(
       const aboutModal = document.getElementById('about-modal');
       const aboutBackdrop = document.getElementById('about-modal-backdrop');
       const aboutCopyEnvBtn = document.getElementById('about-copy-env-btn');
+      const aboutCopyIssueBtn = document.getElementById('about-copy-issue-prompt-btn');
+      const aboutIssuePreview = document.getElementById('about-issue-preview');
+      const aboutIssueTextarea = document.getElementById('about-issue-prompt-textarea');
+      const aboutRecopyIssueBtn = document.getElementById('about-recopy-issue-prompt-btn');
       let aboutLastTrigger = null;
       function buildAboutEnvReport() {{
         const meta = window.SWIPE_META || {{}};
@@ -3828,6 +3954,42 @@ def build_html(
           `浏览器: ${{ua}}`,
         ].join('\\n');
       }}
+      window.buildSwipeIssuePrompt = function() {{
+        const meta = window.SWIPE_META || {{}};
+        const repoUrl = meta.repoUrl || 'https://github.com/MinzeKoi/Swipe-Review';
+        const cardCtx = (typeof window.getSwipeCurrentCardContext === 'function')
+          ? window.getSwipeCurrentCardContext()
+          : null;
+        const ctxLines = [
+          `- 仓库地址：${{repoUrl}}`,
+          `- Skill 版本：v${{meta.version || ''}}`,
+          `- 页面类型：${{meta.docKindLabel || meta.docKind || 'unknown'}}`,
+        ];
+        if (cardCtx && (cardCtx.title || cardCtx.index)) {{
+          const pos = cardCtx.total ? `第 ${{cardCtx.index}}/${{cardCtx.total}} 张` : `第 ${{cardCtx.index}} 张`;
+          const kindPart = cardCtx.kind ? `（${{cardCtx.kind}}）` : '';
+          ctxLines.push(`- 当前卡片：${{pos}}${{cardCtx.title ? '｜' + cardCtx.title : ''}}${{kindPart}}`);
+        }}
+        const envLines = buildAboutEnvReport().split('\\n').filter(ln => !ln.startsWith('Swipe-Review:') && !ln.startsWith('页面类型:'));
+        envLines.forEach(ln => ctxLines.push(`- ${{ln}}`));
+        return [
+          '【请在此处补充你的 Bug 现象或功能建议（可直接附上报错截图或页面截图）】',
+          '',
+          '',
+          '---',
+          '请根据我上方填写的描述与附图，帮我向 Swipe-Review 仓库创建 GitHub Issue：',
+          `1. 目标仓库：${{repoUrl}}`,
+          '2. 自动判断标签：Bug 选 `bug`，功能建议/优化选 `enhancement`（功能建议标题建议以 `【功能建议】` 开头）。',
+          '3. 整理结构化内容：',
+          '   - 若是 Bug：写明问题描述、复现步骤、预期行为、实际现象与排查上下文；',
+          '   - 若是功能建议：写明背景与动机、建议方案与预期效果。',
+          '4. 核对脱敏：不要包含本地文件路径、个人私有笔记或试卷原文。',
+          `5. 直接使用 GitHub 工具在 ${{repoUrl}} 创建 Issue，并把创建的 Issue 链接发给我。`,
+          '',
+          '【自动附带的上下文信息】',
+          ...ctxLines,
+        ].join('\\n');
+      }};
       window.isSwipeAboutOpen = function() {{
         return Boolean(aboutModal && !aboutModal.hidden);
       }};
@@ -3844,6 +4006,7 @@ def build_html(
         if (!aboutModal || !aboutBackdrop || aboutModal.hidden) return;
         aboutModal.hidden = true;
         aboutBackdrop.hidden = true;
+        if (aboutIssuePreview) aboutIssuePreview.hidden = true;
         const target = aboutLastTrigger;
         aboutLastTrigger = null;
         if (target && typeof target.focus === 'function') {{
@@ -3870,6 +4033,27 @@ def build_html(
         aboutCopyEnvBtn.addEventListener('click', ev => {{
           ev.stopPropagation();
           copyText(buildAboutEnvReport(), aboutCopyEnvBtn);
+        }});
+      }}
+      if (aboutCopyIssueBtn) {{
+        aboutCopyIssueBtn.addEventListener('click', ev => {{
+          ev.stopPropagation();
+          const prompt = window.buildSwipeIssuePrompt();
+          if (aboutIssueTextarea) aboutIssueTextarea.value = prompt;
+          if (aboutIssuePreview) {{
+            aboutIssuePreview.hidden = false;
+            if (typeof aboutIssuePreview.scrollIntoView === 'function') {{
+              aboutIssuePreview.scrollIntoView({{ block: 'nearest' }});
+            }}
+          }}
+          copyText(prompt, aboutCopyIssueBtn);
+        }});
+      }}
+      if (aboutRecopyIssueBtn) {{
+        aboutRecopyIssueBtn.addEventListener('click', ev => {{
+          ev.stopPropagation();
+          const text = aboutIssueTextarea ? aboutIssueTextarea.value : window.buildSwipeIssuePrompt();
+          copyText(text, aboutRecopyIssueBtn);
         }});
       }}
       document.addEventListener('keydown', ev => {{
@@ -3916,6 +4100,8 @@ def main() -> None:
         help="Layout for daily lessons: 'swipe' (default Niri-style card deck) or 'classic' (stacked view)",
     )
     parser.add_argument("--schema", choices=["knowledge", "plan", "day", "errors"], help="Print sample JSON schema and exit")
+    parser.add_argument("--no-lint", action="store_true", help="Skip post-render static lint checks")
+    parser.add_argument("--auto-fix", action="store_true", help="Auto-fix safe cloze/math issues before rendering")
     args = parser.parse_args()
 
     if args.schema:
@@ -3930,10 +4116,18 @@ def main() -> None:
     if not kind:
         raise SystemExit("Document kind missing: supply --kind or top-level 'kind' field in JSON")
 
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    import lint_study  # noqa: E402
+
+    if args.auto_fix:
+        data, fixes = lint_study.fix_json_data(data)
+        for fx in fixes:
+            print(f"[auto-fix] {fx}", file=sys.stderr)
+
+    json_issues = [] if args.no_lint else lint_study.lint_json_data(data, kind=kind)
     if kind == "day" and args.layout == "swipe":
-        script_dir = str(Path(__file__).resolve().parent)
-        if script_dir not in sys.path:
-            sys.path.insert(0, script_dir)
         import render_swipe_day  # noqa: E402
 
         rendered = render_swipe_day.render_day_swipe_html(data)
@@ -3941,6 +4135,13 @@ def main() -> None:
     else:
         rendered = build_html(kind, data)
         label = kind
+
+    html_issues = [] if args.no_lint else lint_study.lint_html(rendered)
+    all_issues = json_issues + html_issues
+    if all_issues:
+        print(lint_study.format_issues(all_issues, str(args.source)), file=sys.stderr)
+        if any(i.severity == "error" for i in all_issues):
+            raise SystemExit(1)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(rendered, encoding="utf-8")
