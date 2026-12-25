@@ -135,7 +135,8 @@
 
 - **主动回忆挖空**：支持 `==关键词==`、`==$LaTeX$==` 以及公式内部 `$$... ==关键项== ...$$`（通过 `\swipeCloze` 渲染），点击或按 `Space` 逐个揭晓；行内代码里的 `a == b` 和单独的 `==` 不会误判。
 - **全局常驻计时器**：顶栏 `⏱` 支持倒计时（`5 / 15 / 30 / 60` 分预设或自定义分钟）与正计时，切卡及「展开全部」模式下始终可见，可一键暂停/继续、重置、隐藏顶栏读数（后台继续计时）并在归零时弹出温和提醒与静音可控的轻柔提示音；自定义卡片还可通过 `data-timer-start` 或 `window.SwipeTimer` 同步驱动全局计时器。
-- **统一偏好设置菜单、5 套护眼配色与「关于」面板**：顶栏收口为 `目录`、`展开全部`、`⏱` 与 `⚙ 设置`，统一管理明暗主题、5 套自习室护眼配色（`forest` / `parchment` / `mist` / `plum` / `crisp`）、0%–200% 音量与一键静音、**翻页 / 做对 / 按键 / 提醒** 4×4 零依赖 Web Audio 自定义音效、久未操作提醒（`3 / 5 / 10 分钟`，做题/未答快检/计时器运行/复盘/后台自动暂停）、默认公式输入模式（`Typst` / `LaTeX`）、顶栏计时器显隐与默认挖空显示（遮挡/展开）。菜单底部提供**「关于 Swipe-Review」**入口（非滑卡页在工具栏提供品牌图标按钮），展示项目图标、Skill 版本号、仓库地址、作者、协议与一键复制脱敏排查信息。
+- **统一偏好设置菜单、5 套护眼配色与外置「关于」面板**：顶栏收口为 `目录`、`展开全部`、`全屏`、`⏱`、`⚙ 设置`（无常驻小红点打扰）与外置直达 `关于` 按钮；设置内统一管理明暗主题、5 套自习室护眼配色（`forest` / `parchment` / `mist` / `plum` / `crisp`）、0%–200% 音量与一键静音、**翻页 / 做对 / 按键 / 提醒** 4×4 零依赖 Web Audio 自定义音效、**走神提醒（自定义 `10秒`–`60分钟` 时长 + 可选「触发后持续响铃」模式**，做题/未答快检/计时器运行/复盘/后台自动暂停，交互即停）、默认公式输入模式（`Typst` / `LaTeX`）、顶栏计时器显隐与默认挖空显示（遮挡/展开）。外置「关于 Swipe-Review」弹窗支持一键复制脱敏排查信息与**「复制报告 Bug 或功能建议的提示词」**（顶部留空补充并支持预览编辑）。
+- **静态公式与排版校验（Lint）**：新增零依赖 `scripts/lint_study.py`，并在渲染脚本 CLI 中默认自动执行（支持 `--auto-fix` 自动修复安全问题），拦截公式与挖空交叉嵌套（如 `==$...==$`）、未成对 `$` / `$$`、反斜杠转义丢失、残留 `**` 或原始 LaTeX 源码外露。
 - **自动检查更新**：Skill 通过根目录 `VERSION` 维护版本号；`scripts/check_update.py` 在 24 小时冷却缓存内轻量比对 GitHub 最新 Release / `VERSION`，发现新版本时温和提示更新方式，离线或失败时静默跳过（可设 `SWIPE_REVIEW_NO_UPDATE_CHECK=1` 关闭）。
 - **向下兼容旧版 JSON**：原有 `good-learning` 每日课程 JSON 不用改字段，直接渲染为左黑板 + 右对话卡片流。
 - **动效无障碍**：支持 `prefers-reduced-motion`，关掉系统动效后自动收敛过渡动画。
@@ -199,8 +200,9 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-rev
 
 | 脚本 | 作用 | 依赖 |
 | :--- | :--- | :--- |
-| `scripts/render_swipe_day.py` | 每日课程 JSON → Swipe-Review 左右滑卡 HTML | Python 标准库 |
-| `scripts/render_study_html.py` | 统一入口：`knowledge` / `plan` / `day` / `errors` | Python 标准库 |
+| `scripts/render_swipe_day.py` | 每日课程 JSON → Swipe-Review 左右滑卡 HTML（内置 Lint） | Python 标准库 |
+| `scripts/render_study_html.py` | 统一入口：`knowledge` / `plan` / `day` / `errors`（内置 Lint） | Python 标准库 |
+| `scripts/lint_study.py` | 静态校验与自动修复公式、挖空、SVG 越界与排版问题 | Python 标准库 |
 | `scripts/render_summary_map.py` | 总结导图 JSON → 可编辑 SVG（可选 PNG） | 标准库（PNG 需 Pillow） |
 | `scripts/check_update.py` | 轻量检查 Skill 新版本（24h 缓存，离线静默跳过） | Python 标准库 |
 
@@ -215,7 +217,8 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-rev
 | `Space` | 优先揭晓下一个挖空 → 推进对话 / 例题下一步 → 跳下一张 |
 | `U` | 打开当前卡的「没听懂」双层救援抽屉 |
 | `O` | 在「左右滑卡流」与「展开全部（截图模式）」之间切换 |
-| `Esc` | 关闭目录或救援抽屉 |
+| `F` | 一键进入 / 退出全屏专注模式（不支持原生 API 时自动降级） |
+| `Esc` | 关闭关于弹窗、提醒条、设置/计时弹层、目录、救援抽屉或退出页内全屏 |
 
 <details>
 <summary>输出目录约定与测试命令</summary>

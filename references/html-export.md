@@ -20,7 +20,22 @@ python3 scripts/render_study_html.py --schema day
 # 轻量检查 Skill 是否有新版本（24 小时缓存，离线静默跳过）
 python3 scripts/check_update.py
 python3 scripts/check_update.py --json --force
+
+# 静态校验公式、挖空、SVG 边界与排版（渲染 CLI 默认自动执行，支持 --auto-fix / --no-lint）
+python3 scripts/lint_study.py examples/day-lesson.json demo/day-demo.html
+python3 scripts/lint_study.py path/to/今日课程.json --fix
+python3 scripts/render_swipe_day.py path/to/今日课程.json output.html --auto-fix
 ```
+
+## 静态校验（`scripts/lint_study.py`）
+
+- 零第三方依赖，可单独运行，也会在 `render_swipe_day.py` 与 `render_study_html.py` 的 CLI `main()` 中默认自动执行（可用 `--auto-fix` 先自动修复安全问题再渲染，或用 `--no-lint` 跳过）。
+- 若环境安装 Node.js 与本地 `katex` 包（或传 `--katex-path`），会自动追加 KaTeX dry-run `ParseError` 检查；否则回退为确定性的纯 Python 静态校验。
+- 主要检查项：
+  - 公式与挖空交叉嵌套（如 `==$...==$`、`$==...$==`、`==$$...==$$`、`$$==...$$==`）与挖空标签内 `$` 撕裂（`--fix` / `--auto-fix` 可自动修复）
+  - 未成对闭合的 `$` / `$$`、丢失反斜杠转义的控制字符（如 `\t`+`ext`、`\f`+`rac`、`\b`+`egin`、`\r`+`ight`、`\v`+`ec`）
+  - 数学公式花括号、`\\begin`/`\\end`、`\\left`/`\\right`、`\\frac` 参数完整性与残留 `==...==` / `**` / 原始 LaTeX 命令外露
+  - SVG `<text>` 坐标越界 `viewBox` 警告、`dialogue` 末尾非空 `cta` 警告、`quick_checks.answer` 越界与 `#deck-context-data` JSON 合法性检查
 
 ## 版本标识与自动检查更新
 
@@ -41,7 +56,9 @@ python3 scripts/check_update.py --json --force
      - `palette`: `"forest"` | `"parchment"` | `"mist"` | `"plum"` | `"crisp"`（默认 `"forest"`）
      - `sound`: `true` | `false`（默认 `true`；兼容 `"on"`/`"off"`）
      - `sound_volume`: `0`–`200` 整数百分比（默认 `100`；设 `0` 自动视作静音）
-     - `idle_remind_min`: `0` | `3` | `5` | `10`（默认 `0` 关）
+     - `idle_remind_min`: `0`–`60` 自定义分钟数（支持整数或小数，默认 `0` 关；`>0` 时换算为秒并钳制到 `10`–`3600` 秒）
+     - `idle_remind_sec`: `0` 或 `10`–`3600` 整数秒（可选，显式提供时优先于 `idle_remind_min`）
+     - `idle_remind_continuous`: `true` | `false`（默认 `false`；开启后触发走神提醒将持续循环响铃，直到用户交互停止）
      - `sound_presets`: `{"nav": "default|paper|marimba|bubble", "success": "default|chime|arcade|bell", "tap": "default|mech|wood|drop", "idle": "default|chime|soft|radar"}`
      - `math_input_mode`: `"typst"` | `"latex"`（默认 `"typst"`）
      - `show_timer`: `true` | `false`（默认 `true`）
@@ -56,8 +73,8 @@ python3 scripts/check_update.py --json --force
      - 旧版字符串：`list[str]` 会逐条独立成避坑卡。
    - `units[].quick_checks`（可选）：
      - `[{"id": "QC1", "title": "...", "emoji": "⚡", "lead": "老师开场提问（可选）", "prompt": "...", "diagram": ..., "options": ["A", "B", "C"], "answer": 1, "explanation": "...", "plain": "..."}]`（`answer` 为 0 起始下标；`diagram` 默认折叠）。
-   - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "dialogue": [...], "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装。
-   - `units[].examples`：可选 `diagram`/`diagrams`（题干级示意图）、`opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "diagram": ..., "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
+   - `units[].widgets`（可选）：`[{"title": "...", "caption": "...", "dialogue": [...], "plain": "...", "html": "..."}]`。自定义交互组件内的 DOM/样式/脚本请用 IIFE 封装；涉及物理量/数学量随参数变化的实验优先采用「示意图 + 实时联动趋势曲线图」双视图，并在 SVG `viewBox` 内留足安全边距防止标注遮挡或溢出。
+   - `units[].examples`：可选 `diagram`/`diagrams`（题干级示意图，**涉及空间几何、模型、受力、矢量或函数图像的例题必须配图**且默认展开 `default_open: true`）、`opening`（右侧开场气泡）与 `opening_emoji`；`steps` 内每步支持 `{"emoji": "✍️", "board": "规范板书", "talk": "口语讲解", "diagram": ..., "action": "...", "reason": "...", "plain": "..."}`（旧版只写 `action`/`reason` 也自动拆成左黑板 + 右讲解）。每步自带 `? 这步没懂` 按钮。
    - `units[].exercises` 与 `mixed_exercises`：左黑板放题干/可选 `diagram`/`diagrams`（默认折叠，可设 `default_open: true`）/对照/折叠提示与解析（支持 `solution_diagram`/`solution_diagrams` 随答案折叠区揭晓），右侧保留完整的作答工作区（「Typst 输入 / LaTeX 输入 / 答案在图片上」、四态自评 `独立做对` / `看提示做对` / `提示后无思路` / `做错`；公式输入模式偏好记住至 `localStorage["swipe-review:math-input-mode"]`）。
    - **静态示意图 Schema（可选，字段名 `diagram` / `diagrams` 及练习题答案用 `solution_diagram` / `solution_diagrams`）**：
      - 可传裸 SVG/HTML 字符串、对象 `{"title": "图标题", "caption": "图注", "svg": "<svg>...</svg>", "html": "...", "collapsible": true, "default_open": false}`，或上述元素的数组。
@@ -84,11 +101,11 @@ python3 scripts/check_update.py --json --force
 - `Esc`：关闭久未操作提醒条、计时器弹层、音量弹层、目录、救援抽屉，或在页内沉浸全屏降级模式下退出沉浸模式。
 - 顶部 `全屏`（`#fullscreen-toggle-btn`）：移动端竖屏与桌面端均可一键触发全屏专注模式（免先横屏），图标与文案随状态同步切换（与横屏快捷栏 `#zen-fs-btn` 联动）。当浏览器不支持原生 Fullscreen API 或受限于 iframe/沙箱权限（如部分 iOS 浏览器或内嵌预览）时，自动无报错优雅降级为页内沉浸模式（`html.swipe-focus-mode`：收起顶栏/底栏、显示底部退出胶囊 `#focus-exit-pill` 与简短顶部提示 `#fs-fallback-toast`，支持 `Esc` 或点击「退出全屏」恢复）。可通过 `window.SwipeFullscreen`（`isActive` / `isNative` / `isFallback` / `enter` / `exit` / `toggle`）调用。
 - 顶部 `⏱`（全局常驻计时器）：任意课程（无需新增 JSON 字段）均可在顶栏展开，支持 **倒计时**（`5 / 15 / 30 / 60` 分快捷预设或自定义分钟数）与 **正计时** 模式；跨卡片切换及「展开全部」模式全程常驻，桌面端运行中支持行内一键暂停/继续与收起读数（后台继续计时），手机横屏禅模式显示紧凑计时胶囊。倒计时归零时展示温和的「时间到」提醒条（支持 `+5分钟` / `重置` / `知道了`）并调用现有 `SwipeAudio.play()` 发出轻柔提示音（严格遵循全局静音与音量偏好）。自定义卡片 / `widgets` 可通过 `data-timer-start="分钟数"`、`data-timer-mode="stopwatch"`（可选 `data-timer-label="说明"`）、`data-timer-display` 或 `window.SwipeTimer` API 与顶栏全局计时器双向同步。
-- 顶部 `⚙ 设置`（统一偏好设置弹层 `#settings-popover`）：汇总外观、音效/提醒与学习辅助偏好（桌面端与手机横竖屏均可滚动，顶栏仅保留 `目录`、`展开全部`、`全屏`、`⏱` 计时器与 `⚙ 设置` 五个主控入口）：
+- 顶部 `⚙ 设置`（统一偏好设置弹层 `#settings-popover`）：汇总外观、音效/提醒与学习辅助偏好（桌面端与手机横竖屏均可滚动，无常驻小红点角标打扰；顶栏保留 `目录`、`展开全部`、`全屏`、`⏱` 计时器、`⚙ 设置` 与外置直达 `关于` 按钮）：
   - **外观显示**：浅色 / 深色分段切换（`data-theme-option="light"|"dark"`，`localStorage["swipe-review:theme"]`）与 5 套护眼配色色块网格（接入 `window.SWIPE_PALETTES` / `window.applySwipePalette`，`localStorage["swipe-review:palette"]`）。
-  - **音效与专注提醒**：一键静音/恢复按钮、0%–200% 音量滑块（100% 为默认清晰音量，101%–200% 为内置柔和压缩的增益档）、可选「久未操作提醒」（`关 / 3分 / 5分 / 10分`，启用时在 `⚙ 设置` 按钮右上角显示状态圆点）以及可折叠的「🎵 自定义音效」面板（**翻页 / 做对 / 按键 / 提醒** 4 类 × 4 种零依赖 Web Audio 合成音效，点选试听与恢复默认）。久未操作提醒在 `exercise`、未作答 `quick_check`、顶栏计时器运行中、`review` 卡或页面切后台时自动暂停（`overview` 总览模式忽略单卡类型，仅随关闭/后台/计时器运行暂停），单轮最多连续提醒 2 次。偏好分别保存至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`（兼容旧版 0–1 小数与 0–100 百分比）、`localStorage["swipe-review:idle-remind-min"]` 与 `localStorage["swipe-review:sound-presets"]`。
+  - **音效与专注提醒**：一键静音/恢复按钮、0%–200% 音量滑块（100% 为默认清晰音量，101%–200% 为内置柔和压缩的增益档）、**走神提醒（久未操作）**（总开关 `#idle-enable-switch` + **自定义时长** `分钟 / 秒` 切换、滑块与数值输入，支持 `10` 秒–`60` 分钟 + **「触发后持续响铃」**开关 `#idle-continuous-switch`；持续响铃受全局音量/静音控制，用户点击「继续学习 / 停止响铃」、按键、点击页面、切卡或进入暂停场景时立即停止并重新计时）以及可折叠的「🎵 自定义音效」面板（**翻页 / 做对 / 按键 / 提醒** 4 类 × 4 种零依赖 Web Audio 合成音效，点选试听与恢复默认）。走神提醒在 `exercise`、未作答 `quick_check`、顶栏计时器运行中、`review` 卡或页面切后台时自动暂停（`overview` 总览模式忽略单卡类型，仅随关闭/后台/计时器运行暂停），非持续模式下单轮最多连续提醒 2 次。偏好分别保存至 `localStorage["swipe-review:sound"]`、`localStorage["swipe-review:sound-volume"]`（兼容旧版 0–1 小数与 0–100 百分比）、`localStorage["swipe-review:idle-remind-sec"]`、`localStorage["swipe-review:idle-remind-min"]`、`localStorage["swipe-review:idle-remind-last-sec"]`、`localStorage["swipe-review:idle-remind-continuous"]` 与 `localStorage["swipe-review:sound-presets"]`。
   - **输入与学习辅助**：默认公式输入模式（`Typst` / `LaTeX`，`localStorage["swipe-review:math-input-mode"]`，切换后立即作用于所有未单独手动切换过的做题卡）、顶栏常驻计时器显示开关（`localStorage["swipe-review:show-timer"]`，默认开启；关闭后若计时器空闲则隐藏顶栏 `⏱`，运行中则保持显示并提示重置后隐藏）以及默认挖空显示（`默认遮挡` / `默认展开`，`localStorage["swipe-review:cloze-default"]`，默认 `hidden`，切换后立即同步全课挖空与卡片切换按钮并记住至下次刷新）。
-  - **关于 Swipe-Review**（`#settings-about-btn` → `#about-modal`）：展示主题自适应内联 SVG 品牌图标、当前页面生成所用的 **Skill 版本号**、页面类型、GitHub 仓库地址、作者维护信息、演进来源与 MIT 协议，提供一键前往仓库 / 提交 Issue 与**一键复制版本与环境信息**（仅包含版本号、页面类型、主题配色、窗口尺寸、协议与浏览器摘要，不含本地文件路径或学习内容）。`knowledge`、`plan`、`errors` 及传统纵排 `day` 页面也在工具栏提供同名图标按钮入口（`[data-about-open]`）。
+- 外置顶栏 **`关于` 按钮**（`#topbar-about-btn` → `#about-modal`，无需点开设置即可直达）：展示主题自适应内联 SVG 品牌图标、当前页面生成所用的 **Skill 版本号**、页面类型、GitHub 仓库地址、作者维护信息、演进来源与 MIT 协议，提供**一键复制版本与环境信息**、前往仓库以及**「复制报告 Bug 或功能建议的提示词」**（顶部预留空白补充区与截图提示，自动附带仓库地址、版本号、当前卡片编号/标题、基础环境与 Agent 提 Issue 指令，并在弹窗内展示可确认/手动修改的文本预览；均不含本地文件路径或私密学习内容）。`knowledge`、`plan`、`errors` 及传统纵排 `day` 页面也在工具栏提供同名图标按钮入口（`[data-about-open]`）。
 - 快捷键与弹层优先级：`Esc` 按「关于面板 → 久未操作提醒条 → 计时器弹层 / 偏好设置弹层 → 目录 / 没听懂抽屉 → 页内沉浸全屏模式」顺序关闭；焦点位于 `#settings-popover` / `#timer-popover` 或任意弹层/「关于」面板打开时，`← / →`、`Space`、`F` 等快捷键不会误触。
 - 护眼配色方案（`localStorage["swipe-review:palette"]`）：
   - 内置 5 套自习室护眼配色，每套均包含浅色与深色两套完整变量（含 `--board-bg` / `--board-dot`）：
@@ -107,3 +124,4 @@ python3 scripts/check_update.py --json --force
     - `window.SWIPE_PAGE_DEFAULTS`：经校验的页面初始偏好默认值对象（由输入 JSON 顶层 `preferences` 归一化得出）。
     - `window.buildSwipePreferenceDiff(currentPrefs, options?)`：对比当前设置与页面初始默认值，无差异时返回空 `sectionLines`，有差异时返回结构化变更列表与 `preferences` JSON 建议片段。
     - `window.openSwipeAbout(triggerEl)` / `window.closeSwipeAbout()` / `window.isSwipeAboutOpen()`：控制「关于 Swipe-Review」信息面板并维护焦点回落。
+    - `window.buildSwipeIssuePrompt()` / `window.getSwipeCurrentCardContext()`：生成携带当前卡片与脱敏环境上下文的 Agent 提 Issue 提示词（顶部留空供用户补充描述与附图）。

@@ -45,11 +45,12 @@ jobs:
       - name: Run unit tests (with inline JS check)
         run: python3 -m unittest discover -s tests -v
 
-      - name: Smoke test example renderers
+      - name: Smoke test example renderers & static lint
         run: |
           python3 scripts/render_swipe_day.py examples/day-lesson.json /tmp/ci-day-demo.html
           python3 scripts/render_study_html.py examples/day-lesson.json /tmp/ci-day-unified.html --kind day
           python3 scripts/render_summary_map.py examples/summary-map.json /tmp/ci-summary-map.svg
+          python3 scripts/lint_study.py examples/day-lesson.json examples/day-lesson-humanities.json /tmp/ci-day-demo.html /tmp/ci-day-unified.html
           test -s /tmp/ci-day-demo.html
           test -s /tmp/ci-day-unified.html
           test -s /tmp/ci-summary-map.svg
