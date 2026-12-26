@@ -904,14 +904,19 @@ def _render_table(lines: list[str]) -> str:
         return "".join(f"<p>{render_inline(ln)}</p>" for ln in lines)
     headers, sep_row, body = rows[0], rows[1], rows[2:]
     aligns = [_parse_table_alignment(c) for c in sep_row]
+    def _align_attr(idx: int) -> str:
+        if idx < len(aligns) and aligns[idx]:
+            return f' style="text-align:{aligns[idx]}"'
+        return ""
+
     ths = "".join(
-        f'<th{f" style=\"text-align:{aligns[idx]}\"" if idx < len(aligns) and aligns[idx] else ""}>{render_inline(h)}</th>'
+        f"<th{_align_attr(idx)}>{render_inline(h)}</th>"
         for idx, h in enumerate(headers)
     )
     trs = []
     for row in body:
         tds = "".join(
-            f'<td{f" style=\"text-align:{aligns[idx]}\"" if idx < len(aligns) and aligns[idx] else ""}>{render_inline(c)}</td>'
+            f"<td{_align_attr(idx)}>{render_inline(c)}</td>"
             for idx, c in enumerate(row)
         )
         trs.append(f"<tr>{tds}</tr>")
@@ -1860,6 +1865,7 @@ def _render_classic_quick_check(qc: dict[str, Any], qid: str) -> str:
         )
         control_html = f'<div class="classic-qc-options" role="group" aria-label="单选选项">{opts_html}</div>'
 
+    expl_div = f'<div class="classic-qc-expl">{expl_html}</div>' if expl_html else ""
     return (
         f'<section class="classic-qc" data-qc-id="{esc_attr(qid)}" data-qc-mode="{esc_attr(qc_mode)}" data-qc-answer="{ans_attr}">'
         f'<div class="classic-qc-head"><span class="pill pill-accent">⚡ 3 秒快检</span><h4>{render_inline(title)}</h4></div>'
@@ -1868,7 +1874,7 @@ def _render_classic_quick_check(qc: dict[str, Any], qid: str) -> str:
         f'{control_html}'
         f'<div class="classic-qc-feedback" hidden>'
         f'<div class="classic-qc-verdict"></div>'
-        f'{f"<div class=\"classic-qc-expl\">{expl_html}</div>" if expl_html else ""}'
+        f'{expl_div}'
         f'</div></section>'
     )
 

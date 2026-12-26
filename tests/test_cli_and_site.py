@@ -6,9 +6,13 @@ import json
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    tomllib = None  # type: ignore[assignment]
 
 from _helpers import CTX_DATA_RE, ROOT, SCRIPTS_DIR, check_inline_js  # noqa: E402
 import bump_version  # noqa: E402
@@ -118,11 +122,18 @@ class TestCliPackagingAndSite(unittest.TestCase):
 
     def test_unified_cli_subcommands_and_pyproject_zero_deps(self) -> None:
         # 1. pyproject.toml zero third-party runtime deps & CLI entry point
-        pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(pyproject["project"]["name"], "swipe-review")
-        self.assertEqual(pyproject["project"]["dependencies"], [])
-        self.assertEqual(pyproject["project"]["scripts"]["swipe-review"], "scripts.cli:main")
-        self.assertIn("Pillow>=9.1", pyproject["project"]["optional-dependencies"]["png"])
+        pyproject_raw = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        if tomllib is not None:
+            pyproject = tomllib.loads(pyproject_raw)
+            self.assertEqual(pyproject["project"]["name"], "swipe-review")
+            self.assertEqual(pyproject["project"]["dependencies"], [])
+            self.assertEqual(pyproject["project"]["scripts"]["swipe-review"], "scripts.cli:main")
+            self.assertIn("Pillow>=9.1", pyproject["project"]["optional-dependencies"]["png"])
+        else:
+            self.assertIn('name = "swipe-review"', pyproject_raw)
+            self.assertIn("dependencies = []", pyproject_raw)
+            self.assertIn('swipe-review = "scripts.cli:main"', pyproject_raw)
+            self.assertIn("Pillow>=9.1", pyproject_raw)
 
         cli_py = str(SCRIPTS_DIR / "cli.py")
 
