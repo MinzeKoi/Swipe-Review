@@ -8,21 +8,43 @@
 
 ```text
 SKILL.md                         Skill 主指令（触发条件、工作流与输出目录约定）
+VERSION                          单一 SemVer 版本源（与 SKILL.md / pyproject.toml / 脚本同步）
+CHANGELOG.md                     版本变更日志（Keep a Changelog）
+pyproject.toml                   零第三方依赖 PEP 621 打包配置（暴露 swipe-review 统一 CLI）
 references/
 ├── daily-study.md               左黑板 + 右对话拆卡原则与教学节奏
-├── html-export.md               四类文档 JSON Schema、挖空/公式语法与快捷键
+├── html-export.md               四类文档 JSON Schema、挖空/公式语法、CLI 与快捷键
 ├── prepare-and-plan.md          知识清单与备考计划规范
 ├── source-search.md             资料检索与范围核对约定
 └── visual-map-design.md         总结思维导图视觉设计规范
 scripts/
+├── _shared/                     共享公共模块（palettes / math_cloze / assets / cli 流水线）
+├── assets/                      外置单文件内联前端资源（CSS / JS，构建时嵌入 HTML）
+├── cli.py                       统一零依赖 CLI（render / lint / build / map / schema / check-update）
 ├── render_swipe_day.py          每日课程 JSON → Swipe-Review 左右滑卡 HTML（零第三方依赖）
-├── render_study_html.py         统一入口：knowledge / plan / day / errors（零第三方依赖）
-└── render_summary_map.py        总结导图 JSON → 可编辑 SVG（可选 --png 依赖 Pillow>=9.1）
+├── render_study_html.py         统一渲染入口：knowledge / plan / day / errors（零第三方依赖）
+├── render_summary_map.py        总结导图 JSON → 可编辑 SVG（支持 --theme/--palette；可选 --png 依赖 Pillow>=9.1）
+├── lint_study.py                零依赖静态校验与自动修复（Schema / 公式 / 挖空 / SVG / HTML）
+├── check_update.py              轻量版本更新检查（24h ETag 缓存，离线静默跳过）
+└── bump_version.py              校验（--check）与原子同步 6 处 SemVer 版本标识
 examples/
-├── day-lesson.json              原创示例每日课程 JSON（14 张卡片）
-└── summary-map.json             原创示例总结导图 JSON
+├── day-lesson.json              原创理科每日课程示例 JSON（含双视图交互实验）
+├── day-lesson-humanities.json   原创文科每日课程示例 JSON
+├── knowledge.json               原创高等数学知识清单示例 JSON
+├── plan.json                    原创高等数学备考计划示例 JSON
+├── errors.json                  原创高等数学错题本示例 JSON（含主题自适应 SVG）
+└── summary-map.json             原创总结复盘导图示例 JSON
+site/
+└── index.html                   GitHub Pages 在线试用站首页（支持 5 套护眼配色全站同步）
 tests/
-└── test_render_swipe.py         渲染器单元测试与内联 JS 语法校验（node --check）
+├── _helpers.py                  共享测试辅助工具（内联 JS 校验、Node 运行器、WCAG 对比度计算）
+├── test_inline_markdown.py      行内 Markdown、挖空、公式保护、代码块/表格与 SVG ID 作用域测试
+├── test_swipe_day.py            Swipe 每日课程渲染、前端交互运行时与移动端/无障碍测试
+├── test_study_docs.py           四类文档渲染、跨文档导航、公式预览与五套配色对比度测试
+├── test_lint_study.py           静态校验、自动修复、SVG 布局与 KaTeX 预检测试
+├── test_render_summary_map.py   总结导图多分支布局、主题/配色与字体回退测试
+├── test_check_update.py         版本更新检查、ETag/304 缓存与离线降级测试
+└── test_cli_and_site.py         统一 CLI、示例站、版本同步、文档防漂移与容错测试
 docs/images/readme/              README 展示素材与截图
 requirements.txt                 仅列出可选 PNG 导图依赖 Pillow>=9.1
 UPSTREAM.md                      演进自 yoli-mi/good-learning 的来源说明
@@ -31,23 +53,31 @@ UPSTREAM.md                      演进自 yoli-mi/good-learning 的来源说明
 ## 常用命令
 
 ```bash
-# 渲染示例每日卡片流课程（demo/ 已在 .gitignore 中）
-python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
+# 使用统一 CLI 渲染或批量构建整个目录（demo/ 已在 .gitignore 中）
+python3 scripts/cli.py render examples/day-lesson.json demo/day-demo.html
+python3 scripts/cli.py build examples --out-dir demo/batch-test
 
-# 通过统一入口渲染每日课程（支持 --kind knowledge|plan|day|errors）
+# 单独渲染每日卡片流课程或四类文档（支持 --kind knowledge|plan|day|errors）
+python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
 python3 scripts/render_study_html.py examples/day-lesson.json demo/day-unified.html --kind day
 
-# 查看任意文档类型的示例 JSON Schema
-python3 scripts/render_study_html.py --schema day
+# 查看任意文档类型的示例 JSON Schema（含 summary-map）
+python3 scripts/cli.py schema day
+python3 scripts/cli.py schema summary-map
 
-# 渲染示例总结导图 SVG（加 --png 需安装 requirements.txt 中的 Pillow）
-python3 scripts/render_summary_map.py examples/summary-map.json demo/summary-map.svg
+# 渲染示例总结导图 SVG（支持 --theme light|dark|auto 与 --palette；加 --png 需 Pillow）
+python3 scripts/render_summary_map.py examples/summary-map.json demo/summary-map.svg --theme auto
+
+# 严格校验全部公开示例 JSON 与版本同步状态
+python3 scripts/lint_study.py --strict examples/day-lesson.json examples/day-lesson-humanities.json examples/knowledge.json examples/plan.json examples/errors.json
+python3 scripts/lint_study.py --kind summary-map --strict examples/summary-map.json
+python3 scripts/bump_version.py --check
 
 # 运行单元测试（环境安装 node 时会自动执行内联 JS 的 node --check 校验）
 python3 -m unittest discover -s tests -v
 ```
 
-> 建议本地同时安装 **Python 3.10+** 与 **Node.js**，以便完整触发 `tests/test_render_swipe.py` 中的 `check_inline_js` 语法检查。
+> 建议本地同时安装 **Python 3.10+** 与 **Node.js**，以便完整触发 `tests/` 测试套件中的 `check_inline_js` 语法检查与前端运行时测试。
 
 ## 设计与工程红线
 
@@ -74,7 +104,7 @@ python3 -m unittest discover -s tests -v
 
 ## 代码与测试规范
 
-- 修改渲染逻辑、挖空/公式解析或内联 JS 后，必须在 `tests/test_render_swipe.py` 中补充或更新对应测试。
+- 修改渲染逻辑、挖空/公式解析或内联 JS 后，必须在 `tests/` 对应的领域测试模块中补充或更新测试。
 - 不得通过删减测试、放宽断言或修改 CI 配置来强行让检查通过。
 - 修改界面、排版或交互后，必须实际渲染 `examples/day-lesson.json` 并在浏览器中目检（浅色/深色、桌面/移动端），不要只凭代码判断效果。
 - 更新脚本参数、Schema 字段或快捷键后，同步更新 `references/html-export.md`（及必要的 `SKILL.md` / `README.md`）。

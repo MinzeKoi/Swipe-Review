@@ -1,4 +1,4 @@
-"""Automated unit tests for Swipe-Review renderers and inline JS syntax."""
+"""Unit tests for the Swipe-Review card-deck renderer, audio/timer/idle/rescue/shortcuts JS, and v1.2 enhancements."""
 
 from __future__ import annotations
 
@@ -11,202 +11,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = ROOT / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
-
-import check_update  # noqa: E402
+from _helpers import (  # noqa: E402
+    CTX_DATA_RE,
+    ROOT,
+    SCRIPTS_DIR,
+    SCRIPT_TAG_RE,
+    check_inline_js,
+    extract_deck_context,
+    extract_inline_scripts,
+    load_example,
+    run_node_script,
+)
 import lint_study  # noqa: E402
 import render_study_html as study  # noqa: E402
 import render_swipe_day as swipe  # noqa: E402
-
-SCRIPT_TAG_RE = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>[\s\S]*?)</script>", re.IGNORECASE)
-CTX_DATA_RE = re.compile(
-    r'<script[^>]+id="deck-context-data"[^>]*>([\s\S]*?)</script>',
-    re.IGNORECASE,
-)
-
-
-def check_inline_js(html_text: str) -> None:
-    """Validate every non-JSON inline <script> block using `node --check` if available."""
-    node = shutil.which("node")
-    if not node:
-        return
-    blocks = []
-    for match in SCRIPT_TAG_RE.finditer(html_text):
-        attrs = match.group("attrs")
-        if re.search(r"\bsrc\s*=", attrs, re.IGNORECASE):
-            continue
-        if re.search(r'type\s*=\s*["\']application/json["\']', attrs, re.IGNORECASE):
-            continue
-        code = match.group("body").strip()
-        if code:
-            blocks.append(code)
-    assert blocks, "Expected at least one inline JS script block"
-    with tempfile.TemporaryDirectory() as tmp:
-        for idx, code in enumerate(blocks, start=1):
-            js_file = Path(tmp) / f"block_{idx}.js"
-            js_file.write_text(code, encoding="utf-8")
-            proc = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
-            if proc.returncode != 0:
-                raise AssertionError(f"JS syntax error in inline script #{idx}:\n{proc.stderr}")
-
-
-def run_node_script(script: str, filename: str = "check.js") -> subprocess.CompletedProcess[str] | None:
-    """Write JS source to a temp file and run it with `node`; return None if node is unavailable."""
-    node = shutil.which("node")
-    if not node:
-        return None
-    with tempfile.TemporaryDirectory() as tmp:
-        js_path = Path(tmp) / filename
-        js_path.write_text(script, encoding="utf-8")
-        return subprocess.run([node, str(js_path)], capture_output=True, text=True)
-
-
-class TestClozeAndInline(unittest.TestCase):
-    def test_cloze_wraps_inline_math_without_breaking_code_or_display_math(self) -> None:
-        sample = (
-            "条件 ==$f(x_0^-) = f(x_0^+) = f(x_0)$== 且 ==有限数==；"
-            "代码 `a == b` 和块公式 $$x == y$$ 不应变成挖空。"
-        )
-        out = study.render_inline(sample)
-        self.assertEqual(out.count('class="cloze-chip"'), 2)
-        self.assertIn("<code>a == b</code>", out)
-        self.assertIn('<span class="math-tex">$$x == y$$</span>', out)
-        self.assertIn('<span class="math-tex">$f(x_0^-) = f(x_0^+) = f(x_0)$</span>', out)
-
-    def test_cloze_handles_html_escaping_inside_math(self) -> None:
-        out = study.render_inline("左区间 ==$x < 1$== 才选第一段")
-        self.assertEqual(out.count('class="cloze-chip"'), 1)
-        self.assertIn("&lt; 1", out)
-
-    def test_inline_math_with_multiple_clozes_stays_single_math_span(self) -> None:
-        sample = (
-            r"$U = U_0 \implies E = \frac{U_0}{d} = ==E_0== \implies "
-            r"D = \varepsilon_0\varepsilon_r E_0 = ==\varepsilon_r D_0== \implies "
-            r"\sigma = \varepsilon_r\sigma_0$"
-        )
-        out = study.render_inline(sample)
-        self.assertEqual(out.count('<span class="math-tex">'), 1)
-        self.assertEqual(out.count('class="cloze-chip"'), 0)
-        self.assertIn(r"{\swipeCloze{E_0}}", out)
-        self.assertIn(r"{\swipeCloze{\varepsilon_r D_0}}", out)
-
-    def test_display_math_clozes_in_block_and_inline(self) -> None:
-        gauss_1 = r"$$\oint_S \vec{E}\cdot d\vec{S} = \frac{1}{\varepsilon_0}\sum(q_0 + == q' == )$$"
-        out_1 = study.render_rich_block(gauss_1)
-        self.assertIn('<div class="math-block">', out_1)
-        self.assertIn(r"{\swipeCloze{q'}}", out_1)
-        self.assertNotIn("==", out_1)
-
-        gauss_2a = r"$$\oint_S \vec{D}\cdot d\vec{S} = == \sum q_0 ==$$"
-        gauss_2b = r"$$\oint_S \vec{D}\cdot d\vec{S} === \sum q_0 ==$$"
-        for src, expected in (
-            (gauss_2a, r"= {\swipeCloze{\sum q_0}}"),
-            (gauss_2b, r"={\swipeCloze{\sum q_0}}"),
-        ):
-            blk = study.render_rich_block(src)
-            inl = study.render_inline(src)
-            self.assertIn(expected, blk)
-            self.assertIn(expected, inl)
-            self.assertNotIn("===", blk)
-            self.assertNotIn("==", blk)
-
-        inv_deriv = (
-            r"$$(f^{-1})'(y) = ==\frac{1}{f'(x)}==,\qquad "
-            r"(f^{-1})''(y) = ==-\frac{f''(x)}{[f'(x)]^3}==$$"
-        )
-        out_inv = study.render_rich_block(inv_deriv)
-        self.assertIn(r"{\swipeCloze{\frac{1}{f'(x)}}}", out_inv)
-        self.assertIn(r"{\swipeCloze{-\frac{f''(x)}{[f'(x)]^3}}}", out_inv)
-
-    def test_math_cloze_structural_mixed_and_guardrails(self) -> None:
-        # Structural LaTeX & HTML escaping inside math cloze
-        self.assertIn(r"\frac{{\swipeCloze{U_0}}}{d}", study.render_inline(r"$\frac{==U_0==}{d}$"))
-        self.assertIn(r"e^{{\swipeCloze{-\lambda t}}}", study.render_inline(r"$e^{==-\lambda t==}$"))
-        self.assertIn(r"$x &lt; {\swipeCloze{1}}$", study.render_inline(r"$x < ==1==$"))
-
-        # Mixed outer ==$...$== and inner $... ==...==$ in one sentence
-        mixed = r"条件 ==$a = b$== 且 $c = ==d==$"
-        out_mixed = study.render_inline(mixed)
-        self.assertEqual(out_mixed.count('class="cloze-chip"'), 1)
-        self.assertIn('<span class="math-tex">$a = b$</span>', out_mixed)
-        self.assertIn(r'<span class="math-tex">$c = {\swipeCloze{d}}$</span>', out_mixed)
-
-        # Guardrails: lone ==, inline code, whitespace-only, unbalanced braces, trailing backslash
-        self.assertIn("$$x == y$$", study.render_rich_block("$$x == y$$"))
-        self.assertIn("$a == b$", study.render_inline("$a == b$"))
-        self.assertIn("<code>a == b == c</code>", study.render_inline("`a == b == c`"))
-        self.assertEqual(study.render_inline("==   ==").count("cloze-chip"), 0)
-        unbalanced = study.render_rich_block(r"$$\frac{==1}{2==}$$")
-        self.assertNotIn(r"\swipeCloze", unbalanced)
-        self.assertIn(r"==1}{2==", unbalanced)
-        trailing_bs = study.render_rich_block(r"$$==a\==$$")
-        self.assertNotIn(r"\swipeCloze", trailing_bs)
-        self.assertIn(r"==a\==", trailing_bs)
-
-        # Trailing prose after closing $$ on same line falls through to render_inline
-        trailing_prose = study.render_rich_block(r"$$x = ==1==$$ 且文字 ==重点==")
-        self.assertIn('<span class="math-tex">', trailing_prose)
-        self.assertIn(r"{\swipeCloze{1}}", trailing_prose)
-        self.assertIn('class="cloze-chip"', trailing_prose)
-
-    def test_day_swipe_math_only_clozes_enable_toggle_and_katex_options(self) -> None:
-        lesson = {
-            "kind": "day",
-            "doc_id": "math-cloze-test",
-            "title": "公式挖空测试",
-            "date": "2026-12-19",
-            "mode": "复习",
-            "duration": "10 分钟",
-            "goals": ["验证公式内挖空"],
-            "prerequisites": [],
-            "units": [
-                {
-                    "id": "U1",
-                    "title": "单元 1",
-                    "explanation": [
-                        {
-                            "title": "高斯定理",
-                            "board": [
-                                {
-                                    "label": "核心公式",
-                                    "content": r"$$\oint_S \vec{D}\cdot d\vec{S} = ==\sum q_0==$$",
-                                }
-                            ],
-                            "dialogue": [
-                                {"role": "teacher", "text": "试试点击公式里的挖空！"}
-                            ],
-                        },
-                        {
-                            "title": "代码防误判",
-                            "board": [
-                                {
-                                    "label": "代码",
-                                    "content": "比较表达式 `a == b == c` 不应显示挖空按钮。",
-                                }
-                            ],
-                            "dialogue": [
-                                {"role": "teacher", "text": "这里没有挖空。"}
-                            ],
-                        },
-                    ],
-                }
-            ],
-            "review_points": [],
-        }
-        out = swipe.render_day_swipe_html(lesson)
-        card1 = out.split('id="card-U1-concept-1"', 1)[1].split("</article>", 1)[0]
-        card2 = out.split('id="card-U1-concept-2"', 1)[1].split("</article>", 1)[0]
-        self.assertIn("card-cloze-toggle", card1)
-        self.assertIn(r"{\swipeCloze{\sum q_0}}", card1)
-        self.assertNotIn("card-cloze-toggle", card2)
-
-        for marker in ("SWIPE_KATEX_OPTIONS", "hydrateMathClozes", "'\\\\swipeCloze'", "'\\\\htmlClass'"):
-            self.assertIn(marker, out, f"Missing KaTeX cloze marker: {marker}")
-
-        check_inline_js(out)
 
 
 class TestSwipeDayRenderer(unittest.TestCase):
@@ -451,115 +269,7 @@ class TestSwipeDayRenderer(unittest.TestCase):
             check_inline_js(out)
 
 
-class TestDemoSiteAssets(unittest.TestCase):
-    def test_stem_example_showcases_math_cloze_and_theme_aware_widget(self) -> None:
-        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
-        out = swipe.render_day_swipe_html(data)
-
-        self.assertIn(r"{\swipeCloze{\lim_{x \to x_0^+} f(x)}}", out)
-        m = CTX_DATA_RE.search(out)
-        self.assertIsNotNone(m)
-        ctx = json.loads(m.group(1).replace("<\\/", "</"))
-        self.assertIn(r"==\lim_{x \to x_0^+} f(x)==", ctx["card-U1-concept-2"]["rawText"])
-
-        widget_html = data["units"][0]["widgets"][0]["html"]
-        for hard in ("#fff", "#DFDDD4", "#2F5241", "#A95A42"):
-            self.assertNotIn(hard, widget_html, f"Widget should use CSS variables instead of {hard}")
-        for var in ("var(--surface)", "var(--border)", "var(--accent)", "var(--warn)", "var(--muted)", "var(--text)"):
-            self.assertIn(var, widget_html)
-        self.assertIn(":root[data-theme='dark'] .custom-widget #w-svg", widget_html)
-        self.assertIn("(() => {", widget_html)
-
-    def test_humanities_example_renders_clean_public_deck(self) -> None:
-        raw = (ROOT / "examples" / "day-lesson-humanities.json").read_text(encoding="utf-8")
-        for forbidden in ("study.hxdevlab.xyz", "红灯", "二刷", "保及格", "/home/", "/Users/", "obsidian://"):
-            self.assertNotIn(forbidden, raw)
-
-        data = json.loads(raw)
-        out = swipe.render_day_swipe_html(data)
-        for kind in ("intro", "concept", "pitfall", "quick_check", "example", "review"):
-            self.assertIn(f'data-card-kind="{kind}"', out, f"Missing humanities card kind: {kind}")
-        self.assertNotIn(">师<", out)
-        self.assertIn('class="cloze-chip"', out)
-
-        m = CTX_DATA_RE.search(out)
-        self.assertIsNotNone(m)
-        ctx = json.loads(m.group(1).replace("<\\/", "</"))
-        self.assertEqual(len(ctx), 15)
-        self.assertIn("==马克思主义中国化==", ctx["card-U1-concept-1"]["rawText"])
-        check_inline_js(out)
-
-    def test_demo_homepage_links_theme_sync_and_valid_js(self) -> None:
-        homepage = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-        for required in (
-            'href="./stem.html"',
-            'href="./humanities.html"',
-            'href="./summary-map.svg"',
-            'href="https://github.com/MinzeKoi/Swipe-Review"',
-            "swipe-review:theme",
-            "data-theme-toggle",
-            "prefers-color-scheme: dark",
-            "prefers-reduced-motion",
-            "\\swipeCloze",
-        ):
-            self.assertIn(required, homepage, f"Missing homepage marker: {required}")
-        check_inline_js(homepage)
-
-
-class TestIssueFixes(unittest.TestCase):
-    def test_issue_6_ordered_lists_stay_continuous_and_preserve_start(self) -> None:
-        # list[str] inputs (joined with blank lines) render as a single <ol>
-        items = [
-            "1. 第一步：求左极限。",
-            "2. 第二步：求右极限。",
-            "3. 第三步：比较并下结论。",
-        ]
-        out_list = study.render_rich_block(items)
-        self.assertEqual(out_list.count("<ol"), 1)
-        self.assertEqual(out_list.count("</ol>"), 1)
-        self.assertEqual(out_list.count("<li>"), 3)
-        self.assertNotIn('start="', out_list)
-
-        # Loose markdown string with blank lines renders as a single <ol>
-        loose = "1. 项 A\n\n2. 项 B\n\n\n3. 项 C"
-        out_loose = study.render_rich_block(loose)
-        self.assertEqual(out_loose.count("<ol"), 1)
-        self.assertEqual(out_loose.count("<li>"), 3)
-
-        # Intervening display math block closes first <ol> and starts next at 2
-        with_math = "1. 先写出公式：\n\n$$x^2 = 1$$\n\n2. 解得 $x = \\pm 1$。\n\n3. 验算。"
-        out_math = study.render_rich_block(with_math)
-        self.assertIn("<ol>\n<li>先写出公式：</li>\n</ol>", out_math)
-        self.assertIn('<div class="math-block">$$x^2 = 1$$</div>', out_math)
-        self.assertIn('<ol start="2">\n<li>解得', out_math)
-
-        # Full-width period with optional space & non-1 starting number
-        fw = "3．第三条\n4． 第四条"
-        out_fw = study.render_rich_block(fw)
-        self.assertIn('<ol start="3">', out_fw)
-        self.assertEqual(out_fw.count("<li>"), 2)
-
-        # Loose unordered list stays a single <ul>
-        ul_loose = "- 苹果\n\n- 香蕉\n\n- 橙子"
-        out_ul = study.render_rich_block(ul_loose)
-        self.assertEqual(out_ul.count("<ul"), 1)
-        self.assertEqual(out_ul.count("<li>"), 3)
-
-        # Standard markdown repeating "1." inside a tight/loose list stays single <ol>
-        repeated = "1. 甲\n\n1. 乙\n\n1. 丙"
-        out_rep = study.render_rich_block(repeated)
-        self.assertEqual(out_rep.count("<ol"), 1)
-        self.assertEqual(out_rep.count("<li>"), 3)
-        self.assertNotIn("value=", out_rep)
-
-        # Example lesson exercise V1 solution renders as a single 3-item <ol>
-        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
-        out_day = swipe.render_day_swipe_html(data)
-        v1_card = out_day.split('data-ex-id="V1"', 1)[1].split("</article>", 1)[0]
-        sol_section = v1_card.split("展开逐步解析与答案", 1)[1]
-        self.assertEqual(sol_section.count("<ol"), 1)
-        self.assertEqual(sol_section.count("<li>"), 3)
-
+class TestSwipeDayIssues(unittest.TestCase):
     def test_issue_5_latex_input_mode_and_runtime_helpers(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
         swipe_out = swipe.render_day_swipe_html(data)
@@ -1138,8 +848,8 @@ const makeBtn = (extra = {}) => ({
   getAttribute(k) { return this.attrs[k] ?? null; },
   ...extra,
 });
-const soundToggleBtn = makeBtn(); soundToggleBtn.classList._s = soundToggleBtn.classes;
-soundToggleBtn.setAttribute('title', '音效音量 100%（点击调节）');
+const settingsToggleBtn = makeBtn(); settingsToggleBtn.classList._s = settingsToggleBtn.classes;
+settingsToggleBtn.setAttribute('title', '偏好设置');
 const idleEnableSwitch = makeBtn(); idleEnableSwitch.classList._s = idleEnableSwitch.classes;
 const idleCustomControls = makeBtn(); idleCustomControls.classList._s = idleCustomControls.classes;
 const idleUnitBtns = [];
@@ -1193,14 +903,15 @@ let lastTimerRunningForIdle = false;
             + fn_overview.group(0)
             + r"""
 
-// 1. Base sound title updates cleanly without regex stripping
-assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 100%（点击调节） · 走神提醒 3 分钟');
-onSoundButtonSync('音效音量 150%（增益）（点击调节）');
-assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 走神提醒 3 分钟');
+// 1. Settings button title updates cleanly with idle duration & continuous mode
+assert.strictEqual(settingsToggleBtn.getAttribute('title'), '偏好设置 · 走神提醒 3 分钟');
+IdleFocusReminder.setContinuous(true, false);
+assert.strictEqual(settingsToggleBtn.getAttribute('title'), '偏好设置 · 走神提醒 3 分钟 · 持续响铃');
+IdleFocusReminder.setContinuous(false, false);
 IdleFocusReminder.setMinutes(0, false);
-assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节）');
+assert.strictEqual(settingsToggleBtn.getAttribute('title'), '偏好设置');
 IdleFocusReminder.setMinutes(3, false);
-assert.strictEqual(soundToggleBtn.getAttribute('title'), '音效音量 150%（增益）（点击调节） · 走神提醒 3 分钟');
+assert.strictEqual(settingsToggleBtn.getAttribute('title'), '偏好设置 · 走神提醒 3 分钟');
 
 // 2. visibilitychange after 1st beep resumes cleanly for 2nd beep and caps at MAX_IDLE_BEEPS = 2
 plays.length = 0;
@@ -1274,11 +985,10 @@ state.quizAnswers.qc1 = 0; // answered quick_check
 onIdleContextChange();
 assert.strictEqual(scheduled.size, 1, 'answered quick_check should resume idle reminder');
 
-// 5. Esc close order: toast -> timerPopover -> settingsPopover -> soundPopover -> drawer
+// 5. Esc close order: toast -> timerPopover -> settingsPopover -> drawer
 const order = [];
 const timerPopover = { hidden: false };
 const settingsPopover = { hidden: false };
-const soundPopover = { hidden: false };
 const deckDrawer = { hidden: false };
 const rescueDrawer = { hidden: true };
 const escIdleToast = { hidden: false };
@@ -1289,7 +999,6 @@ function runEsc() {
   const IdleFocusReminder = { dismiss() { escIdleToast.hidden = true; order.push('toast'); } };
   const closeTimerPopover = () => { timerPopover.hidden = true; order.push('timerPopover'); };
   const closeSettingsPopover = () => { settingsPopover.hidden = true; order.push('settingsPopover'); };
-  const closeSoundPopover = () => { soundPopover.hidden = true; order.push('soundPopover'); };
   const closeAllDrawers = () => { deckDrawer.hidden = true; rescueDrawer.hidden = true; order.push('drawer'); };
   """
             + esc_block.group(0)
@@ -1299,8 +1008,7 @@ runEsc();
 runEsc();
 runEsc();
 runEsc();
-runEsc();
-assert.deepStrictEqual(order, ['sfx:tap', 'toast', 'timerPopover', 'settingsPopover', 'soundPopover', 'sfx:tap', 'drawer']);
+assert.deepStrictEqual(order, ['sfx:tap', 'toast', 'timerPopover', 'settingsPopover', 'sfx:tap', 'drawer']);
 
 Date.now = realDateNow;
 console.log('IdleFocusReminder runtime checks passed');
@@ -1413,316 +1121,6 @@ console.log('OK');
             self.assertEqual(proc.returncode, 0, f"Sound presets JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
         check_inline_js(out)
-
-    def test_issue_9_markdown_bold_cjk_math_cloze_and_code(self) -> None:
-        # 1. CJK punctuation boundaries inside and around **...**
-        cjk_cases = [
-            ("**“马克思主义中国化”**", "<strong>“马克思主义中国化”</strong>"),
-            ("**内容（说明）**紧接中文", "<strong>内容（说明）</strong>紧接中文"),
-            ("**《书名》**是经典", "<strong>《书名》</strong>是经典"),
-            ("**……**", "<strong>……</strong>"),
-            ("他说**“你好”**，然后走了。", "他说<strong>“你好”</strong>，然后走了。"),
-            ("“**引用加粗**”", "“<strong>引用加粗</strong>”"),
-            ("**加粗**和**再加粗**", "<strong>加粗</strong>和<strong>再加粗</strong>"),
-            ("**a****b**", "<strong>a</strong><strong>b</strong>"),
-        ]
-        for src, expected in cjk_cases:
-            with self.subTest(src=src):
-                self.assertEqual(study.render_inline(src), expected)
-
-        # 2. Bold wrapping inline code, math, math-clozes, and links
-        self.assertEqual(
-            study.render_inline("**含有 `code` 的加粗**"),
-            "<strong>含有 <code>code</code> 的加粗</strong>",
-        )
-        self.assertEqual(
-            study.render_inline("**含有 `a == b` 和 `a**b` 的加粗**"),
-            "<strong>含有 <code>a == b</code> 和 <code>a**b</code> 的加粗</strong>",
-        )
-        self.assertEqual(
-            study.render_inline("**含有 $x+1$ 的加粗**"),
-            '<strong>含有 <span class="math-tex">$x+1$</span> 的加粗</strong>',
-        )
-        self.assertEqual(
-            study.render_inline("**$f(x)$**"),
-            '<strong><span class="math-tex">$f(x)$</span></strong>',
-        )
-        self.assertEqual(
-            study.render_inline("**公式 $x = ==1==$ 加粗**"),
-            r'<strong>公式 <span class="math-tex">$x = {\swipeCloze{1}}$</span> 加粗</strong>',
-        )
-        self.assertEqual(
-            study.render_inline("紧挨$x$**加粗**$y$测试"),
-            '紧挨<span class="math-tex">$x$</span><strong>加粗</strong><span class="math-tex">$y$</span>测试',
-        )
-        self.assertEqual(
-            study.render_inline("[**加粗链接** $x$](https://example.com/a**b**c)"),
-            '<a href="https://example.com/a**b**c" target="_blank" rel="noopener"><strong>加粗链接</strong> <span class="math-tex">$x$</span></a>',
-        )
-        self.assertEqual(
-            study.render_inline("**链接 [文字](https://example.com) 加粗**"),
-            '<strong>链接 <a href="https://example.com" target="_blank" rel="noopener">文字</a> 加粗</strong>',
-        )
-        self.assertEqual(
-            study.render_inline("[参数](https://example.com?a==1&b==2)"),
-            '<a href="https://example.com?a==1&amp;b==2" target="_blank" rel="noopener">参数</a>',
-        )
-
-        # 3. Bold combined with ==cloze== spans (both directions & multiple single-char clozes)
-        bold_cloze = study.render_inline("**==挖空加粗==**")
-        self.assertTrue(bold_cloze.startswith('<strong><span class="cloze-chip"'))
-        self.assertTrue(bold_cloze.endswith("</span></strong>"))
-        self.assertNotIn("**", bold_cloze)
-
-        cloze_bold = study.render_inline("==**加粗挖空**==")
-        self.assertTrue(cloze_bold.startswith('<span class="cloze-chip"'))
-        self.assertIn('<span class="cloze-inner"><strong>加粗挖空</strong></span>', cloze_bold)
-        self.assertNotIn("**", cloze_bold)
-
-        two_bold_clozes = study.render_inline("**==a==**，**==b==**")
-        self.assertEqual(two_bold_clozes.count("<strong>"), 2)
-        self.assertEqual(two_bold_clozes.count('class="cloze-chip"'), 2)
-        self.assertNotIn("**", two_bold_clozes)
-
-        nested_two_clozes = study.render_inline("**==a== 和 ==b==**")
-        self.assertEqual(nested_two_clozes.count("<strong>"), 1)
-        self.assertEqual(nested_two_clozes.count('class="cloze-chip"'), 2)
-        self.assertNotIn("**", nested_two_clozes)
-
-        # 4. Bold interacting with single asterisks, bold-italic, and stray *
-        self.assertEqual(study.render_inline("**a *b* c**"), "<strong>a <em>b</em> c</strong>")
-        self.assertEqual(study.render_inline("**a*b**"), "<strong>a*b</strong>")
-        self.assertEqual(study.render_inline("***粗斜体***"), "<em><strong>粗斜体</strong></em>")
-        self.assertEqual(study.render_inline("**a *b***"), "<strong>a <em>b</em></strong>")
-        self.assertEqual(study.render_inline("*a **b***"), "<em>a <strong>b</strong></em>")
-        self.assertEqual(study.render_inline("a*b**c**"), "a*b<strong>c</strong>")
-        self.assertEqual(
-            study.render_inline("一个 *孤立星号 和 **合法加粗**"),
-            "一个 *孤立星号 和 <strong>合法加粗</strong>",
-        )
-        self.assertEqual(study.render_inline("2 * 3 = 6，且 4 * 5 = 20"), "2 * 3 = 6，且 4 * 5 = 20")
-
-        # 5. Negative cases: code, math, unmatched **, empty ****, whitespace inside **, HTML escaping, sentinel collision
-        self.assertEqual(study.render_inline("`**not bold**`"), "<code>**not bold**</code>")
-        self.assertEqual(study.render_inline("$$a**b$$"), '<span class="math-tex">$$a**b$$</span>')
-        self.assertEqual(study.render_inline("$a**b$"), '<span class="math-tex">$a**b$</span>')
-        self.assertEqual(study.render_inline("**未闭合"), "**未闭合")
-        self.assertEqual(study.render_inline("****"), "****")
-        self.assertEqual(study.render_inline("** **"), "** **")
-        self.assertEqual(study.render_inline("** a**"), "** a**")
-        self.assertEqual(study.render_inline("**a **"), "**a **")
-        self.assertEqual(
-            study.render_inline("**<x>**"),
-            "<strong>&lt;x&gt;</strong>",
-        )
-        sentinel_src = "含 \x00SWIPE0\x00 的 **$x$** 与 `y`"
-        sentinel_out = study.render_inline(sentinel_src)
-        self.assertIn("\x00SWIPE0\x00", sentinel_out)
-        self.assertIn('<strong><span class="math-tex">$x$</span></strong>', sentinel_out)
-        self.assertIn("<code>y</code>", sentinel_out)
-
-        # 6. Full Swipe-Review deck + #deck-context-data stays raw Markdown/LaTeX (</ escaped)
-        lesson = {
-            "kind": "day",
-            "doc_id": "bold-fix-test",
-            "title": "加粗渲染修复测试",
-            "date": "2026-12-22",
-            "mode": "复习",
-            "duration": "10 分钟",
-            "goals": ["验证 **“核心结论”** 和 **$f(x)$**"],
-            "prerequisites": [],
-            "units": [
-                {
-                    "id": "U1",
-                    "title": "单元 1",
-                    "explanation": [
-                        {
-                            "title": "含公式和挖空的加粗",
-                            "board": [
-                                {
-                                    "label": "重点",
-                                    "content": (
-                                        "**“关键定理（一）”**紧接中文：当 **$x \\to 0$** 时，"
-                                        "**代码 `a**b` 不加粗**，且 **==重点==** 与 **公式 $x = ==1==$ 结论**。"
-                                        "另含 `**not bold**`、$$a**b$$ 和 </script>。"
-                                    ),
-                                }
-                            ],
-                            "dialogue": [
-                                {
-                                    "role": "teacher",
-                                    "text": "一个 *孤立星号 和 **“合法加粗”**，紧接 **$y = x^2$**。",
-                                }
-                            ],
-                            "plain": "通俗总结：**“核心词”** 与 **$x+1$**，代码 `**raw**`。",
-                            "analogy": "就像 **《说明》** 里写的那样。",
-                        }
-                    ],
-                }
-            ],
-            "review_points": ["**结论**：记住 **$a+b$**"],
-        }
-        out = swipe.render_day_swipe_html(lesson)
-        card = out.split('id="card-U1-concept-1"', 1)[1].split("</article>", 1)[0]
-        # Strip protected code/math spans before checking for leaked **
-        card_visible = re.sub(r"<code>[\s\S]*?</code>|<span class=\"math-tex\">[\s\S]*?</span>", "", card)
-        self.assertNotIn("**", card_visible)
-        self.assertIn("<strong>“关键定理（一）”</strong>紧接中文", card)
-        self.assertIn('<strong><span class="math-tex">$x \\to 0$</span></strong>', card)
-        self.assertIn("<strong>代码 <code>a**b</code> 不加粗</strong>", card)
-        self.assertIn("<code>**not bold**</code>", card)
-        self.assertIn('<span class="math-tex">$$a**b$$</span>', card)
-        self.assertIn(r'<strong>公式 <span class="math-tex">$x = {\swipeCloze{1}}$</span> 结论</strong>', card)
-
-        # Verify #deck-context-data preserves raw Markdown/LaTeX and escapes </
-        m = CTX_DATA_RE.search(out)
-        self.assertIsNotNone(m)
-        raw_json_str = m.group(1)
-        self.assertNotIn("</script>", raw_json_str)
-        ctx = json.loads(raw_json_str.replace("<\\/", "</"))
-        self.assertIn("**“关键定理（一）”**", ctx["card-U1-concept-1"]["rawText"])
-        self.assertIn("</script>", ctx["card-U1-concept-1"]["rawText"])
-        self.assertIn("**“核心词”**", ctx["card-U1-concept-1"]["plain"])
-
-        check_inline_js(out)
-
-        # 7. Verify JS renderRescueInline behavior in Node.js if available
-        node = shutil.which("node")
-        if node:
-            js_start = out.index("  function renderRescueInline(raw) {")
-            js_end = out.index("  function openRescueDrawer(", js_start)
-            rescue_fn = out[js_start:js_end]
-            harness = f"""
-const assert = require('assert');
-function escapeHtml(s) {{
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}}
-{rescue_fn}
-assert.strictEqual(renderRescueInline('**“核心”**紧接中文'), '<strong>“核心”</strong>紧接中文');
-assert.strictEqual(renderRescueInline('**含 $x+1$ 加粗**'), '<strong>含 <span class="math-tex">$x+1$</span> 加粗</strong>');
-assert.strictEqual(renderRescueInline('`**not bold**`'), '<code>**not bold**</code>');
-assert.strictEqual(renderRescueInline('$$a**b$$'), '<span class="math-tex">$$a**b$$</span>');
-assert.strictEqual(renderRescueInline('**a** 和 **b**'), '<strong>a</strong> 和 <strong>b</strong>');
-assert.strictEqual(renderRescueInline('**a****b**'), '<strong>a</strong><strong>b</strong>');
-assert.strictEqual(renderRescueInline('**a*b**'), '<strong>a*b</strong>');
-assert.strictEqual(renderRescueInline('**未闭合'), '**未闭合');
-assert.strictEqual(renderRescueInline('****'), '****');
-assert.strictEqual(renderRescueInline('**<x>**'), '<strong>&lt;x&gt;</strong>');
-assert.strictEqual(renderRescueInline('**a **b**'), '**a <strong>b</strong>');
-console.log('OK');
-"""
-            with tempfile.TemporaryDirectory() as tmp:
-                js_path = Path(tmp) / "rescue_bold_check.js"
-                js_path.write_text(harness, encoding="utf-8")
-                proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
-                self.assertEqual(proc.returncode, 0, f"JS rescue inline test failed:\n{proc.stdout}\n{proc.stderr}")
-
-    def test_issue_10_multiline_math_cloze_pointer_and_stacking(self) -> None:
-        cases_repro = (
-            "$$\n"
-            "\\begin{cases}\n"
-            "x(\\theta) = ==r(\\theta)\\cos\\theta== \\\\\n"
-            "y(\\theta) = ==r(\\theta)\\sin\\theta==\n"
-            "\\end{cases}\n"
-            "$$"
-        )
-        cases_3row = (
-            "$$\n"
-            "\\begin{cases}\n"
-            "x = ==\\rho\\sin\\varphi\\cos\\theta== \\\\\n"
-            "y = ==\\rho\\sin\\varphi\\sin\\theta== \\\\\n"
-            "z = ==\\rho\\cos\\varphi==\n"
-            "\\end{cases}\n"
-            "$$"
-        )
-        aligned_multi = (
-            "$$\n"
-            "\\begin{aligned}\n"
-            "f(x) &= ==a_1 x== + ==b_1== \\\\\n"
-            "g(x) &= ==a_2 x== + ==b_2==\n"
-            "\\end{aligned}\n"
-            "$$"
-        )
-        frac_stacked = r"$$K = \frac{==x_1 + x_2==}{==y_1 + y_2==}$$"
-
-        for src, expected_count in (
-            (cases_repro, 2),
-            (cases_3row, 3),
-            (aligned_multi, 4),
-            (frac_stacked, 2),
-        ):
-            rendered = study.render_rich_block(src)
-            self.assertIn('<div class="math-block">', rendered)
-            self.assertEqual(rendered.count(r"\swipeCloze{"), expected_count)
-            self.assertNotIn("==", rendered)
-
-        lesson = {
-            "kind": "day",
-            "doc_id": "issue-10-multiline-cloze",
-            "title": "多行公式挖空测试",
-            "date": "2026-12-22",
-            "mode": "复习",
-            "duration": "10 分钟",
-            "goals": ["验证多行公式上下排列挖空均可独立点击"],
-            "prerequisites": [],
-            "units": [
-                {
-                    "id": "U1",
-                    "title": "参数方程",
-                    "explanation": [
-                        {
-                            "title": "极坐标转直角坐标",
-                            "board": [{"label": "复现公式", "content": cases_repro}],
-                            "dialogue": [{"role": "teacher", "text": "逐行点击验证"}],
-                        }
-                    ],
-                }
-            ],
-        }
-        classic_lesson = {
-            **lesson,
-            "units": [
-                {
-                    "id": "U1",
-                    "title": "参数方程",
-                    "explanation": [cases_repro],
-                }
-            ],
-        }
-        swipe_out = swipe.render_day_swipe_html(lesson)
-        classic_out = study.build_html("day", classic_lesson)
-
-        for label, html_text in (("swipe", swipe_out), ("classic", classic_out)):
-            # KaTeX stacking isolation & depth-spacer pointer-events pass-through
-            katex_html_rule = html_text.split(".katex-html {", 1)[1].split("}", 1)[0]
-            self.assertIn("isolation: isolate;", katex_html_rule, f"Missing isolation in {label}")
-            for spacer_sel in (
-                ".katex .vlist-t2 > .vlist-r:nth-child(2),",
-                ".katex .vlist-t2 > .vlist-r:nth-child(2) .vlist,",
-                ".katex .vlist-s,",
-                ".katex .strut,",
-                ".katex .pstrut {",
-            ):
-                self.assertIn(spacer_sel, html_text, f"Missing spacer selector {spacer_sel!r} in {label}")
-            spacer_rule = html_text.split(".katex .vlist-t2 > .vlist-r:nth-child(2),", 1)[1].split("}", 1)[0]
-            self.assertIn("pointer-events: none;", spacer_rule, f"Missing pointer-events: none in {label}")
-
-            chip_rule = html_text.split(".katex .cloze-chip.cloze-math {", 1)[1].split("}", 1)[0]
-            self.assertIn("pointer-events: auto;", chip_rule, f"Missing pointer-events: auto in {label}")
-            self.assertIn("z-index: 1;", chip_rule, f"Missing z-index: 1 in {label}")
-
-            self.assertIn(r"{\swipeCloze{r(\theta)\cos\theta}}", html_text)
-            self.assertIn(r"{\swipeCloze{r(\theta)\sin\theta}}", html_text)
-            check_inline_js(html_text)
-
-        self.assertIn("card-cloze-toggle", swipe_out)
-        m = CTX_DATA_RE.search(swipe_out)
-        self.assertIsNotNone(m)
-        ctx = json.loads(m.group(1).replace("<\\/", "</"))
-        raw_text = ctx["card-U1-concept-1"]["rawText"]
-        self.assertIn(r"==r(\theta)\cos\theta==", raw_text)
-        self.assertIn(r"==r(\theta)\sin\theta==", raw_text)
-        self.assertNotIn(r"\swipeCloze", raw_text)
 
     def test_issue_11_global_persistent_timer_markup_and_audio_boundary(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
@@ -1915,154 +1313,6 @@ console.log('OK');
             js_path.write_text(harness, encoding="utf-8")
             proc = subprocess.run([node, str(js_path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"CTA alignment test failed:\n{proc.stdout}\n{proc.stderr}")
-
-    def test_issue_15_static_diagrams_helper_and_card_wiring(self) -> None:
-        svg_a = "<svg viewBox='0 0 100 50'><circle cx='50' cy='25' r='10'/></svg>"
-        svg_b = "<svg viewBox='0 0 80 40'><rect x='5' y='5' width='70' height='30'/></svg>"
-
-        # Helper accepts bare string, dict, or list
-        bare = study.render_diagrams(svg_a)
-        self.assertIn('<details class="diagram-fold" open>', bare)
-        self.assertIn("🖼️ 示意图", bare)
-        self.assertIn(svg_a, bare)
-
-        closed_dict = study.render_diagrams(
-            {"title": "受力图", "caption": "注意摩擦力方向", "svg": svg_b, "default_open": False}
-        )
-        self.assertIn('<details class="diagram-fold">', closed_dict)
-        self.assertNotIn(" open>", closed_dict)
-        self.assertIn("示意图 · 受力图", closed_dict)
-        self.assertIn("注意摩擦力方向", closed_dict)
-
-        non_collapsible = study.render_diagrams(
-            {"title": "常驻图", "svg": svg_a, "collapsible": False}
-        )
-        self.assertNotIn("<details", non_collapsible)
-        self.assertIn('<figure class="card-diagram"', non_collapsible)
-        self.assertIn("常驻图", non_collapsible)
-
-        self.assertEqual(study.render_diagrams(None), "")
-        self.assertEqual(study.render_diagrams([]), "")
-
-        lesson = {
-            "kind": "day",
-            "doc_id": "issue-15-diagrams",
-            "title": "静态示意图集成测试",
-            "units": [
-                {
-                    "id": "U1",
-                    "title": "图形辅助",
-                    "explanation": [
-                        {
-                            "title": "概念卡带图",
-                            "board": [
-                                {"label": "板书块1", "content": "公式内容", "diagram": {"title": "板书图", "svg": svg_a}}
-                            ],
-                            "diagram": {"title": "概念卡图", "svg": svg_b},
-                            "dialogue": [{"role": "teacher", "text": "看左边示意图。"}],
-                        }
-                    ],
-                    "pitfalls": [
-                        {
-                            "title": "避坑带图",
-                            "trap": "误区",
-                            "fix": "铁律",
-                            "diagram": {"title": "避坑图", "svg": svg_a},
-                        }
-                    ],
-                    "quick_checks": [
-                        {
-                            "id": "QC1",
-                            "title": "快检带图",
-                            "prompt": "判断趋势",
-                            "diagram": {"title": "快检图", "svg": svg_b},
-                            "options": ["A", "B"],
-                            "answer": 0,
-                            "explanation": "解析",
-                        }
-                    ],
-                    "examples": [
-                        {
-                            "id": "E1",
-                            "title": "例题带图",
-                            "prompt": "例题题干",
-                            "diagram": {"title": "例题图", "svg": svg_a},
-                            "steps": [
-                                {"board": "第1步板书", "talk": "第1步讲解", "diagram": {"title": "步骤图", "svg": svg_b}}
-                            ],
-                        }
-                    ],
-                    "exercises": [
-                        {
-                            "id": "Q1",
-                            "type": "建模题",
-                            "prompt": "题干不含图，请自行画图分析。",
-                            "diagram": {"title": "可选题干提示图", "svg": svg_a},
-                            "solution": "文字解析",
-                            "solution_diagram": {"title": "解答草图", "svg": svg_b},
-                        },
-                        {
-                            "id": "Q2",
-                            "type": "纯图答案题",
-                            "prompt": "只提供解答图。",
-                            "solution_diagram": svg_a,
-                        },
-                    ],
-                }
-            ],
-            "mixed_exercises": [
-                {
-                    "id": "M1",
-                    "type": "综合题",
-                    "prompt": "综合题干",
-                    "diagram": {"title": "综合展开图", "svg": svg_a, "default_open": True},
-                    "solution": "综合解析",
-                    "solution_diagram": {"title": "综合解答图", "svg": svg_b},
-                }
-            ],
-        }
-        swipe_out = swipe.render_day_swipe_html(lesson)
-        classic_out = study.build_html("day", lesson)
-
-        for title in ("板书图", "概念卡图", "避坑图", "快检图", "例题图", "步骤图", "可选题干提示图", "解答草图", "综合展开图", "综合解答图"):
-            self.assertIn(title, swipe_out)
-
-        # Prompt diagram on exercise defaults collapsed unless opted in
-        self.assertIn('<details class="diagram-fold"><summary><span class="diagram-summary-label">🖼️ 示意图 · 可选题干提示图</span>', swipe_out)
-        self.assertIn('<details class="diagram-fold" open><summary><span class="diagram-summary-label">🖼️ 示意图 · 综合展开图</span>', swipe_out)
-        # Quick-check diagram defaults collapsed
-        self.assertIn('<details class="diagram-fold"><summary><span class="diagram-summary-label">🖼️ 示意图 · 快检图</span>', swipe_out)
-        # Solution diagram appears inside solution-fold (including when solution text is omitted)
-        self.assertIn("解答草图", swipe_out.split('data-ex-id="Q1"', 1)[1].split("solution-fold", 1)[1])
-        self.assertIn('data-ex-id="Q2"', swipe_out)
-        self.assertIn("solution-fold", swipe_out.split('data-ex-id="Q2"', 1)[1].split("</article>", 1)[0])
-
-        # Classic renderer also wires diagrams on pitfalls, examples, steps, and exercises
-        for title in ("避坑图", "例题图", "步骤图", "可选题干提示图", "解答草图", "综合展开图", "综合解答图"):
-            self.assertIn(title, classic_out)
-
-        # Overview CSS keeps diagrams unclipped
-        self.assertIn("body.overview-mode .diagram-fold", swipe_out)
-        check_inline_js(swipe_out)
-        check_inline_js(classic_out)
-
-        # Legacy JSON without any diagrams renders cleanly without diagram-fold markup
-        legacy = {
-            "kind": "day",
-            "doc_id": "legacy-no-diagram",
-            "title": "无图旧课程",
-            "units": [
-                {
-                    "id": "u1",
-                    "title": "基础",
-                    "explanation": ["**定义**：无图课程"],
-                    "exercises": [{"id": "L1", "prompt": "无图练习", "solution": "无图解析"}],
-                }
-            ],
-        }
-        legacy_out = swipe.render_day_swipe_html(legacy)
-        self.assertNotIn('<details class="diagram-fold"', legacy_out)
-        check_inline_js(legacy_out)
 
     def test_issue_15_example_lesson_includes_theme_aware_diagrams(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
@@ -2620,219 +1870,6 @@ console.log('OK');
         self.assertIn("settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement))", out)
         self.assertIn("timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement))", out)
 
-    def test_issue_20_version_sync_and_update_checker(self) -> None:
-        version_text = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        self.assertIsNotNone(check_update.parse_version(version_text))
-        self.assertEqual(study.SKILL_VERSION, version_text)
-        self.assertEqual(check_update.load_local_version(ROOT), version_text)
-
-        skill_md = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        ver_match = re.search(r'(?m)^\s*version:\s*"?([^"\s]+)"?\s*$', skill_md)
-        self.assertIsNotNone(ver_match, "SKILL.md missing metadata.version")
-        self.assertEqual(ver_match.group(1), version_text)
-
-        # SemVer parsing & comparison
-        self.assertTrue(check_update.is_newer_version("v1.2.0", "1.1.9"))
-        self.assertTrue(check_update.is_newer_version("1.0.0", "1.0.0-alpha.1"))
-        self.assertFalse(check_update.is_newer_version("1.0.0-alpha.2", "1.0.0-alpha.10"))
-        self.assertFalse(check_update.is_newer_version("1.0.0+build.9", "1.0.0"))
-        self.assertFalse(check_update.is_newer_version("invalid", "1.0.0"))
-        self.assertIsNone(check_update.parse_version("not-a-version"))
-
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            fake_root = tmp_path / "skill-git"
-            (fake_root / ".git").mkdir(parents=True)
-            (fake_root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
-            cache_file = tmp_path / "cache" / "update-check.json"
-
-            # 1. Newer GitHub release + untrusted URL fallback + cooldown caching
-            calls: list[str] = []
-
-            def rel_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
-                calls.append(url)
-                return (
-                    200,
-                    json.dumps(
-                        {
-                            "tag_name": "v1.2.3",
-                            "name": "v1.2.3",
-                            "body": "# 更新内容\n- 新增关于面板\n- 优化挖空手势",
-                            "html_url": "https://evil.example/fake",
-                        },
-                        ensure_ascii=False,
-                    ),
-                )
-
-            res = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=cache_file,
-                now_ts=1000.0,
-                fetcher=rel_fetcher,
-            )
-            self.assertEqual(res["status"], "update_available")
-            self.assertEqual(res["local_version"], "1.0.0")
-            self.assertEqual(res["latest_version"], "1.2.3")
-            self.assertEqual(res["source"], "github_release")
-            self.assertEqual(res["url"], "https://github.com/MinzeKoi/Swipe-Review/releases")
-            self.assertIn("帮我更新 Swipe-Review Skill 到最新版", res["update_command"])
-            self.assertIn("git pull --ff-only", res["update_command"])
-            self.assertNotIn(str(tmp_path), res["update_command"])
-            msg = check_update.format_result_text(res)
-            self.assertIn("v1.0.0 → v1.2.3", msg)
-            self.assertIn("新增关于面板", msg)
-            self.assertIn("帮我更新 Swipe-Review Skill 到最新版", msg)
-            self.assertIn("SWIPE_REVIEW_NO_UPDATE_CHECK=1", msg)
-            self.assertEqual(len(calls), 1)
-
-            # Second call within 24h hits cooldown without HTTP request
-            res_cd = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=cache_file,
-                now_ts=1000.0 + 300.0,
-                fetcher=rel_fetcher,
-            )
-            self.assertEqual(res_cd["status"], "cooldown")
-            self.assertEqual(len(calls), 1)
-            self.assertEqual(check_update.format_result_text(res_cd), "")
-
-            # force=True bypasses cooldown
-            res_force = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=cache_file,
-                now_ts=1000.0 + 300.0,
-                force=True,
-                fetcher=rel_fetcher,
-            )
-            self.assertEqual(res_force["status"], "update_available")
-            self.assertEqual(len(calls), 2)
-
-            # 2. HTTP 404 on releases falls back to raw VERSION + commit summary
-            non_git_root = tmp_path / "skill-zip"
-            non_git_root.mkdir()
-            (non_git_root / "VERSION").write_text("1.0.0\n", encoding="utf-8")
-
-            def raw_fallback_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
-                if url == check_update.RELEASES_API_URL:
-                    return 404, ""
-                if url == check_update.RAW_VERSION_URL:
-                    return 200, "1.1.0\n"
-                if url == check_update.COMMITS_API_URL:
-                    return 200, json.dumps({"commit": {"message": "feat: add cool card mode\n\ndetails"}})
-                return 404, ""
-
-            res_raw = check_update.check_for_updates(
-                root=non_git_root,
-                cache_path=tmp_path / "raw-cache.json",
-                now_ts=2000.0,
-                fetcher=raw_fallback_fetcher,
-            )
-            self.assertEqual(res_raw["status"], "update_available")
-            self.assertEqual(res_raw["source"], "raw_version")
-            self.assertEqual(res_raw["latest_version"], "1.1.0")
-            self.assertIn("feat: add cool card mode", res_raw["summary"])
-            self.assertIn("帮我更新 Swipe-Review Skill 到最新版", res_raw["update_command"])
-            self.assertIn("releases", res_raw["update_command"])
-
-            # 2b. HTTP 403 / 429 rate-limit falls back to raw VERSION without calling commits API
-            for limited_code in (403, 429):
-                rl_calls: list[str] = []
-
-                def rate_limited_fetcher(
-                    url: str, timeout: float, accept: str, code: int = limited_code
-                ) -> tuple[int, str]:
-                    rl_calls.append(url)
-                    if url == check_update.RELEASES_API_URL:
-                        return code, ""
-                    if url == check_update.RAW_VERSION_URL:
-                        return 200, "1.3.0\n"
-                    raise AssertionError(f"Unexpected follow-up API call on HTTP {code}: {url}")
-
-                res_rl = check_update.check_for_updates(
-                    root=fake_root,
-                    cache_path=tmp_path / f"rl-{limited_code}.json",
-                    now_ts=2500.0,
-                    fetcher=rate_limited_fetcher,
-                )
-                self.assertEqual(res_rl["status"], "update_available")
-                self.assertEqual(res_rl["source"], "raw_version")
-                self.assertEqual(res_rl["latest_version"], "1.3.0")
-                self.assertEqual(res_rl["url"], "https://github.com/MinzeKoi/Swipe-Review/releases/latest")
-                self.assertEqual(
-                    rl_calls,
-                    [check_update.RELEASES_API_URL, check_update.RAW_VERSION_URL],
-                )
-
-            # 3. Up-to-date stays silent in text mode
-            def same_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
-                return 200, json.dumps({"tag_name": "v1.0.0", "html_url": "https://github.com/MinzeKoi/Swipe-Review/releases/tag/v1.0.0"})
-
-            res_same = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=tmp_path / "same-cache.json",
-                now_ts=3000.0,
-                fetcher=same_fetcher,
-            )
-            self.assertEqual(res_same["status"], "up_to_date")
-            self.assertEqual(check_update.format_result_text(res_same), "")
-
-            # 4. Offline / error skips gracefully with shorter retry window
-            err_cache = tmp_path / "err-cache.json"
-            err_calls = 0
-
-            def offline_fetcher(url: str, timeout: float, accept: str) -> tuple[int, str]:
-                nonlocal err_calls
-                err_calls += 1
-                raise OSError("network unreachable")
-
-            res_err = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=err_cache,
-                now_ts=5000.0,
-                fetcher=offline_fetcher,
-            )
-            self.assertEqual(res_err["status"], "skipped")
-            self.assertEqual(check_update.format_result_text(res_err), "")
-            self.assertEqual(err_calls, 1)
-
-            res_err_cd = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=err_cache,
-                now_ts=5000.0 + 600.0,
-                fetcher=offline_fetcher,
-            )
-            self.assertEqual(res_err_cd["status"], "cooldown")
-            self.assertEqual(err_calls, 1)
-
-            res_err_retry = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=err_cache,
-                now_ts=5000.0 + 3700.0,
-                fetcher=offline_fetcher,
-            )
-            self.assertEqual(res_err_retry["status"], "skipped")
-            self.assertEqual(err_calls, 2)
-
-            # 5. Opt-out via env var and CLI returns exit code 0 with empty stdout
-            res_off = check_update.check_for_updates(
-                root=fake_root,
-                cache_path=tmp_path / "off-cache.json",
-                opt_out=True,
-                fetcher=rel_fetcher,
-            )
-            self.assertEqual(res_off["status"], "disabled")
-            self.assertEqual(check_update.format_result_text(res_off), "")
-
-            env = {**dict(subprocess.os.environ), "SWIPE_REVIEW_NO_UPDATE_CHECK": "1"}
-            proc = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "check_update.py"), "--json", "--no-cache"],
-                capture_output=True,
-                text=True,
-                env=env,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(json.loads(proc.stdout)["status"], "disabled")
-
     def test_issue_21_about_panel_brand_icon_and_runtime(self) -> None:
         ver = study.SKILL_VERSION
         day_data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
@@ -3185,7 +2222,6 @@ console.log('OK');
                 "  let closed = 0;",
                 "  const closeSettingsPopover = () => { closed += 1; };",
                 "  const closeTimerPopover = () => { closed += 1; };",
-                "  const closeSoundPopover = () => { closed += 1; };",
                 "  const isOverview = false, currentIdx = 0, total = 2;",
                 "  const centerCard = () => {};",
                 "  const requestAnimationFrame = fn => fn();",
@@ -3238,7 +2274,7 @@ console.log('OK');
                 "  assert.strictEqual(res.afterEnter.pressed, 'true');",
                 "  assert.strictEqual(res.afterEnter.zenPressed, 'true');",
                 "  assert.strictEqual(res.afterEnter.zenGlyph, '⤢');",
-                "  assert.strictEqual(res.afterEnter.closed, 3);",
+                "  assert.strictEqual(res.afterEnter.closed, 2);",
                 "  assert.strictEqual(res.afterExit.any, false);",
                 "  assert.strictEqual(res.afterExit.focusClass, false);",
                 "  assert.strictEqual(res.afterExit.toastHidden, true);",
@@ -3281,122 +2317,6 @@ console.log('OK');
             proc = run_node_script(harness, "fullscreen_issue25_check.js")
             self.assertIsNotNone(proc)
             self.assertEqual(proc.returncode, 0, f"Issue #25 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
-
-    def test_issue_27_static_math_and_layout_linter(self) -> None:
-        # 1. Cross-nested cloze/math (exact Issue #27 case) detected and auto-fixed
-        broken = {
-            "kind": "day",
-            "title": "测试课程",
-            "units": [
-                {
-                    "id": "U1",
-                    "title": "单元 1",
-                    "explanation": [
-                        {
-                            "title": "交叉嵌套",
-                            "board": [
-                                {"label": "条件", "content": r"一般 ==$\vec{F}_{\text{合}} \neq \vec{0}==$ 且 $==x+1$==。"},
-                                {"label": "块级", "content": r"==$$\frac{1}{2}==$$"},
-                            ],
-                            "dialogue": [
-                                {"role": "teacher", "text": "第一句", "cta": "错放末尾"},
-                            ],
-                        }
-                    ],
-                    "quick_checks": [
-                        {"id": "QC1", "title": "越界答案", "prompt": "选哪个？", "options": ["A", "B"], "answer": 5}
-                    ],
-                    "widgets": [
-                        {
-                            "title": "溢出 SVG",
-                            "html": "<svg viewBox='0 0 200 100'><text x='230' y='50'>溢出</text></svg>",
-                        }
-                    ],
-                }
-            ],
-        }
-        issues = lint_study.lint_json_data(broken)
-        rules = {i.rule for i in issues}
-        self.assertIn("cloze-math-cross-nesting", rules)
-        self.assertIn("dialogue-cta-alignment", rules)
-        self.assertIn("quick-check-answer-range", rules)
-        self.assertIn("svg-text-overflow", rules)
-
-        # Rendered broken HTML also catches split cloze/math and leaked LaTeX
-        broken_html = swipe.render_day_swipe_html(broken)
-        html_issues = lint_study.lint_html(broken_html)
-        html_rules = {i.rule for i in html_issues}
-        self.assertTrue("html-cloze-math-split" in html_rules or "html-leaked-latex" in html_rules, html_rules)
-
-        # Auto-fix repairs cross-nested cloze/math cleanly
-        fixed, applied = lint_study.fix_json_data(broken)
-        self.assertTrue(applied)
-        fixed_content = fixed["units"][0]["explanation"][0]["board"][0]["content"]
-        self.assertEqual(fixed_content, r"一般 ==$\vec{F}_{\text{合}} \neq \vec{0}$== 且 ==$x+1$==。")
-        self.assertEqual(fixed["units"][0]["explanation"][0]["board"][1]["content"], r"$$==\frac{1}{2}==$$")
-        fixed_html = swipe.render_day_swipe_html(fixed)
-        self.assertEqual(
-            [i for i in lint_study.lint_html(fixed_html) if i.severity == "error"],
-            [],
-        )
-
-        # 2. Lost LaTeX control characters, unbalanced delimiters, and broken math syntax
-        escaped_bad = {"title": "t", "body": "公式 $\x09ext{合} + \x0crac{1}{2} + \x0bec{F}$"}
-        esc_issues = lint_study.lint_json_data(escaped_bad)
-        self.assertIn("escaped-latex-control-char", {i.rule for i in esc_issues})
-        esc_fixed, _ = lint_study.fix_json_data(escaped_bad)
-        self.assertEqual(esc_fixed["body"], r"公式 $\text{合} + \frac{1}{2} + \vec{F}$")
-
-        unbal = {"body": r"落单公式 $x + 1 与 \begin{cases} a"}
-        self.assertIn("unbalanced-math-delimiter", {i.rule for i in lint_study.lint_json_data(unbal)})
-
-        bad_math = {"body": r"错误公式 $\frac{1}{2} + \begin{cases} x$ 与 $\left(x+1$"}
-        self.assertIn("math-syntax-error", {i.rule for i in lint_study.lint_json_data(bad_math)})
-
-        # 3. HTML leaked ** bold & invalid context JSON
-        leaked_html = "<html><body><p>残留 **粗体** 文字</p><script type='application/json' id='deck-context-data'>{bad</script></body></html>"
-        leak_rules = {i.rule for i in lint_study.lint_html(leaked_html)}
-        self.assertIn("html-leaked-markdown-bold", leak_rules)
-        self.assertIn("html-context-json-invalid", leak_rules)
-
-        # 4. Example files and all 4 SCHEMAS + rendered HTMLs pass lint with 0 errors
-        for ex_name in ("day-lesson.json", "day-lesson-humanities.json"):
-            ex_data = json.loads((ROOT / "examples" / ex_name).read_text(encoding="utf-8"))
-            self.assertEqual(lint_study.lint_json_data(ex_data), [], f"{ex_name} JSON lint issues")
-            ex_html = swipe.render_day_swipe_html(ex_data)
-            self.assertEqual(lint_study.lint_html(ex_html), [], f"{ex_name} HTML lint issues")
-        for kind in ("knowledge", "plan", "day", "errors"):
-            s_out = study.build_html(kind, study.SCHEMAS[kind])
-            self.assertEqual(
-                [i for i in lint_study.lint_html(s_out) if i.severity == "error"],
-                [],
-                f"Schema {kind} HTML has lint errors",
-            )
-
-        # 5. CLI rejects broken JSON and succeeds with --auto-fix
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            src = tmp_path / "broken.json"
-            out_file = tmp_path / "out.html"
-            src.write_text(json.dumps({
-                "kind": "day",
-                "title": "CLI 测试",
-                "units": [{"id": "U1", "title": "U1", "explanation": [{"title": "T", "board": [{"label": "L", "content": r"==$x=1==$"}]}]}],
-            }, ensure_ascii=False), encoding="utf-8")
-            fail_proc = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "render_swipe_day.py"), str(src), str(out_file)],
-                capture_output=True,
-                text=True,
-            )
-            self.assertNotEqual(fail_proc.returncode, 0)
-            self.assertFalse(out_file.exists())
-            ok_proc = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "render_swipe_day.py"), str(src), str(out_file), "--auto-fix"],
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
-            self.assertTrue(out_file.exists())
 
     def test_issue_28_outer_about_and_agent_issue_prompt(self) -> None:
         data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
@@ -3629,6 +2549,736 @@ console.log('OK');
             proc = run_node_script(harness, "issue32_check.js")
             self.assertIsNotNone(proc)
             self.assertEqual(proc.returncode, 0, f"Issue #32 runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_wave1_assets_shared_modules_cleanup_and_resize_observer(self) -> None:
+        from _shared import assets as shared_assets  # noqa: E402
+        from _shared import math_cloze as shared_math  # noqa: E402
+        from _shared import palettes as shared_palettes  # noqa: E402
+
+        # 1. Single source of truth across render_study_html, lint_study, and _shared
+        self.assertIs(study.CLOZE_SPAN_RE, shared_math.CLOZE_SPAN_RE)
+        self.assertIs(lint_study.CLOZE_SPAN_RE, shared_math.CLOZE_SPAN_RE)
+        self.assertIs(study._has_balanced_braces, shared_math._has_balanced_braces)
+        self.assertIs(lint_study._has_balanced_braces, shared_math._has_balanced_braces)
+        self.assertIs(study._preprocess_math_clozes, shared_math._preprocess_math_clozes)
+        self.assertIs(lint_study._preprocess_math_clozes_for_check, shared_math._preprocess_math_clozes)
+        self.assertIs(study.PALETTES, shared_palettes.PALETTES)
+        self.assertEqual(study.SKILL_VERSION, shared_palettes.SKILL_VERSION)
+
+        # Single-pass template substitution never double-replaces values containing placeholders
+        rendered_tpl = shared_assets.render_template(
+            "A=__A__, B=__B__",
+            {"__A__": "__B__", "__B__": "DONE"},
+        )
+        self.assertEqual(rendered_tpl, "A=__B__, B=DONE")
+
+        # 2. All standalone JS assets pass node --check
+        node = shutil.which("node")
+        if node:
+            for js_file in sorted(shared_assets.ASSETS_DIR.glob("*.js")):
+                proc = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, f"{js_file.name} syntax error:\n{proc.stderr}")
+
+        # 3. Dead sound popover JS and _has_cloze are removed; ResizeObserver & shared exercise helpers are wired
+        self.assertFalse(hasattr(swipe, "_has_cloze"))
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        swipe_out = swipe.render_day_swipe_html(data)
+        classic_out = study.build_html("day", data)
+        errors_out = study.build_html("errors", study.SCHEMAS["errors"])
+        for dead in (
+            "soundControl",
+            "soundToggleBtn",
+            "soundPopover",
+            "soundPopoverPinned",
+            "setSoundPopoverOpen",
+            "closeSoundPopover",
+        ):
+            self.assertNotIn(dead, swipe_out, f"Dead identifier {dead!r} leaked into swipe HTML")
+
+        self.assertIn("typeof ResizeObserver === 'function' && viewport", swipe_out)
+        self.assertIn("viewportObserver.observe(viewport)", swipe_out)
+        for label, html_text in (("swipe", swipe_out), ("classic", classic_out), ("errors", errors_out)):
+            self.assertIn("initSwipeExerciseCards(", html_text, f"Missing shared exercise wiring in {label}")
+            check_inline_js(html_text)
+
+
+class TestSwipeDayV12Enhancements(unittest.TestCase):
+    def test_sound_and_idle_popover_row_flex_css(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        sound_row_css = out.split(".sound-popover-row {", 1)[1].split("}", 1)[0]
+        self.assertIn("display: flex;", sound_row_css)
+        self.assertIn("align-items: center;", sound_row_css)
+
+        idle_row_css = out.split(".idle-reminder-row {", 1)[1].split("}", 1)[0]
+        self.assertIn("display: flex;", idle_row_css)
+        self.assertIn("justify-content: space-between;", idle_row_css)
+
+    def test_cloze_default_revealed_on_math_hydrated_runtime(self) -> None:
+        lesson = load_example("day-lesson.json")
+        lesson["preferences"] = {"cloze_default": "revealed"}
+        out = swipe.render_day_swipe_html(lesson)
+        check_inline_js(out)
+        self.assertIn('"cloze_default": "revealed"', out)
+        self.assertIn("document.addEventListener('swipe:mathhydrated'", out)
+
+        if not shutil.which("node"):
+            return
+
+        fn_eff = re.search(r"window\.getEffectiveClozeDefault = function\(\) \{[\s\S]*?\n    \};", out)
+        fn_aria = re.search(r"function syncClozeChipAria\(chip\) \{[\s\S]*?\n    \}", out)
+        fn_hyd = re.search(r"function hydrateMathClozes\(root\) \{[\s\S]*?\n    \}", out)
+        fn_sync_btn = re.search(r"function syncCardClozeButton\(card\) \{[\s\S]*?\n  \}", out)
+        fn_restore = re.search(r"function restoreSavedClozesOrDefault\(\) \{[\s\S]*?\n  \}", out)
+        self.assertTrue(all([fn_eff, fn_aria, fn_hyd, fn_sync_btn, fn_restore]))
+
+        harness = "\n".join([
+            "const assert = require('assert');",
+            "const storage = {};",
+            "const localStorage = { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } };",
+            "const window = { SWIPE_PAGE_DEFAULTS: { cloze_default: 'revealed' } };",
+            fn_eff.group(0),
+            fn_aria.group(0),
+            fn_hyd.group(0),
+            "function makeChip() {",
+            "  const attrs = {};",
+            "  return {",
+            "    dataset: {}, attrs,",
+            "    hasAttribute(k) { return k === 'data-revealed' ? ('revealed' in this.dataset) : (k in attrs); },",
+            "    setAttribute(k, v) { attrs[k] = String(v); },",
+            "  };",
+            "}",
+            "const mathChip = makeChip();",
+            "const toggleBtn = { dataset: { revealedAll: 'false' }, textContent: '揭晓全部挖空', attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); } };",
+            "const card = {",
+            "  dataset: { cardId: 'c1' },",
+            "  querySelector: sel => sel === '.card-cloze-toggle' ? toggleBtn : null,",
+            "  querySelectorAll: sel => sel.includes('cloze-chip') ? [mathChip] : [],",
+            "};",
+            "const cards = [card];",
+            "const state = { clozes: {} };",
+            "let clozeDefaultPref = 'revealed';",
+            "const document = { querySelectorAll: sel => sel.includes('cloze-math') ? [mathChip] : [] };",
+            fn_sync_btn.group(0),
+            fn_restore.group(0),
+            # 1. hydrateMathClozes honors SWIPE_PAGE_DEFAULTS.cloze_default = 'revealed'
+            "hydrateMathClozes(document);",
+            "assert.strictEqual(mathChip.dataset.revealed, 'true');",
+            "assert.strictEqual(mathChip.attrs['aria-pressed'], 'true');",
+            # 2. swipe:mathhydrated handler calls restoreSavedClozesOrDefault + syncCardClozeButton
+            "restoreSavedClozesOrDefault();",
+            "assert.strictEqual(mathChip.dataset.revealed, 'true');",
+            "assert.strictEqual(toggleBtn.dataset.revealedAll, 'true');",
+            "assert.strictEqual(toggleBtn.textContent, '重新遮罩挖空');",
+            "assert.strictEqual(toggleBtn.attrs['aria-pressed'], 'true');",
+            # 3. Saved per-card override [false] still respected over default revealed
+            "state.clozes.c1 = [false];",
+            "restoreSavedClozesOrDefault();",
+            "assert.strictEqual(mathChip.dataset.revealed, 'false');",
+            "assert.strictEqual(toggleBtn.dataset.revealedAll, 'false');",
+            "assert.strictEqual(toggleBtn.textContent, '揭晓全部挖空');",
+            "console.log('OK');",
+        ])
+        proc = run_node_script(harness, "cloze_default_revealed_check.js")
+        self.assertIsNotNone(proc)
+        self.assertEqual(proc.returncode, 0, f"Cloze default runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_global_space_guard_and_clozechange_event(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        self.assertIn(
+            "const SPACE_INTERACTIVE_SEL = 'button, a, summary, [role=\"button\"], [role=\"switch\"], [role=\"tab\"], .cloze-chip';",
+            out,
+        )
+        self.assertIn("if (ae && ae.matches && ae.matches(SPACE_INTERACTIVE_SEL)) return;", out)
+        self.assertIn("hiddenCloze.dispatchEvent(new CustomEvent('clozechange', { bubbles: true }));", out)
+        self.assertIn("document.addEventListener('clozechange', ev => {", out)
+
+    def test_sound_one_percent_volume_persistence_runtime(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        if not shutil.which("node"):
+            return
+
+        m = re.search(r"const SwipeAudio = \(\(\) => \{.*?\n  \}\)\(\);", out, re.S)
+        self.assertIsNotNone(m)
+        swipe_audio_js = m.group(0)
+
+        harness = "\n".join([
+            "const assert = require('assert');",
+            "const storage = {};",
+            "function bootAudio() {",
+            "  const localStorage = { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } };",
+            "  const window = {};",
+            "  const soundToggleBtn = null, soundMuteBtn = null, soundVolumeSlider = null, soundVolumeValue = null;",
+            swipe_audio_js,
+            "  return SwipeAudio;",
+            "}",
+            # Set volume to 1% -> persists as '1%' so it is unambiguous from legacy float '1' (100%)
+            "const a1 = bootAudio();",
+            "a1.setVolume(0.01);",
+            "assert.strictEqual(storage['swipe-review:sound-volume'], '1%');",
+            "assert.strictEqual(a1.getVolume(), 0.01);",
+            # Reloading from storage restores 0.01 (1%), NOT 1.0 (100%)
+            "const a2 = bootAudio();",
+            "assert.strictEqual(a2.isEnabled(), true);",
+            "assert.strictEqual(a2.getVolume(), 0.01);",
+            "assert.strictEqual(a2.getRawVolumePct(), 1);",
+            # Legacy bare '1' still loads as 1.0 (100%)
+            "storage['swipe-review:sound-volume'] = '1';",
+            "const a3 = bootAudio();",
+            "assert.strictEqual(a3.getVolume(), 1.0);",
+            "console.log('OK');",
+        ])
+        proc = run_node_script(harness, "sound_one_percent_check.js")
+        self.assertIsNotNone(proc)
+        self.assertEqual(proc.returncode, 0, f"1% volume persistence test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_capture_phase_sfx_fires_warn_despite_stop_propagation(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        block_m = re.search(
+            r"const WARN_SFX_SELECTOR = [\s\S]*?playSfx\('tap', ev\);\n  \}\);",
+            out,
+        )
+        self.assertIsNotNone(block_m, "Missing capture/bubble SFX click listener block")
+        self.assertIn("{ capture: true }", block_m.group(0))
+
+        if not shutil.which("node"):
+            return
+
+        harness = "\n".join([
+            "const assert = require('assert');",
+            "const captureListeners = [];",
+            "const bubbleListeners = [];",
+            "const document = {",
+            "  addEventListener(type, fn, opts) {",
+            "    if (type !== 'click') return;",
+            "    if (opts && opts.capture) captureListeners.push(fn);",
+            "    else bubbleListeners.push(fn);",
+            "  },",
+            "};",
+            "const soundMuteBtn = null, settingsToggleBtn = null;",
+            "let lastSfxEvent = null;",
+            "const played = [];",
+            "function playSfx(kind, ev) { played.push(kind); if (ev) lastSfxEvent = ev; }",
+            block_m.group(0),
+            # Simulate clicking a [data-sfx="warn"] button whose own handler calls stopPropagation()
+            "const btn = {",
+            "  disabled: false,",
+            "  dataset: { sfx: 'warn' },",
+            "  closest() { return this; },",
+            "  matches() { return true; },",
+            "};",
+            "let stopped = false;",
+            "const ev = { target: btn, stopPropagation() { stopped = true; } };",
+            "captureListeners.forEach(fn => fn(ev));",
+            "ev.stopPropagation();",
+            "if (!stopped) bubbleListeners.forEach(fn => fn(ev));",
+            "assert.deepStrictEqual(played, ['warn'], 'Capture listener must fire warn even when button calls stopPropagation()');",
+            "console.log('OK');",
+        ])
+        proc = run_node_script(harness, "capture_sfx_check.js")
+        self.assertIsNotNone(proc)
+        self.assertEqual(proc.returncode, 0, f"Capture-phase SFX test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_copy_text_double_click_race_and_fallback_modal_runtime(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        fn_copy = re.search(r"function copyText\(text, btn, filename\) \{[\s\S]*?\n    \}\n    function fallbackCopy\(text, done, filename\) \{[\s\S]*?\n    \}", out)
+        self.assertIsNotNone(fn_copy, "Missing copyText/fallbackCopy in rendered HTML")
+
+        if not shutil.which("node"):
+            return
+
+        harness = "\n".join([
+            "const assert = require('assert');",
+            "let nextId = 1;",
+            "const timers = new Map();",
+            "const cleared = [];",
+            "const setTimeout = (fn, ms) => { const id = nextId++; timers.set(id, { fn, ms }); return id; };",
+            "const clearTimeout = id => { cleared.push(id); timers.delete(id); };",
+            "const modalCalls = [];",
+            "const window = { openSwipeCopyFallbackModal: (txt, fname) => modalCalls.push({ txt, fname }) };",
+            "let clipboardSucceeds = true;",
+            "const navigator = {",
+            "  clipboard: {",
+            "    writeText: () => clipboardSucceeds ? Promise.resolve() : Promise.reject(new Error('denied')),",
+            "  },",
+            "};",
+            "const document = {",
+            "  createElement: () => ({ value: '', style: {}, setAttribute() {}, focus() {}, select() {} }),",
+            "  body: { appendChild() {}, removeChild() {} },",
+            "  execCommand: () => false,",
+            "};",
+            fn_copy.group(0),
+            "(async () => {",
+            "  // 1. Rapid double-click preserves original button label via dataset.origLabel & clears prior timer",
+            "  const btn = { textContent: '复制反馈', dataset: {} };",
+            "  copyText('hello', btn, 'out.md');",
+            "  await Promise.resolve();",
+            "  assert.strictEqual(btn.dataset.origLabel, '复制反馈');",
+            "  assert.strictEqual(btn.textContent, '已复制到剪贴板');",
+            "  const firstTimer = btn._copyResetTimer;",
+            "  assert.ok(firstTimer);",
+            "  // Second click while textContent is already '已复制到剪贴板'",
+            "  copyText('hello again', btn, 'out.md');",
+            "  await Promise.resolve();",
+            "  assert.ok(cleared.includes(firstTimer), 'Second click must clear previous reset timer');",
+            "  assert.strictEqual(btn.dataset.origLabel, '复制反馈');",
+            "  // Fire remaining timer -> restores original label '复制反馈', NOT '已复制到剪贴板'",
+            "  for (const [, entry] of timers) entry.fn();",
+            "  assert.strictEqual(btn.textContent, '复制反馈');",
+            "  // 2. When clipboard & execCommand both fail, fallback modal opens with text & filename",
+            "  clipboardSucceeds = false;",
+            "  copyText('fallback payload', btn, 'backup.md');",
+            "  await new Promise(r => global.setTimeout(r, 0));",
+            "  assert.strictEqual(modalCalls.length, 1);",
+            "  assert.deepStrictEqual(modalCalls[0], { txt: 'fallback payload', fname: 'backup.md' });",
+            "  console.log('OK');",
+            "})().catch(err => { console.error(err); process.exit(1); });",
+        ])
+        proc = run_node_script(harness, "copy_race_fallback_check.js")
+        self.assertIsNotNone(proc)
+        self.assertEqual(proc.returncode, 0, f"copyText runtime test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_multi_cdn_fallback_offline_cloze_and_inline_katex(self) -> None:
+        data = load_example("day-lesson.json")
+        out_cdn = swipe.render_day_swipe_html(data)
+        check_inline_js(out_cdn)
+
+        # 1. Multi-CDN fallback attributes & offline banner/cloze helpers
+        for marker in (
+            'data-katex-fallback="https://unpkg.com/katex@0.16.11/dist/katex.min.css|https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css"',
+            'data-katex-fallback="https://unpkg.com/katex@0.16.11/dist/katex.min.js|https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"',
+            "tryLoadFallbackCdnAssets",
+            "showOfflineMathBanner",
+            "离线源码模式（数学公式库未加载，挖空仍可点击查看）",
+            "splitOfflineSwipeClozes",
+            "hydrateOfflineSwipeClozes",
+        ):
+            self.assertIn(marker, out_cdn, f"Missing offline/CDN fallback marker: {marker}")
+
+        # 2. Node runtime test: offline \swipeCloze parser extracts balanced nested braces cleanly
+        if shutil.which("node"):
+            fn_split = re.search(r"function splitOfflineSwipeClozes\(raw\) \{[\s\S]*?\n    \}", out_cdn)
+            self.assertIsNotNone(fn_split)
+            harness = "\n".join([
+                "const assert = require('assert');",
+                fn_split.group(0),
+                "const segs = splitOfflineSwipeClozes('$$f(x) = {\\\\swipeCloze{\\\\frac{a}{b}}} + \\\\swipeCloze{c_0}$$');",
+                "assert.deepStrictEqual(segs, [",
+                "  { type: 'text', value: '$$f(x) = ' },",
+                "  { type: 'cloze', value: '\\\\frac{a}{b}' },",
+                "  { type: 'text', value: ' + ' },",
+                "  { type: 'cloze', value: 'c_0' },",
+                "  { type: 'text', value: '$$' },",
+                "]);",
+                "console.log('OK');",
+            ])
+            proc = run_node_script(harness, "offline_cloze_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Offline cloze split test failed:\n{proc.stdout}\n{proc.stderr}")
+
+        # 3. --inline-katex <dir> embeds local KaTeX CSS/JS/base64 font & tex2typst into single-file HTML
+        with tempfile.TemporaryDirectory() as tmp:
+            kdir = Path(tmp) / "katex"
+            (kdir / "fonts").mkdir(parents=True)
+            (kdir / "contrib").mkdir(parents=True)
+            (kdir / "fonts" / "KaTeX_Main.woff2").write_bytes(b"WOF2FAKEFONT")
+            (kdir / "katex.min.css").write_text(
+                "@font-face{font-family:KaTeX_Main;src:url(fonts/KaTeX_Main.woff2) format('woff2');}",
+                encoding="utf-8",
+            )
+            (kdir / "katex.min.js").write_text("window.katex = { renderToString: s => s };", encoding="utf-8")
+            (kdir / "contrib" / "auto-render.min.js").write_text("window.renderMathInElement = () => {};", encoding="utf-8")
+            (kdir / "tex2typst.min.js").write_text("window.typst2tex = s => s;", encoding="utf-8")
+
+            out_inline = swipe.render_day_swipe_html(data, inline_katex_dir=kdir)
+            self.assertIn('data-katex-inlined="true"', out_inline)
+            self.assertIn('data-tex2typst-inlined="true"', out_inline)
+            self.assertIn("url(data:font/woff2;base64,", out_inline)
+            self.assertNotIn("cdn.jsdelivr.net/npm/katex", out_inline)
+            self.assertNotIn("cdn.jsdelivr.net/npm/tex2typst", out_inline)
+            check_inline_js(out_inline)
+
+    def test_unit_cards_and_sequence_custom_interleaving(self) -> None:
+        # 1. Unit-level `cards: [...]` explicit interleaving
+        cards_lesson = {
+            "kind": "day",
+            "doc_id": "custom-cards-order",
+            "title": "自定义 cards 穿插顺序",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "自定义单元",
+                    "cards": [
+                        {"type": "concept", "id": "C1", "title": "先讲概念", "board": [{"label": "L", "content": "内容"}]},
+                        {"type": "quick_check", "id": "QC1", "title": "马上快检", "prompt": "题", "options": ["A", "B"], "answer": 0},
+                        {"type": "example", "id": "EX1", "title": "紧跟例题", "prompt": "例", "steps": [{"board": "步1", "talk": "讲1"}]},
+                        {"type": "pitfall", "id": "P1", "title": "再看避坑", "trap": "错", "fix": "对"},
+                        {"type": "exercise", "id": "Q1", "prompt": "练手", "solution": "解"},
+                    ],
+                }
+            ],
+        }
+        cards_1, _ = swipe.build_deck_cards(cards_lesson)
+        u1_kinds = [c["kind"] for c in cards_1 if c["unit_id"] == "U1"]
+        self.assertEqual(u1_kinds, ["concept", "quick_check", "example", "pitfall", "exercise"])
+        check_inline_js(swipe.render_day_swipe_html(cards_lesson))
+
+        # 2. Unit-level `sequence: [...]` custom interleaving + appending unlisted remainder
+        seq_lesson = {
+            "kind": "day",
+            "doc_id": "custom-seq-order",
+            "title": "自定义 sequence 穿插顺序",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "序列单元",
+                    "sequence": ["explanation:0", "quick_checks:0", "examples:0", "explanation:1"],
+                    "explanation": [
+                        {"title": "概念 A", "board": [{"label": "A", "content": "a"}]},
+                        {"title": "概念 B", "board": [{"label": "B", "content": "b"}]},
+                    ],
+                    "quick_checks": [{"id": "QC1", "title": "快检", "prompt": "q", "options": ["A", "B"], "answer": 1}],
+                    "examples": [{"id": "E1", "title": "例题", "prompt": "e", "steps": [{"board": "s", "talk": "t"}]}],
+                    "pitfalls": [{"title": "未列在sequence中的避坑", "trap": "x", "fix": "y"}],
+                }
+            ],
+        }
+        cards_2, _ = swipe.build_deck_cards(seq_lesson)
+        u1_titles = [(c["kind"], c["title"]) for c in cards_2 if c["unit_id"] == "U1"]
+        self.assertEqual(
+            u1_titles,
+            [
+                ("concept", "概念 A"),
+                ("quick_check", "快检"),
+                ("example", "例题"),
+                ("concept", "概念 B"),
+                ("pitfall", "未列在sequence中的避坑"),
+            ],
+        )
+        check_inline_js(swipe.render_day_swipe_html(seq_lesson))
+
+    def test_quick_check_multi_boolean_fill_and_letter_answer(self) -> None:
+        lesson = {
+            "kind": "day",
+            "doc_id": "qc-types-test",
+            "title": "多形态快检测试",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "快检形态",
+                    "quick_checks": [
+                        {
+                            "id": "QC-MULTI",
+                            "title": "多选题",
+                            "prompt": "下列哪些是偶数？",
+                            "options": ["2", "3", "4", "5"],
+                            "answers": [0, 2],
+                            "explanation": "2 和 4 是偶数。",
+                        },
+                        {
+                            "id": "QC-BOOL",
+                            "kind": "boolean",
+                            "title": "判断题",
+                            "prompt": "可导必连续，连续也必可导。",
+                            "answer": False,
+                            "explanation": "反例：$y=|x|$ 在 $x=0$ 连续但不可导。",
+                        },
+                        {
+                            "id": "QC-FILL",
+                            "kind": "fill",
+                            "title": "填空题",
+                            "prompt": "计算 $\\lim_{x \\to 1} (x^2 + 1)$ =",
+                            "accept": ["2", "2.0"],
+                            "explanation": "直接代入得 2。",
+                        },
+                        {
+                            "id": "QC-LETTER",
+                            "title": "字母答案单选",
+                            "prompt": "选 B",
+                            "options": ["甲", "乙", "丙"],
+                            "answer": "B",
+                            "explanation": "B 对应索引 1。",
+                        },
+                    ],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(lesson)
+        check_inline_js(out)
+        ctx = extract_deck_context(out)
+
+        # Multi-select
+        self.assertIn('data-qc-mode="multi" data-answers="[0, 2]"', out)
+        self.assertIn("qc-multi-submit", out)
+        self.assertEqual(ctx["card-QC-MULTI"]["quizMode"], "multi")
+        self.assertEqual(ctx["card-QC-MULTI"]["quizAnswers"], [0, 2])
+
+        # Boolean (False -> index 1 with default options ["正确", "错误"])
+        self.assertIn('data-qc-mode="boolean" data-answer="1"', out)
+        self.assertEqual(ctx["card-QC-BOOL"]["quizMode"], "boolean")
+        self.assertEqual(ctx["card-QC-BOOL"]["quizAnswer"], 1)
+        self.assertEqual(ctx["card-QC-BOOL"]["quizOptions"], ["正确", "错误"])
+
+        # Fill-in
+        self.assertIn('data-qc-mode="fill"', out)
+        self.assertIn("qc-fill-input", out)
+        self.assertIn("qc-fill-submit", out)
+        self.assertEqual(ctx["card-QC-FILL"]["quizMode"], "fill")
+        self.assertEqual(ctx["card-QC-FILL"]["quizAccept"], ["2", "2.0"])
+
+        # Letter answer "B" normalized to index 1
+        self.assertIn('data-qc-id="card-QC-LETTER" data-qc-mode="single" data-answer="1"', out)
+        self.assertEqual(ctx["card-QC-LETTER"]["quizAnswer"], 1)
+
+    def test_progress_export_import_reset_and_errors_draft_controls(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        for marker in (
+            'id="progress-export-btn"',
+            'id="progress-import-btn"',
+            'id="progress-import-input"',
+            'id="progress-reset-btn"',
+            "确认清空本课进度？再点一次",
+            "已重置本课进度（保留全部全局偏好设置）",
+            'id="review-copy-errors-btn"',
+            "buildErrorsDraftJson",
+            "errors-draft.json",
+        ):
+            self.assertIn(marker, out, f"Missing progress/export marker: {marker}")
+        check_inline_js(out)
+
+    def test_rescue_drawer_prerendered_html_truncate_math_and_mark_only(self) -> None:
+        # 1. _truncate_preserve_math never slices inside $...$, $$...$$, or `...`
+        long_math = "前半句说明非常非常长" * 10 + " 紧接公式 $\\lim_{x \\to 1} \\frac{x^2 - 1}{x - 1} = 2$ 后半句"
+        trunc = swipe._truncate_preserve_math(long_math, 115)
+        self.assertEqual(trunc.count("$") % 2, 0, f"Sliced inside math delimiter: {trunc!r}")
+        self.assertTrue(trunc.endswith("…"))
+
+        long_leading_math = "$$\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$$" + " 后面有很多字" * 20
+        trunc_lead = swipe._truncate_preserve_math(long_leading_math, 30)
+        self.assertEqual(trunc_lead.count("$$") % 2, 0, f"Sliced inside leading $$: {trunc_lead!r}")
+
+        # 2. Pre-rendered plainHtml / analogyHtml + mark-only button + draft/eval/QC choice prompt injection
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        ctx = extract_deck_context(out)
+        c1 = ctx["card-U1-concept-1"]
+        self.assertIn("plainHtml", c1)
+        self.assertIn("analogyHtml", c1)
+        self.assertIn("<p>", c1["plainHtml"])
+        self.assertIn('id="rescue-mark-only-btn"', out)
+        self.assertIn("仅标记待追问（稍后一起问）", out)
+        self.assertIn("【我的练习自评】", out)
+        self.assertIn("【我目前的作答草稿（", out)
+        self.assertIn("【我的快检作答】", out)
+
+        # 3. Node runtime check for stripClozeDelimiters
+        if shutil.which("node"):
+            fn_strip = re.search(r"function stripClozeDelimiters\(raw\) \{[\s\S]*?\n  \}", out)
+            self.assertIsNotNone(fn_strip)
+            harness = "\n".join([
+                "const assert = require('assert');",
+                fn_strip.group(0),
+                "assert.strictEqual(stripClozeDelimiters('条件 ==有限数== 且 `a == b == c`'), '条件 有限数 且 `a == b == c`');",
+                "assert.strictEqual(stripClozeDelimiters('$$x = ==1==$$ 与 $$a == b$$'), '$$x = 1$$ 与 $$a == b$$');",
+                "assert.strictEqual(stripClozeDelimiters('普通文本无挖空'), '普通文本无挖空');",
+                "console.log('OK');",
+            ])
+            proc = run_node_script(harness, "strip_cloze_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"stripClozeDelimiters test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_print_stylesheet_and_printable_cloze_toggle(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        for marker in (
+            "@media print {",
+            "body.swipe-deck-mode",
+            "body.print-keep-cloze .cloze-chip .cloze-inner",
+            "body.print-reveal-clozes",
+            'id="settings-print-btn"',
+            'id="print-keep-cloze"',
+            "window.print()",
+        ):
+            self.assertIn(marker, out, f"Missing print stylesheet marker: {marker}")
+
+    def test_exercise_local_image_upload_and_canvas_scratchpad(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        for marker in (
+            'class="sc-mini-btn img-upload-btn"',
+            'class="img-upload-input" accept="image/*" multiple hidden',
+            'class="img-preview-grid"',
+            'class="scratchpad-fold"',
+            'class="scratchpad-canvas" width="680" height="320" data-no-swipe',
+            'data-sp-tool="pen-dark"',
+            'data-sp-tool="pen-red"',
+            'data-sp-tool="eraser"',
+            'class="sc-mini-btn sp-clear-btn"',
+            'class="sc-mini-btn sp-save-img-btn"',
+            "compressImageBlob",
+        ):
+            self.assertIn(marker, out, f"Missing image/scratchpad marker: {marker}")
+
+    def test_mobile_pane_bar_gestures_safe_area_and_focus_timer_chip(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        for marker in (
+            'class="mobile-pane-bar"',
+            'data-pane-jump="board"',
+            'data-pane-jump="chat"',
+            'data-mobile-next-beat',
+            "canvas, [contenteditable=\"true\"], [data-no-swipe]",
+            "function hasTouchActionNone(",
+            "function applyEdgeDamping(",
+            "viewport.addEventListener('wheel'",
+            "env(safe-area-inset-top, 0px)",
+            "env(safe-area-inset-bottom, 0px)",
+            "env(safe-area-inset-left, 0px)",
+            "env(safe-area-inset-right, 0px)",
+            "@media (max-width: 480px)",
+            'id="focus-timer-chip"',
+            'id="settings-mobile-overview-btn"',
+            'id="settings-mobile-about-btn"',
+        ):
+            self.assertIn(marker, out, f"Missing mobile/gesture marker: {marker}")
+
+    def test_keyboard_shortcuts_time_spent_and_card_notes(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        for marker in (
+            "if (ev.shiftKey)",
+            "ctrl.retreat()",
+            "/^[1-4]$/.test(ev.key) || /^[a-dA-D]$/.test(ev.key)",
+            "(ev.key === 't' || ev.key === 'T')",
+            "ev.key === '?'",
+            'id="shortcuts-modal"',
+            'id="settings-shortcuts-btn"',
+            "state.timeSpent",
+            'id="review-time-box"',
+            'id="review-time-total"',
+            'id="review-time-list"',
+            "📝 速记",
+            'class="card-note-panel"',
+            'class="card-note-input"',
+            "state.notes",
+        ):
+            self.assertIn(marker, out, f"Missing shortcut/time/notes marker: {marker}")
+
+    def test_toc_accessibility_focus_trap_timer_idle_css_and_sync(self) -> None:
+        # 1. Duplicate card/unit/qc/ex IDs auto-deduped safely without crashing
+        dup_lesson = {
+            "kind": "day",
+            "doc_id": "dup-id-dedupe",
+            "title": "重复 ID 自动去重",
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "单元一",
+                    "quick_checks": [
+                        {"id": "QC1", "prompt": "q1", "options": ["A", "B"], "answer": 0},
+                        {"id": "QC1", "prompt": "q2", "options": ["A", "B"], "answer": 1},
+                    ],
+                    "exercises": [
+                        {"id": "EX1", "prompt": "e1"},
+                        {"id": "EX1", "prompt": "e2"},
+                    ],
+                },
+                {
+                    "id": "U1",
+                    "title": "单元二",
+                    "explanation": ["段落"],
+                },
+            ],
+        }
+        cards, ctx = swipe.build_deck_cards(dup_lesson)
+        card_ids = [c["id"] for c in cards]
+        self.assertEqual(len(card_ids), len(set(card_ids)), f"Duplicate card IDs were not deduped: {card_ids}")
+        self.assertIn("card-QC1-2", ctx)
+        self.assertIn("card-EX1-2", ctx)
+
+        # 2. Structural, accessibility, timer, CSS fallback, and state persistence markers
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        for marker in (
+            'class="toc-unit-group"',
+            'id="toc-empty-state"',
+            "card.inert = hiddenFromTree;",
+            "aria-hidden",
+            '<nav class="deck-segbar" id="deck-segbar"',
+            "seg.setAttribute('aria-current', 'step')",
+            "window.SwipeFocusTrap",
+            "window.scrollPaneToChild",
+            "window.swipePrefersReducedMotion",
+            'max="600"',
+            "timerState.savedModes",
+            "if (!document.title.startsWith('⏰ ')) document.title = `⏰ ${BASE_DOC_TITLE}`;",
+            "color: var(--on-accent);",
+            "color: var(--on-warn);",
+            "state.beats",
+            "state.steps",
+            "state.clozes",
+            "window.onSwipeStorageSync",
+        ):
+            self.assertIn(marker, out, f"Missing v1.2 polish marker: {marker}")
+
+        # Solid fallback declared before color-mix() in base eval-btn rule
+        eval_stuck_css = out.split('.eval-btn[data-eval="提示后无思路"].active {', 1)[1].split("}", 1)[0]
+        self.assertIn("background: var(--warn);", eval_stuck_css)
+        self.assertIn("background: color-mix(", eval_stuck_css)
+        self.assertLess(eval_stuck_css.index("background: var(--warn);"), eval_stuck_css.index("background: color-mix("))
+
+        # 3. Node runtime test: IdleFocusReminder slider adjustment while OFF must NOT enable alarm
+        if shutil.which("node"):
+            fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
+            fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
+            iife_idle = re.search(r"const IdleFocusReminder = \(\(\) => \{[\s\S]*?\n  \}\)\(\);", out)
+            self.assertTrue(all([fn_sec, fn_min, fn_fmt, fn_pause, iife_idle]))
+
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';",
+                "const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';",
+                "const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';",
+                "const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';",
+                "const IDLE_MIN_SEC = 10; const IDLE_MAX_SEC = 3600; const IDLE_DEFAULT_ACTIVE_SEC = 180;",
+                "const IDLE_CONTINUOUS_INTERVAL_MS = 2400; const MAX_IDLE_BEEPS = 2;",
+                "let nextTimerId = 1; const scheduled = new Map();",
+                "const setTimeout = (fn, ms) => { const id = nextTimerId++; scheduled.set(id, { fn, ms }); return id; };",
+                "const clearTimeout = id => scheduled.delete(id);",
+                "const storage = {};",
+                "const localStorage = { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } };",
+                "const document = { hidden: false, addEventListener() {} };",
+                "const makeCls = () => ({ _s: new Set(), toggle(n, f) { if (f) this._s.add(n); else this._s.delete(n); }, remove(n) { this._s.delete(n); } });",
+                "const idleEnableSwitch = { attrs: {}, classList: makeCls(), setAttribute(k, v) { this.attrs[k] = v; } };",
+                "const idleCustomControls = { classList: makeCls() };",
+                "const idleUnitBtns = [];",
+                "const idleDurationSlider = {}; const idleDurationInput = {}; const idleDurationValue = { textContent: '' };",
+                "const idleContinuousSwitch = { attrs: {}, classList: makeCls(), setAttribute(k, v) { this.attrs[k] = v; } };",
+                "const idleReminderToast = { hidden: true, classList: makeCls(), contains: () => false };",
+                "const idleReminderMsg = { textContent: '' }; const idleResumeBtn = { textContent: '' };",
+                "const soundToggleBtn = null; const settingsToggleBtn = null;",
+                "const SwipeAudio = { isEnabled: () => true, play() {} };",
+                "const cards = [{ dataset: { cardId: 'c1', cardKind: 'concept' } }];",
+                "let currentIdx = 0; let isOverview = false; const timerState = { status: 'idle' }; const state = { quizAnswers: {} };",
+                "let onSoundButtonSync = null, onTimerRunningChangeForIdle = null, onIdleContextChange = null, onIdleUserAction = null, lastTimerRunningForIdle = false;",
+                fn_sec.group(0),
+                fn_min.group(0),
+                fn_fmt.group(0),
+                fn_pause.group(0),
+                iife_idle.group(0),
+                # Starts OFF (0 seconds)
+                "assert.strictEqual(IdleFocusReminder.getSeconds(), 0);",
+                "assert.strictEqual(scheduled.size, 0);",
+                # Adjust slider to 10 minutes while OFF -> updates preview & lastActiveSeconds, stays OFF with 0 timers!
+                "IdleFocusReminder.applyUnitValue('10', false);",
+                "assert.strictEqual(IdleFocusReminder.getSeconds(), 0, 'Sliding while OFF must NOT enable idle alarm');",
+                "assert.strictEqual(scheduled.size, 0, 'Sliding while OFF must NOT schedule any timer');",
+                "assert.strictEqual(idleDurationValue.textContent, '10 分钟');",
+                "assert.strictEqual(storage[IDLE_REMIND_LAST_SEC_KEY], '600');",
+                # Now explicitly turning ON uses the pre-configured 10 minutes
+                "IdleFocusReminder.setEnabled(true, false);",
+                "assert.strictEqual(IdleFocusReminder.getSeconds(), 600);",
+                "assert.strictEqual(scheduled.size, 1);",
+                "console.log('OK');",
+            ])
+            proc = run_node_script(harness, "idle_slider_off_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Idle slider while OFF test failed:\n{proc.stdout}\n{proc.stderr}")
 
 
 if __name__ == "__main__":

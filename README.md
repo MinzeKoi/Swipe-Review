@@ -22,7 +22,7 @@
 <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MinzeKoi/Swipe-Review/ci.yml?branch=main&label=CI&color=2F5241&logo=githubactions&logoColor=white" alt="CI 状态"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3D5A4B" alt="MIT 许可证"></a>
 
-<sub>单文件自包含 HTML · <a href="examples/day-lesson.json">理科示例 JSON</a> · <a href="examples/day-lesson-humanities.json">文科示例 JSON</a> · <a href="references/html-export.md">Schema 规范</a> · <a href="references/daily-study.md">拆卡原则</a> · <a href="UPSTREAM.md">演进说明</a> · <a href="CONTRIBUTING.md">参与贡献</a></sub>
+<sub>单文件自包含 HTML · <a href="examples/day-lesson.json">理科示例</a> · <a href="examples/day-lesson-humanities.json">文科示例</a> · <a href="examples/knowledge.json">知识清单</a> · <a href="examples/plan.json">备考计划</a> · <a href="examples/errors.json">错题本</a> · <a href="references/html-export.md">Schema 规范</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="CONTRIBUTING.md">参与贡献</a></sub>
 
 </div>
 
@@ -54,7 +54,7 @@
 
 一张卡只消化一个小点。桌面端左右边缘留出约 `54px` 的相邻卡细边，不抢视线，却让你一眼知道前后还有内容；手机或窄窗下自动改为上下堆叠，黑板与原题在上、讲解与作答框在下。
 
-点开按钮、翻页、答对快检时，页面会用零依赖 Web Audio 合成轻快提示音；遇到避坑、答错或点下「没听懂」，声音切换成更醒目的双脉冲警示音，右上角音量按钮可展开滑块调节 0%–200%（默认 100% 清晰音量，支持最高 200% 增益并内置柔和限幅防破音）或一键静音并记住偏好。
+点开按钮、翻页、答对快检时，页面会用零依赖 Web Audio 合成轻快提示音；遇到避坑、答错或点下「没听懂」，声音切换成更醒目的双脉冲警示音。点开顶栏统一的 **`⚙ 设置`** 弹层，即可一站调节明暗主题、5 套护眼配色、0%–200% 音量滑块（默认 100% 清晰音量，支持最高 200% 增益并内置柔和限幅防破音）、一键静音、4×4 自定义音效与走神提醒，并自动记住偏好。
 
 ### 夜间深色模式
 
@@ -66,7 +66,7 @@
 
 ### 3 秒快问快答，防“假懂”
 
-左边出题，右边点选，马上判对错、给大白话解析，不让你点头以为懂了其实没懂。
+左边出题，右边点选或填答，支持**单选、多选（`answers`）、填空（`kind: "fill"`）与判断（`kind: "boolean"`）**四种快检形态，配合键盘 `1–4` / `A–D` 快捷作答，马上判对错、给大白话解析，不让你点头以为懂了其实没懂。
 
 <p align="center">
   <img src="docs/images/readme/quickcheck.png" width="100%" alt="3 秒快检微测卡，答题后右侧立即弹出正确反馈与解析">
@@ -82,14 +82,14 @@
 
 ### 分步规范板书与实战练习
 
-例题左黑板锁住原题、同步写出规范步骤，右栏一句句带思路，每一步都能单点「? 这步没懂」；练习卡保留「Typst 输入 / LaTeX 输入（均支持实时公式预览）/ 答案在图片上」切换、折叠提示与解析、三态自评与草稿本地保存。
+例题左黑板锁住原题、同步写出规范步骤，右栏一句句带思路，每一步都能单点「? 这步没懂」；练习卡保留「Typst 输入 / LaTeX 输入（均支持实时公式预览）/ 答案在图片上」切换、折叠提示与解析、**四态自评（`独立做对` / `看提示做对` / `提示后无思路` / `做错`）**与草稿本地保存。
 
 <p align="center">
   <img src="docs/images/readme/example.png" width="100%" alt="分步例题卡片：左黑板固定题干与第 1、2 步推导，右老师逐句讲解并附带这步没懂按钮">
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/exercise.png" width="100%" alt="实战练习卡片：左黑板放原题与折叠提示解析，右栏提供 Typst 公式实时预览与三态自评">
+  <img src="docs/images/readme/exercise.png" width="100%" alt="实战练习卡片：左黑板放原题与折叠提示解析，右栏提供 Typst 公式实时预览与四态自评">
 </p>
 
 ### 卡住了？双层「没听懂」救援抽屉
@@ -134,11 +134,13 @@
 <summary>还有哪些小细节？</summary>
 
 - **主动回忆挖空**：支持 `==关键词==`、`==$LaTeX$==` 以及公式内部 `$$... ==关键项== ...$$`（通过 `\swipeCloze` 渲染），点击或按 `Space` 逐个揭晓；行内代码里的 `a == b` 和单独的 `==` 不会误判。
+- **围栏代码块与富文本**：支持 Markdown 三反引号围栏代码块（` ```lang ... ``` `）、嵌套列表、表格与块级引用，方便计算机/算法/编程课程在黑板展示清晰代码。
+- **四文档互通导航与离线自包含**：`knowledge` / `plan` / `day` / `errors` 均支持顶层 `links` 互通导航条与打印友好样式（`@media print`）；传入 `--inline-katex <KaTeX dist 目录>` 可将 KaTeX CSS/JS 与字体直接内联为 100% 离线单文件 HTML。
 - **全局常驻计时器**：顶栏 `⏱` 支持倒计时（`5 / 15 / 30 / 60` 分预设或自定义分钟）与正计时，切卡及「展开全部」模式下始终可见，可一键暂停/继续、重置、隐藏顶栏读数（后台继续计时）并在归零时弹出温和提醒与静音可控的轻柔提示音；自定义卡片还可通过 `data-timer-start` 或 `window.SwipeTimer` 同步驱动全局计时器。
 - **统一偏好设置菜单、5 套护眼配色与外置「关于」面板**：顶栏收口为 `目录`、`展开全部`、`全屏`、`⏱`、`⚙ 设置`（无常驻小红点打扰）与外置直达 `关于` 按钮；设置内统一管理明暗主题、5 套自习室护眼配色（`forest` / `parchment` / `mist` / `plum` / `crisp`）、0%–200% 音量与一键静音、**翻页 / 做对 / 按键 / 提醒** 4×4 零依赖 Web Audio 自定义音效、**走神提醒（自定义 `10秒`–`60分钟` 时长 + 可选「触发后持续响铃」模式**，做题/未答快检/计时器运行/复盘/后台自动暂停，交互即停）、默认公式输入模式（`Typst` / `LaTeX`）、顶栏计时器显隐与默认挖空显示（遮挡/展开）。外置「关于 Swipe-Review」弹窗支持一键复制脱敏排查信息与**「复制报告 Bug 或功能建议的提示词」**（顶部留空补充并支持预览编辑）。
-- **静态公式与排版校验（Lint）**：新增零依赖 `scripts/lint_study.py`，并在渲染脚本 CLI 中默认自动执行（支持 `--auto-fix` 自动修复安全问题），拦截公式与挖空交叉嵌套（如 `==$...==$`）、未成对 `$` / `$$`、反斜杠转义丢失、残留 `**` 或原始 LaTeX 源码外露。
-- **自动检查更新**：Skill 通过根目录 `VERSION` 维护版本号；`scripts/check_update.py` 在 24 小时冷却缓存内轻量比对 GitHub 最新 Release / `VERSION`，发现新版本时温和提示更新方式，离线或失败时静默跳过（可设 `SWIPE_REVIEW_NO_UPDATE_CHECK=1` 关闭）。
-- **向下兼容旧版 JSON**：原有 `good-learning` 每日课程 JSON 不用改字段，直接渲染为左黑板 + 右对话卡片流。
+- **静态公式与排版校验（Lint）**：零依赖 `scripts/lint_study.py` 已接入渲染 CLI 默认流程（支持 `--auto-fix`、`--write-fix`、`--strict`、`--no-katex`），检出致命 JSON 错误即短路终止，拦截公式与挖空交叉嵌套（如 `==$...==$`）、未成对 `$` / `$$`、反斜杠转义丢失、SVG 越界/硬编码颜色、残留 `**` 或原始 LaTeX 源码外露。
+- **自动检查更新与版本同步**：Skill 通过根目录 `VERSION` 维护单一版本号（`scripts/bump_version.py --check` 校验 6 处同步）；`scripts/check_update.py` 在 24 小时冷却缓存内轻量比对 GitHub 最新 Release / `VERSION`，发现新版本时温和提示更新方式，离线或失败时静默跳过（可设 `SWIPE_REVIEW_NO_UPDATE_CHECK=1` 关闭）。
+- **向下兼容旧版 JSON**：原有 `good-learning` 每日课程 JSON 不用改字段，直接渲染为左黑板 + 右对话卡片流；新版本亦支持在单元内通过 `cards` / `sequence` 自定义卡片穿插顺序。
 - **动效无障碍**：支持 `prefers-reduced-motion`，关掉系统动效后自动收敛过渡动画。
 - **纯净公式上下文**：每张卡的原始 Markdown/LaTeX 单独写入 `#deck-context-data` JSON 块，复制追问提示词时不会混入 KaTeX 渲染噪声。
 
@@ -148,25 +150,28 @@
 
 ### 在线试用（无需安装，打开即滑）
 
-直接访问 [GitHub Pages 试用站](https://minzekoi.github.io/Swipe-Review/)（随 `main` 分支自动构建部署）：
+直接访问 [GitHub Pages 试用站](https://minzekoi.github.io/Swipe-Review/)（随 `main` 分支自动构建部署，支持 5 套护眼配色与明暗主题全站同步）：
 
-- **[理科示例 · 双侧极限、分段点与连续性（14 卡）](https://minzekoi.github.io/Swipe-Review/stem.html)** — 双栏板书联动、公式内挖空 `\swipeCloze`、函数滑块交互图、Typst 练习与收尾复盘
-- **[文科示例 · 毛概导论高频节点与定语辨析（15 卡）](https://minzekoi.github.io/Swipe-Review/humanities.html)** — 要件/定语挖空记忆、易混避坑对照、5 道情形快检与三步材料案例拆解
-- **[总结复盘导图示例（SVG）](https://minzekoi.github.io/Swipe-Review/summary-map.svg)** — 由 `render_summary_map.py` 导出的可编辑 SVG
+- **[理科示例 · 双侧极限、分段点与连续性](https://minzekoi.github.io/Swipe-Review/stem.html)** — 双栏板书联动、公式内挖空 `\swipeCloze`、双视图滑块实验、Typst/LaTeX 练习与收尾复盘
+- **[文科示例 · 毛概导论高频节点与定语辨析](https://minzekoi.github.io/Swipe-Review/humanities.html)** — 要件/定语挖空记忆、易混避坑对照、情形快检与三步材料案例拆解
+- **[知识清单示例](https://minzekoi.github.io/Swipe-Review/knowledge.html)** · **[备考计划示例](https://minzekoi.github.io/Swipe-Review/plan.html)** · **[错题本示例](https://minzekoi.github.io/Swipe-Review/errors.html)** — 完整学习闭环四件套，顶部导航条互联跳转
+- **[总结复盘导图示例（主题预览 / SVG）](https://minzekoi.github.io/Swipe-Review/summary-map.html)** — 由 `render_summary_map.py` 导出的可编辑矢量导图
 
 ### 本地渲染
 
-只需 Python 3.10+，渲染 HTML 不需要装任何第三方包：
+只需 Python 3.10+，渲染 HTML 与使用统一 CLI 均不需要安装任何第三方包：
 
 ```bash
-# 理科示例（14 张卡片，含交互实验、例题与练习）
-python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
+# 方式 1：直接使用统一 CLI（零依赖；也可 pip install -e . 后直接调用 swipe-review）
+python3 scripts/cli.py render examples/day-lesson.json demo/day-demo.html
+python3 scripts/cli.py build examples --out-dir demo/site-preview
 
-# 文科示例（15 张卡片，含易混避坑、快检与案例拆解）
+# 方式 2：调用单个渲染脚本（100% 向下兼容）
+python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
 python3 scripts/render_swipe_day.py examples/day-lesson-humanities.json demo/day-humanities.html
 ```
 
-用浏览器直接打开生成的单文件 HTML 即可离线体验。
+用浏览器直接打开生成的单文件 HTML 即可离线体验（如需 100% 断网渲染 KaTeX 公式，可传入 `--inline-katex /path/to/katex/dist`）。
 
 > 如需使用 `render_summary_map.py` 额外导出 PNG 导图，请安装 `requirements.txt` 中的 `Pillow>=9.1`。
 
@@ -198,13 +203,15 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-rev
 
 ## 脚本一览
 
-| 脚本 | 作用 | 依赖 |
+| 脚本 / 命令 | 作用 | 依赖 |
 | :--- | :--- | :--- |
+| `scripts/cli.py`（`swipe-review`） | 统一 CLI：`render` / `lint` / `build` / `map` / `schema` / `check-update` | Python 标准库 |
 | `scripts/render_swipe_day.py` | 每日课程 JSON → Swipe-Review 左右滑卡 HTML（内置 Lint） | Python 标准库 |
-| `scripts/render_study_html.py` | 统一入口：`knowledge` / `plan` / `day` / `errors`（内置 Lint） | Python 标准库 |
-| `scripts/lint_study.py` | 静态校验与自动修复公式、挖空、SVG 越界与排版问题 | Python 标准库 |
-| `scripts/render_summary_map.py` | 总结导图 JSON → 可编辑 SVG（可选 PNG） | 标准库（PNG 需 Pillow） |
+| `scripts/render_study_html.py` | 统一渲染：`knowledge` / `plan` / `day` / `errors`（内置 Lint、支持 `--inline-katex`） | Python 标准库 |
+| `scripts/lint_study.py` | 静态校验与自动修复公式、挖空、Schema、SVG 越界/硬编码颜色与排版问题 | Python 标准库 |
+| `scripts/render_summary_map.py` | 总结导图 JSON → 可编辑 SVG（支持 `--theme` / `--palette` / `--schema` 与可选 PNG） | 标准库（PNG 需 Pillow） |
 | `scripts/check_update.py` | 轻量检查 Skill 新版本（24h 缓存，离线静默跳过） | Python 标准库 |
+| `scripts/bump_version.py` | 校验（`--check`）或原子同步全仓库 6 处 SemVer 版本号 | Python 标准库 |
 
 参数说明与新旧兼容 JSON Schema 见 [references/html-export.md](references/html-export.md)；左黑板 + 右对话的拆卡原则见 [references/daily-study.md](references/daily-study.md)。
 
@@ -214,11 +221,14 @@ git clone https://github.com/MinzeKoi/Swipe-Review.git ~/.codex/skills/swipe-rev
 | :--- | :--- |
 | 点击左右露边 / 触控左右滑 | 切到上一张 / 下一张 |
 | `←` / `→` | 上一张 / 下一张 |
-| `Space` | 优先揭晓下一个挖空 → 推进对话 / 例题下一步 → 跳下一张 |
+| `Space` / `Shift+Space` | 优先揭晓下一个挖空 → 推进对话 / 例题下一步 → 跳下一张；`Shift+Space` 反向回退 |
+| `1–4` / `A–D` | 在 3 秒快检卡上快捷选择或切换对应选项 |
+| `T` | 打开 / 关闭课程目录抽屉 |
 | `U` | 打开当前卡的「没听懂」双层救援抽屉 |
 | `O` | 在「左右滑卡流」与「展开全部（截图模式）」之间切换 |
 | `F` | 一键进入 / 退出全屏专注模式（不支持原生 API 时自动降级） |
-| `Esc` | 关闭关于弹窗、提醒条、设置/计时弹层、目录、救援抽屉或退出页内全屏 |
+| `?` | 打开 / 关闭快捷键帮助面板 |
+| `Esc` | 关闭关于弹窗、帮助面板、提醒条、设置/计时弹层、目录、救援抽屉或退出页内全屏 |
 
 <details>
 <summary>输出目录约定与测试命令</summary>

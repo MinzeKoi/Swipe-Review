@@ -1,0 +1,46 @@
+name: Bug 反馈
+description: 反馈渲染异常、公式/挖空错乱、交互或样式问题
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认**不要粘贴个人私有笔记、试卷原卷或私有文件路径**。若在 HTML 页面中发现问题，也可直接点顶栏「关于」→「复制版本与环境信息」粘贴到下方。
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题现象
+      description: 简述你遇到的问题以及预期行为。
+      placeholder: 例如：在深色模式下，多行块级公式里的挖空无法点击展开……
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 脱敏最小复现片段 / 公式原文
+      description: 请附上可复现问题的最小脱敏 JSON 片段、公式原文或复现步骤（严禁包含私有笔记或真题原卷）。
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境与版本信息
+      description: Skill 版本、操作系统、Python 版本、浏览器及设备（桌面端 / 移动端横竖屏）。可直接粘贴「关于」面板复制的环境摘要。
+      placeholder: |
+        - Swipe-Review 版本：v1.1.0
+        - 操作系统：
+        - Python 版本：
+        - 浏览器 / 设备：
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或终端报错（可选）
+      description: 若涉及排版、深浅色配色或 CLI 报错，可在此拖入脱敏截图或粘贴命令输出。

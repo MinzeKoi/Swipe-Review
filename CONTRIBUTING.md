@@ -20,10 +20,22 @@
 2. **本地修改与验证**：
 
    ```bash
-   # 渲染示例课程并在浏览器检查效果（demo/ 已忽略，不会误提交）
-   python3 scripts/render_swipe_day.py examples/day-lesson.json demo/day-demo.html
+   # 1. 使用统一 CLI 批量渲染公开示例并在浏览器检查效果（demo/ 已忽略，不会误提交）
+   python3 scripts/cli.py build examples --out-dir demo/batch-test
 
-   # 运行单元测试（本地装有 Node.js 时会自动运行内联 JS 语法校验）
+   # 2. 严格静态校验全部公开示例 JSON（含 summary-map）
+   python3 scripts/lint_study.py --strict \
+     examples/day-lesson.json \
+     examples/day-lesson-humanities.json \
+     examples/knowledge.json \
+     examples/plan.json \
+     examples/errors.json
+   python3 scripts/lint_study.py --kind summary-map --strict examples/summary-map.json
+
+   # 3. 校验所有版本位置保持同步
+   python3 scripts/bump_version.py --check
+
+   # 4. 运行单元测试（本地装有 Node.js 时会自动运行内联 JS 语法校验）
    python3 -m unittest discover -s tests -v
    ```
 
@@ -31,9 +43,9 @@
 
 ### PR 提交前自检
 
-- [ ] 单元测试与 GitHub Actions CI 已通过
+- [ ] 单元测试、`lint_study.py --strict`、`bump_version.py --check` 与 GitHub Actions CI 已通过
 - [ ] 若改动界面、布局、暗色模式或移动端适配，已附上变更前后截图
-- [ ] 未给 HTML 渲染脚本新增第三方依赖（保持 Python 标准库零依赖、单文件自包含）
+- [ ] 未给 HTML 渲染脚本与核心 CLI 新增第三方依赖（保持 Python 标准库零依赖、单文件自包含）
 - [ ] 未破坏旧版 `good-learning` JSON Schema 向下兼容
 - [ ] 未包含任何个人私有笔记、真题原文或与本次改动无关的文件
 
