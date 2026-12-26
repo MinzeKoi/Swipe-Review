@@ -1,0 +1,46 @@
+name: 功能建议
+description: 提出新卡片类型、交互体验、CLI 工具或 Skill 指令优化建议
+title: "【功能建议】"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出功能建议！请保持标题以 `【功能建议】` 开头，并尽量描述真实的学习/复习场景，帮助我们保持 Swipe-Review 安静、克制、零依赖的自习室气质。
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与痛点
+      description: 你在什么学习场景下遇到了什么不便？
+      placeholder: 例如：复习物理公式时，希望在快检卡上可以直接用键盘数字键选择选项……
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案或交互效果
+      description: 你希望它如何工作？如果有 JSON Schema 或 UI 草图想法，也欢迎补充。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options:
+        - 卡片流交互 / 样式 / 主题
+        - 公式 / 挖空 / Markdown 渲染
+        - CLI / 校验器 / 导图脚本
+        - Skill 指令与教学拆卡
+        - 文档 / 示例 / 试用站
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 补充说明（可选）
+      description: 是否考虑过其他替代方案，或是否愿意提交 PR 共同实现？

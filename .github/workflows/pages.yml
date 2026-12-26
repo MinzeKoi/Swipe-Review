@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "VERSION"
       - "examples/**"
       - "scripts/**"
       - "site/**"
@@ -35,17 +36,251 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Build demo HTML and summary map
+      - name: Strict lint all example JSON sources
+        run: |
+          python3 scripts/lint_study.py --strict \
+            examples/day-lesson.json \
+            examples/day-lesson-humanities.json \
+            examples/knowledge.json \
+            examples/plan.json \
+            examples/errors.json
+          python3 scripts/lint_study.py --kind summary-map --strict examples/summary-map.json
+
+      - name: Build demo HTML suite and summary map
         run: |
           mkdir -p _site
           cp site/index.html _site/index.html
           python3 scripts/render_swipe_day.py examples/day-lesson.json _site/stem.html
           python3 scripts/render_swipe_day.py examples/day-lesson-humanities.json _site/humanities.html
-          python3 scripts/render_summary_map.py examples/summary-map.json _site/summary-map.svg
-          test -s _site/index.html && test -s _site/stem.html && test -s _site/humanities.html && test -s _site/summary-map.svg
+          python3 scripts/render_study_html.py examples/knowledge.json _site/knowledge.html --kind knowledge
+          python3 scripts/render_study_html.py examples/plan.json _site/plan.html --kind plan
+          python3 scripts/render_study_html.py examples/errors.json _site/errors.html --kind errors
+          python3 scripts/render_summary_map.py examples/summary-map.json _site/summary-map.svg --theme auto
+
+      - name: Generate themed summary-map viewer page
+        run: |
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          from _shared.palettes import PALETTE_IDS, PALETTES, _build_palette_css
+
+          palette_css = _build_palette_css()
+          svg_markup = Path("_site/summary-map.svg").read_text(encoding="utf-8")
+          palette_opts = "".join(
+              f'<button type="button" class="palette-option" data-palette-option="{p["id"]}" aria-pressed="false">'
+              f'<span class="palette-swatch" data-swatch-id="{p["id"]}" aria-hidden="true"></span>'
+              f'<span>{p["label"]}</span><span class="palette-check" aria-hidden="true">✓</span></button>'
+              for p in PALETTES
+          )
+          html_doc = f"""<!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>复盘导图示例 · Swipe-Review</title>
+            <script>
+              (() => {{
+                try {{
+                  const saved = localStorage.getItem('swipe-review:theme');
+                  if (saved === 'dark' || saved === 'light') {{
+                    document.documentElement.dataset.theme = saved;
+                  }} else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {{
+                    document.documentElement.dataset.theme = 'dark';
+                  }} else {{
+                    document.documentElement.dataset.theme = 'light';
+                  }}
+                  const valid = {PALETTE_IDS!r};
+                  const pal = localStorage.getItem('swipe-review:palette');
+                  document.documentElement.dataset.palette = valid.includes(pal) ? pal : 'forest';
+                }} catch (_e) {{}}
+              }})();
+            </script>
+            <style>
+              {palette_css}
+              * {{ box-sizing: border-box; }}
+              body {{
+                margin: 0;
+                min-height: 100dvh;
+                background: var(--bg);
+                color: var(--text);
+                font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+              }}
+              a {{ color: inherit; text-decoration: none; }}
+              .topbar {{
+                max-width: 1180px;
+                margin: 0 auto;
+                padding: 16px 20px;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+              }}
+              .actions {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+              .btn-ghost {{
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                border: 1px solid var(--border);
+                background: var(--surface);
+                color: var(--text);
+                border-radius: 999px;
+                padding: 6px 13px;
+                font-size: 0.84rem;
+                font-weight: 600;
+                font-family: inherit;
+                cursor: pointer;
+              }}
+              .btn-ghost:hover {{ border-color: var(--accent); color: var(--accent); }}
+              .palette-control {{ position: relative; }}
+              .palette-popover {{
+                position: absolute;
+                right: 0;
+                top: calc(100% + 8px);
+                width: 190px;
+                padding: 10px;
+                border-radius: 14px;
+                border: 1px solid var(--border);
+                background: var(--surface);
+                box-shadow: var(--shadow-active);
+                z-index: 30;
+              }}
+              .palette-option-list {{ display: flex; flex-direction: column; gap: 4px; }}
+              .palette-option {{
+                width: 100%;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                padding: 7px 8px;
+                border: 1px solid transparent;
+                border-radius: 10px;
+                background: transparent;
+                color: var(--text);
+                font-size: 0.84rem;
+                font-weight: 600;
+                font-family: inherit;
+                cursor: pointer;
+              }}
+              .palette-option:hover {{ background: var(--surface-soft); }}
+              .palette-option.active {{ background: var(--accent-soft); color: var(--accent); }}
+              .palette-swatch {{
+                width: 16px;
+                height: 16px;
+                border-radius: 50%;
+                border: 1px solid var(--border);
+                flex-shrink: 0;
+              }}
+              .palette-check {{ margin-left: auto; opacity: 0; }}
+              .palette-option.active .palette-check {{ opacity: 1; }}
+              .stage {{
+                max-width: 1180px;
+                margin: 0 auto 32px;
+                padding: 0 20px;
+              }}
+              .map-frame {{
+                border: 1px solid var(--border);
+                border-radius: 18px;
+                background: var(--surface);
+                box-shadow: var(--shadow);
+                padding: 16px;
+                overflow-x: auto;
+              }}
+              .map-frame svg {{
+                display: block;
+                width: 100%;
+                height: auto;
+                border-radius: 12px;
+              }}
+            </style>
+          </head>
+          <body>
+            <header class="topbar">
+              <div class="actions">
+                <a class="btn-ghost" href="./">← 返回演示首页</a>
+                <a class="btn-ghost" href="./summary-map.svg" target="_blank" rel="noopener noreferrer">查看原始 SVG ↗</a>
+              </div>
+              <div class="actions">
+                <div class="palette-control" data-palette-control>
+                  <button type="button" class="btn-ghost" data-palette-toggle aria-haspopup="true" aria-expanded="false">🎨 配色</button>
+                  <div class="palette-popover" data-palette-popover hidden>
+                    <div class="palette-option-list">{palette_opts}</div>
+                  </div>
+                </div>
+                <button type="button" class="btn-ghost" data-theme-toggle>🌓</button>
+              </div>
+            </header>
+            <main class="stage">
+              <div class="map-frame">{svg_markup}</div>
+            </main>
+            <script>
+              (() => {{
+                const VALID = {PALETTE_IDS!r};
+                function applyTheme(t) {{
+                  const next = t === 'dark' ? 'dark' : 'light';
+                  document.documentElement.dataset.theme = next;
+                  try {{ localStorage.setItem('swipe-review:theme', next); }} catch (_e) {{}}
+                  document.querySelectorAll('[data-theme-toggle]').forEach((b) => {{
+                    b.textContent = next === 'dark' ? '☀️ 浅色' : '🌓 深色';
+                  }});
+                }}
+                function applyPalette(p) {{
+                  const next = VALID.includes(p) ? p : 'forest';
+                  document.documentElement.dataset.palette = next;
+                  try {{ localStorage.setItem('swipe-review:palette', next); }} catch (_e) {{}}
+                  document.querySelectorAll('[data-palette-option]').forEach((b) => {{
+                    const on = b.getAttribute('data-palette-option') === next;
+                    b.classList.toggle('active', on);
+                    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                  }});
+                }}
+                applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+                applyPalette(document.documentElement.dataset.palette || 'forest');
+                document.querySelectorAll('[data-theme-toggle]').forEach((b) => {{
+                  b.addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+                }});
+                const ctrl = document.querySelector('[data-palette-control]');
+                const tog = document.querySelector('[data-palette-toggle]');
+                const pop = document.querySelector('[data-palette-popover]');
+                if (tog && pop) {{
+                  tog.addEventListener('click', (e) => {{
+                    e.stopPropagation();
+                    pop.hidden = !pop.hidden;
+                    tog.setAttribute('aria-expanded', pop.hidden ? 'false' : 'true');
+                  }});
+                  pop.querySelectorAll('[data-palette-option]').forEach((b) => {{
+                    b.addEventListener('click', () => {{
+                      applyPalette(b.getAttribute('data-palette-option') || 'forest');
+                      pop.hidden = true;
+                      tog.setAttribute('aria-expanded', 'false');
+                    }});
+                  }});
+                  document.addEventListener('click', (e) => {{
+                    if (ctrl && !ctrl.contains(e.target)) {{ pop.hidden = true; tog.setAttribute('aria-expanded', 'false'); }}
+                  }});
+                  document.addEventListener('keydown', (e) => {{
+                    if (e.key === 'Escape' && !pop.hidden) {{ pop.hidden = true; tog.setAttribute('aria-expanded', 'false'); }}
+                  }});
+                }}
+              }})();
+            </script>
+          </body>
+          </html>
+          """
+          Path("_site/summary-map.html").write_text(html_doc, encoding="utf-8")
+          PY
+          for f in index.html stem.html humanities.html knowledge.html plan.html errors.html summary-map.svg summary-map.html; do
+            test -s "_site/$f"
+          done
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

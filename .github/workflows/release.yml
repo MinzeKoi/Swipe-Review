@@ -1,0 +1,158 @@
+name: Release Skill Bundle
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional tag name for manual release build (e.g. v1.2.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Validate, package, and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify version sync and tag match
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          python3 scripts/bump_version.py --check
+          VER="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [[ "${TAG}" != "v${VER}" ]]; then
+              echo "::error::Git tag (${TAG}) does not match VERSION (v${VER})"
+              exit 1
+            fi
+          else
+            TAG="${INPUT_TAG:-v${VER}}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests and strict example lint
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 scripts/lint_study.py --strict \
+            examples/day-lesson.json \
+            examples/day-lesson-humanities.json \
+            examples/knowledge.json \
+            examples/plan.json \
+            examples/errors.json
+          python3 scripts/lint_study.py --kind summary-map --strict examples/summary-map.json
+
+      - name: Package slim Skill zip bundle and checksums
+        env:
+          RELEASE_VER: ${{ steps.meta.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import zipfile
+          from pathlib import Path
+
+          ver = os.environ["RELEASE_VER"]
+          dist = Path("dist")
+          dist.mkdir(parents=True, exist_ok=True)
+          zip_name = f"swipe-review-skill-v{ver}.zip"
+          zip_path = dist / zip_name
+          prefix = Path(f"swipe-review-v{ver}")
+
+          top_files = ["SKILL.md", "VERSION", "LICENSE", "pyproject.toml", "requirements.txt"]
+          top_dirs = ["references", "scripts", "examples"]
+          skip_names = {"__pycache__", ".DS_Store"}
+
+          entries: list[Path] = []
+          for rel in top_files:
+              p = Path(rel)
+              if not p.is_file():
+                  raise SystemExit(f"Missing required release file: {rel}")
+              entries.append(p)
+
+          for rel_dir in top_dirs:
+              base = Path(rel_dir)
+              if not base.is_dir():
+                  raise SystemExit(f"Missing required release directory: {rel_dir}")
+              for root, dirs, files in os.walk(base):
+                  dirs[:] = sorted(d for d in dirs if d not in skip_names and not d.startswith("."))
+                  for fname in sorted(files):
+                      if fname in skip_names or fname.endswith((".pyc", ".pyo")) or fname.startswith("."):
+                          continue
+                      entries.append(Path(root) / fname)
+
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for fp in entries:
+                  zf.write(fp, arcname=(prefix / fp).as_posix())
+
+          digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+          (dist / "SHA256SUMS.txt").write_text(f"{digest}  {zip_name}\n", encoding="utf-8")
+          print(f"Packaged {zip_path} ({len(entries)} files, sha256={digest})")
+          PY
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          RELEASE_VER: ${{ steps.meta.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          ver = os.environ["RELEASE_VER"]
+          changelog = Path("CHANGELOG.md")
+          notes = ""
+          if changelog.is_file():
+              text = changelog.read_text(encoding="utf-8")
+              pattern = re.compile(
+                  rf"^##\s+\[?v?{re.escape(ver)}\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
+                  re.MULTILINE | re.DOTALL,
+              )
+              m = pattern.search(text)
+              if m:
+                  notes = m.group(1).strip()
+              else:
+                  m_un = re.compile(
+                      r"^##\s+\[?Unreleased\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
+                      re.MULTILINE | re.DOTALL,
+                  ).search(text)
+                  if m_un:
+                      notes = m_un.group(1).strip()
+          if not notes:
+              notes = f"Swipe-Review v{ver} 精简版 Skill 发布包（含 `SKILL.md`、`references/`、`scripts/` 与公开示例 `examples/`）。"
+          Path("dist/RELEASE_NOTES.md").write_text(notes + "\n", encoding="utf-8")
+          PY
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Swipe-Review ${{ steps.meta.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
+          files: |
+            dist/swipe-review-skill-v*.zip
+            dist/SHA256SUMS.txt

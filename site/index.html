@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Swipe-Review 交互式卡片流课程在线试用站：理科（双侧极限与连续性）与文科（毛概导论高频节点与定语辨析）双示例体验。">
+  <meta name="description" content="Swipe-Review 交互式卡片流课程在线试用站：理科/文科双滑卡示例、知识清单、备考计划、错题本与复盘导图一站体验。">
   <title>Swipe-Review · 在线交互试用站</title>
   <script>
     (() => {
@@ -13,12 +13,18 @@
           document.documentElement.dataset.theme = saved;
         } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
           document.documentElement.dataset.theme = 'dark';
+        } else {
+          document.documentElement.dataset.theme = 'light';
         }
+        const validPalettes = ['forest', 'parchment', 'mist', 'plum', 'crisp'];
+        const savedPalette = localStorage.getItem('swipe-review:palette');
+        document.documentElement.dataset.palette = validPalettes.includes(savedPalette) ? savedPalette : 'forest';
       } catch (_e) {}
     })();
   </script>
   <style>
-    :root {
+    :root,
+    :root[data-palette="forest"] {
       --bg: #F7F6F2;
       --surface: #FFFFFF;
       --surface-soft: #F1EFE9;
@@ -31,8 +37,10 @@
       --accent: #2F5241;
       --accent-strong: #234032;
       --accent-soft: #E6EFEA;
+      --on-accent: #FFFFFF;
       --warn: #A95A42;
       --warn-soft: #F8EAE5;
+      --on-warn: #FFFFFF;
       --amber: #9A6B2F;
       --amber-soft: #FAF1E2;
       --cloze-bg: #E6EFEA;
@@ -42,7 +50,8 @@
       --radius: 18px;
     }
 
-    :root[data-theme="dark"] {
+    :root[data-theme="dark"],
+    :root[data-theme="dark"][data-palette="forest"] {
       --bg: #141816;
       --surface: #1D2320;
       --surface-soft: #252D29;
@@ -55,15 +64,228 @@
       --accent: #6BB38C;
       --accent-strong: #87C9A5;
       --accent-soft: rgba(107, 179, 140, 0.16);
+      --on-accent: #102018;
       --warn: #E2856B;
       --warn-soft: rgba(226, 133, 107, 0.16);
+      --on-warn: #270E0C;
       --amber: #E5AE59;
       --amber-soft: rgba(229, 174, 89, 0.16);
       --cloze-bg: rgba(107, 179, 140, 0.18);
       --cloze-border: rgba(107, 179, 140, 0.55);
-      --shadow: 0 6px 24px rgba(0, 0, 0, 0.30);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
       --shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.48);
     }
+
+    :root[data-palette="parchment"] {
+      --bg: #FBF6EC;
+      --surface: #FFFCF6;
+      --surface-soft: #F3EBDC;
+      --surface-card: #FEFBF4;
+      --board-bg: #FCF8EF;
+      --board-dot: rgba(107, 83, 53, 0.12);
+      --border: #E3D7C3;
+      --text: #2D241B;
+      --muted: #6D5E4C;
+      --accent: #6B5335;
+      --accent-strong: #513E26;
+      --accent-soft: #EFE6D5;
+      --on-accent: #FFFFFF;
+      --warn: #A14834;
+      --warn-soft: #F9E7E1;
+      --on-warn: #FFFFFF;
+      --amber: #8B5E1A;
+      --amber-soft: #F8EDD7;
+      --cloze-bg: #EFE6D5;
+      --cloze-border: #B39672;
+      --shadow: 0 2px 12px rgba(45, 36, 27, 0.06);
+      --shadow-hover: 0 14px 34px rgba(107, 83, 53, 0.14);
+    }
+
+    :root[data-theme="dark"][data-palette="parchment"] {
+      --bg: #191511;
+      --surface: #231E18;
+      --surface-soft: #2E271F;
+      --surface-card: #262019;
+      --board-bg: #1D1813;
+      --board-dot: rgba(209, 167, 116, 0.13);
+      --border: #3E352A;
+      --text: #F2E9DD;
+      --muted: #B5A591;
+      --accent: #D1A774;
+      --accent-strong: #E2BE92;
+      --accent-soft: rgba(209, 167, 116, 0.18);
+      --on-accent: #1D150D;
+      --warn: #E68A70;
+      --warn-soft: rgba(230, 138, 112, 0.16);
+      --on-warn: #270E0C;
+      --amber: #E6BA62;
+      --amber-soft: rgba(230, 186, 98, 0.16);
+      --cloze-bg: rgba(209, 167, 116, 0.18);
+      --cloze-border: rgba(209, 167, 116, 0.55);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.34);
+      --shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.52);
+    }
+
+    :root[data-palette="mist"] {
+      --bg: #F4F7FA;
+      --surface: #FFFFFF;
+      --surface-soft: #E9EFF5;
+      --surface-card: #F9FBFD;
+      --board-bg: #F8FBFD;
+      --board-dot: rgba(47, 85, 119, 0.11);
+      --border: #D4DEE7;
+      --text: #1D2833;
+      --muted: #536475;
+      --accent: #2F5577;
+      --accent-strong: #223F5A;
+      --accent-soft: #E2ECF5;
+      --on-accent: #FFFFFF;
+      --warn: #A64B42;
+      --warn-soft: #F9E7E5;
+      --on-warn: #FFFFFF;
+      --amber: #8A5E22;
+      --amber-soft: #F9EFE0;
+      --cloze-bg: #E2ECF5;
+      --cloze-border: #87A8C4;
+      --shadow: 0 2px 12px rgba(29, 40, 51, 0.05);
+      --shadow-hover: 0 14px 34px rgba(47, 85, 119, 0.13);
+    }
+
+    :root[data-theme="dark"][data-palette="mist"] {
+      --bg: #131820;
+      --surface: #1B222D;
+      --surface-soft: #242D3B;
+      --surface-card: #1E2632;
+      --board-bg: #161C25;
+      --board-dot: rgba(120, 174, 217, 0.13);
+      --border: #303C4D;
+      --text: #E6EDF5;
+      --muted: #9AAAB9;
+      --accent: #78AED9;
+      --accent-strong: #9AC4E5;
+      --accent-soft: rgba(120, 174, 217, 0.18);
+      --on-accent: #0F1A24;
+      --warn: #E58B80;
+      --warn-soft: rgba(229, 139, 128, 0.16);
+      --on-warn: #270E0C;
+      --amber: #E6B665;
+      --amber-soft: rgba(230, 182, 101, 0.16);
+      --cloze-bg: rgba(120, 174, 217, 0.18);
+      --cloze-border: rgba(120, 174, 217, 0.55);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.34);
+      --shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.52);
+    }
+
+    :root[data-palette="plum"] {
+      --bg: #F8F5F8;
+      --surface: #FFFFFF;
+      --surface-soft: #EFEAF0;
+      --surface-card: #FCF9FC;
+      --board-bg: #FBF8FB;
+      --board-dot: rgba(98, 67, 104, 0.11);
+      --border: #DFD5E2;
+      --text: #2A212D;
+      --muted: #66576B;
+      --accent: #624368;
+      --accent-strong: #4A3150;
+      --accent-soft: #ECE3EF;
+      --on-accent: #FFFFFF;
+      --warn: #A64952;
+      --warn-soft: #F9E6E8;
+      --on-warn: #FFFFFF;
+      --amber: #8A5B26;
+      --amber-soft: #F9EFE1;
+      --cloze-bg: #ECE3EF;
+      --cloze-border: #A88CAD;
+      --shadow: 0 2px 12px rgba(42, 33, 45, 0.05);
+      --shadow-hover: 0 14px 34px rgba(98, 67, 104, 0.13);
+    }
+
+    :root[data-theme="dark"][data-palette="plum"] {
+      --bg: #19151C;
+      --surface: #221D27;
+      --surface-soft: #2C2532;
+      --surface-card: #25202B;
+      --board-bg: #1C1720;
+      --board-dot: rgba(185, 145, 199, 0.13);
+      --border: #3B3242;
+      --text: #EFEAF2;
+      --muted: #AEA2B5;
+      --accent: #B991C7;
+      --accent-strong: #CEAEDA;
+      --accent-soft: rgba(185, 145, 199, 0.18);
+      --on-accent: #1E1221;
+      --warn: #E68993;
+      --warn-soft: rgba(230, 137, 147, 0.16);
+      --on-warn: #270E0C;
+      --amber: #E6B668;
+      --amber-soft: rgba(230, 182, 104, 0.16);
+      --cloze-bg: rgba(185, 145, 199, 0.18);
+      --cloze-border: rgba(185, 145, 199, 0.55);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.34);
+      --shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.52);
+    }
+
+    :root[data-palette="crisp"] {
+      --bg: #F6F7F8;
+      --surface: #FFFFFF;
+      --surface-soft: #ECEDF0;
+      --surface-card: #FFFFFF;
+      --board-bg: #FFFFFF;
+      --board-dot: rgba(24, 28, 32, 0.10);
+      --border: #D2D6DC;
+      --text: #181C20;
+      --muted: #525A62;
+      --accent: #1D4D3D;
+      --accent-strong: #12382B;
+      --accent-soft: #E3EFEA;
+      --on-accent: #FFFFFF;
+      --warn: #9E3B2B;
+      --warn-soft: #FAE5E1;
+      --on-warn: #FFFFFF;
+      --amber: #85520E;
+      --amber-soft: #FAF0DC;
+      --cloze-bg: #E3EFEA;
+      --cloze-border: #6D9D8B;
+      --shadow: 0 2px 12px rgba(24, 28, 32, 0.06);
+      --shadow-hover: 0 14px 34px rgba(24, 28, 32, 0.14);
+    }
+
+    :root[data-theme="dark"][data-palette="crisp"] {
+      --bg: #101214;
+      --surface: #181B1E;
+      --surface-soft: #22262A;
+      --surface-card: #1B1F23;
+      --board-bg: #131619;
+      --board-dot: rgba(242, 244, 246, 0.10);
+      --border: #32383F;
+      --text: #F2F4F6;
+      --muted: #A3ABB3;
+      --accent: #6CC9A1;
+      --accent-strong: #8ADAB7;
+      --accent-soft: rgba(108, 201, 161, 0.18);
+      --on-accent: #0D1F18;
+      --warn: #F08B78;
+      --warn-soft: rgba(240, 139, 120, 0.16);
+      --on-warn: #270E0C;
+      --amber: #F0BE62;
+      --amber-soft: rgba(240, 190, 98, 0.16);
+      --cloze-bg: rgba(108, 201, 161, 0.18);
+      --cloze-border: rgba(108, 201, 161, 0.58);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.40);
+      --shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.60);
+    }
+
+    .palette-swatch[data-swatch-id="forest"] { background: linear-gradient(135deg, #F7F6F2 50%, #2F5241 50%); }
+    :root[data-theme="dark"] .palette-swatch[data-swatch-id="forest"] { background: linear-gradient(135deg, #141816 50%, #6BB38C 50%); }
+    .palette-swatch[data-swatch-id="parchment"] { background: linear-gradient(135deg, #FBF6EC 50%, #6B5335 50%); }
+    :root[data-theme="dark"] .palette-swatch[data-swatch-id="parchment"] { background: linear-gradient(135deg, #191511 50%, #D1A774 50%); }
+    .palette-swatch[data-swatch-id="mist"] { background: linear-gradient(135deg, #F4F7FA 50%, #2F5577 50%); }
+    :root[data-theme="dark"] .palette-swatch[data-swatch-id="mist"] { background: linear-gradient(135deg, #131820 50%, #78AED9 50%); }
+    .palette-swatch[data-swatch-id="plum"] { background: linear-gradient(135deg, #F8F5F8 50%, #624368 50%); }
+    :root[data-theme="dark"] .palette-swatch[data-swatch-id="plum"] { background: linear-gradient(135deg, #19151C 50%, #B991C7 50%); }
+    .palette-swatch[data-swatch-id="crisp"] { background: linear-gradient(135deg, #F6F7F8 50%, #1D4D3D 50%); }
+    :root[data-theme="dark"] .palette-swatch[data-swatch-id="crisp"] { background: linear-gradient(135deg, #101214 50%, #6CC9A1 50%); }
 
     * { box-sizing: border-box; }
 
@@ -86,7 +308,7 @@
 
     .topbar {
       width: 100%;
-      max-width: 1040px;
+      max-width: 1060px;
       margin: 0 auto;
       padding: 20px 24px 0;
       display: flex;
@@ -127,6 +349,17 @@
       border-radius: 999px;
     }
 
+    .brand-version {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      padding: 1px 8px;
+      border-radius: 999px;
+    }
+
     .topbar-actions {
       display: flex;
       align-items: center;
@@ -162,20 +395,95 @@
       justify-content: center;
     }
 
+    .palette-control {
+      position: relative;
+    }
+
+    .palette-popover {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      width: 196px;
+      padding: 10px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow-hover);
+      z-index: 40;
+    }
+
+    .palette-popover-title {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 2px 6px 8px;
+    }
+
+    .palette-option-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .palette-option {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 8px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text);
+      font-size: 0.84rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .palette-option:hover {
+      background: var(--surface-soft);
+    }
+
+    .palette-option.active {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+      color: var(--accent);
+    }
+
+    .palette-swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .palette-check {
+      margin-left: auto;
+      opacity: 0;
+      font-size: 0.82rem;
+    }
+
+    .palette-option.active .palette-check {
+      opacity: 1;
+    }
+
     .container {
       width: 100%;
-      max-width: 1040px;
+      max-width: 1060px;
       margin: 0 auto;
-      padding: 40px 24px 36px;
+      padding: 36px 24px 36px;
       flex: 1 0 auto;
       display: flex;
       flex-direction: column;
-      justify-content: center;
       gap: 32px;
     }
 
     .hero {
-      max-width: 720px;
+      max-width: 760px;
     }
 
     .hero-eyebrow {
@@ -198,7 +506,7 @@
 
     h1 {
       margin: 0 0 12px;
-      font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+      font-size: clamp(1.75rem, 3.4vw, 2.45rem);
       line-height: 1.24;
       letter-spacing: -0.02em;
     }
@@ -206,8 +514,27 @@
     .hero-sub {
       margin: 0;
       color: var(--muted);
-      font-size: clamp(0.98rem, 1.5vw, 1.08rem);
+      font-size: clamp(0.96rem, 1.5vw, 1.06rem);
       line-height: 1.7;
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .section-heading h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+    }
+
+    .section-heading span {
+      font-size: 0.82rem;
+      color: var(--muted);
     }
 
     .card-grid {
@@ -234,14 +561,10 @@
       border-color: color-mix(in srgb, var(--card-accent, var(--accent)) 50%, var(--border));
     }
 
-    .demo-card:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 3px;
-    }
-
     .demo-card--humanities {
       --card-accent: var(--warn);
       --card-accent-soft: var(--warn-soft);
+      --card-on-accent: var(--on-warn);
       --card-dot: rgba(169, 90, 66, 0.13);
     }
 
@@ -281,7 +604,7 @@
 
     .meta-count {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       color: var(--muted);
     }
 
@@ -334,14 +657,18 @@
 
     .card-title {
       margin: 0;
-      font-size: 1.24rem;
+      font-size: 1.22rem;
       line-height: 1.35;
       letter-spacing: -0.01em;
     }
 
+    .card-title a:hover {
+      color: var(--card-accent, var(--accent));
+    }
+
     .card-desc {
       margin: 0;
-      font-size: 0.93rem;
+      font-size: 0.92rem;
       color: var(--muted);
     }
 
@@ -355,7 +682,7 @@
     }
 
     .highlight-chip {
-      font-size: 0.81rem;
+      font-size: 0.8rem;
       font-weight: 600;
       color: var(--text);
       background: var(--surface-soft);
@@ -368,9 +695,10 @@
       margin-top: auto;
       padding-top: 6px;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
 
     .cta-btn {
@@ -382,27 +710,122 @@
       font-size: 0.9rem;
       font-weight: 700;
       background: var(--card-accent, var(--accent));
-      color: #FFFFFF;
+      color: var(--card-on-accent, var(--on-accent));
       transition: filter 0.16s ease, gap 0.16s ease;
     }
 
-    :root[data-theme="dark"] .cta-btn {
-      color: #121B16;
-    }
-
-    .demo-card:hover .cta-btn {
+    .cta-btn:hover {
       filter: brightness(1.06);
       gap: 9px;
     }
 
-    .cta-hint {
-      font-size: 0.8rem;
+    .source-link {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      font-weight: 600;
       color: var(--muted);
+      border-bottom: 1px dashed var(--border);
+      padding-bottom: 1px;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .source-link:hover {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    .suite-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .suite-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+
+    .suite-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-hover);
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    }
+
+    .suite-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .suite-icon {
+      font-size: 1.15rem;
+    }
+
+    .suite-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .suite-title {
+      margin: 0;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .suite-title a:hover {
+      color: var(--accent);
+    }
+
+    .suite-desc {
+      margin: 0;
+      font-size: 0.84rem;
+      color: var(--muted);
+      line-height: 1.55;
+      flex: 1 1 auto;
+    }
+
+    .suite-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+      font-size: 0.82rem;
+    }
+
+    .suite-open {
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .suite-open:hover {
+      text-decoration: underline;
+    }
+
+    .suite-sub-links {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .site-footer {
       width: 100%;
-      max-width: 1040px;
+      max-width: 1060px;
       margin: 0 auto;
       padding: 16px 24px 28px;
       border-top: 1px solid var(--border);
@@ -453,6 +876,12 @@
       border-bottom-color: var(--accent);
     }
 
+    @media (max-width: 920px) {
+      .suite-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
     @media (max-width: 760px) {
       .topbar {
         padding: 16px 16px 0;
@@ -461,13 +890,13 @@
         display: none;
       }
       .container {
-        padding: 28px 16px 28px;
+        padding: 26px 16px 28px;
         gap: 24px;
-        justify-content: flex-start;
       }
-      .card-grid {
+      .card-grid,
+      .suite-grid {
         grid-template-columns: 1fr;
-        gap: 16px;
+        gap: 14px;
       }
       .site-footer {
         padding: 16px 16px 24px;
@@ -478,12 +907,15 @@
 
     @media (prefers-reduced-motion: reduce) {
       .demo-card,
+      .suite-card,
       .btn-ghost,
       .cta-btn,
-      .map-link {
+      .map-link,
+      .palette-option {
         transition: none;
       }
-      .demo-card:hover {
+      .demo-card:hover,
+      .suite-card:hover {
         transform: none;
       }
     }
@@ -501,6 +933,7 @@
       </span>
       <span>Swipe-Review</span>
       <span class="brand-tag">Live Demo</span>
+      <span class="brand-version" data-skill-version="1.2.0">v1.2.0</span>
     </a>
 
     <nav class="topbar-actions" aria-label="站点操作">
@@ -508,76 +941,178 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"></path>
         </svg>
-        <span>返回 GitHub 仓库</span>
+        <span>GitHub</span>
       </a>
+      <div class="palette-control" data-palette-control>
+        <button type="button" class="btn-ghost btn-icon" data-palette-toggle aria-haspopup="true" aria-expanded="false" aria-label="选择护眼配色" title="选择护眼配色">🎨</button>
+        <div class="palette-popover" data-palette-popover role="group" aria-label="护眼配色方案" hidden>
+          <div class="palette-popover-title">护眼配色（全站同步）</div>
+          <div class="palette-option-list">
+            <button type="button" class="palette-option" data-palette-option="forest" aria-pressed="false">
+              <span class="palette-swatch" data-swatch-id="forest" aria-hidden="true"></span>
+              <span>默认纸感绿</span>
+              <span class="palette-check" aria-hidden="true">✓</span>
+            </button>
+            <button type="button" class="palette-option" data-palette-option="parchment" aria-pressed="false">
+              <span class="palette-swatch" data-swatch-id="parchment" aria-hidden="true"></span>
+              <span>暖杏羊皮纸</span>
+              <span class="palette-check" aria-hidden="true">✓</span>
+            </button>
+            <button type="button" class="palette-option" data-palette-option="mist" aria-pressed="false">
+              <span class="palette-swatch" data-swatch-id="mist" aria-hidden="true"></span>
+              <span>清冷雾霭蓝</span>
+              <span class="palette-check" aria-hidden="true">✓</span>
+            </button>
+            <button type="button" class="palette-option" data-palette-option="plum" aria-pressed="false">
+              <span class="palette-swatch" data-swatch-id="plum" aria-hidden="true"></span>
+              <span>淡雅暮紫</span>
+              <span class="palette-check" aria-hidden="true">✓</span>
+            </button>
+            <button type="button" class="palette-option" data-palette-option="crisp" aria-pressed="false">
+              <span class="palette-swatch" data-swatch-id="crisp" aria-hidden="true"></span>
+              <span>纯白高对比</span>
+              <span class="palette-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+        </div>
+      </div>
       <button type="button" class="btn-ghost btn-icon" data-theme-toggle aria-label="切换深色主题" title="切换深色主题">🌓</button>
     </nav>
   </header>
 
   <main class="container">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-eyebrow"><span class="hero-dot" aria-hidden="true"></span>单文件零依赖 · 离线可打开 · 左黑板 + 右老师对话</div>
+      <div class="hero-eyebrow"><span class="hero-dot" aria-hidden="true"></span>单文件零依赖 · 离线可打开 · 5 套护眼配色全站同步</div>
       <h1 id="hero-title">选一叠卡片，直接坐进安静的自习室</h1>
-      <p class="hero-sub">把厚重的 PDF 和长讲义拆成左右露边的交互式 HTML 课程——公式推导能刷，文科背诵辨析也能手机躺着刷。</p>
+      <p class="hero-sub">把厚重的 PDF 和长讲义拆成左右露边的交互式 HTML 课程，并与知识清单、备考计划、错题本、总结导图串成闭环。</p>
     </section>
 
-    <section class="card-grid" aria-label="示例课程入口">
-      <a class="demo-card" href="./stem.html">
-        <div class="card-board-preview">
-          <div class="card-top-row">
-            <span class="track-pill">📐 理科示例 · 高等数学</span>
-            <span class="meta-count">14 张卡 · 45 min</span>
+    <section aria-label="交互式卡片流课程示例">
+      <div class="section-heading">
+        <h2>每日卡片流课程（左黑板 + 右老师对话）</h2>
+        <span>支持桌面露边切卡、键盘快捷键与手机横屏专注模式</span>
+      </div>
+      <div class="card-grid">
+        <article class="demo-card">
+          <div class="card-board-preview">
+            <div class="card-top-row">
+              <span class="track-pill">📐 理科示例 · 高等数学</span>
+              <span class="meta-count">8 类完整卡片 · 45 min</span>
+            </div>
+            <div class="preview-strip preview-formula" aria-hidden="true">
+              <span>lim<sub>x→x₀⁻</sub> f(x) =</span>
+              <span class="mini-cloze">点击揭晓</span>
+              <span>= A</span>
+            </div>
           </div>
-          <div class="preview-strip preview-formula" aria-hidden="true">
-            <span>lim<sub>x→x₀⁻</sub> f(x) =</span>
-            <span class="mini-cloze">点击揭晓</span>
-            <span>= A</span>
+          <div class="card-body">
+            <div>
+              <h3 class="card-title"><a href="./stem.html">双侧极限、分段点与连续性</a></h3>
+              <p class="card-desc">覆盖概念、避坑、快检、双视图交互实验（去心邻域探针 + 实时联动趋势图）、分步例题、Typst / LaTeX 练习与复盘。</p>
+            </div>
+            <ul class="highlight-list" aria-label="理科示例亮点">
+              <li class="highlight-chip">双栏板书联动</li>
+              <li class="highlight-chip">公式内挖空 \swipeCloze</li>
+              <li class="highlight-chip">双视图滑块实验</li>
+            </ul>
+            <div class="card-cta-row">
+              <a class="cta-btn" href="./stem.html">开始体验 <span aria-hidden="true">→</span></a>
+              <a class="source-link" href="https://github.com/MinzeKoi/Swipe-Review/blob/main/examples/day-lesson.json" target="_blank" rel="noopener noreferrer">day-lesson.json ↗</a>
+            </div>
           </div>
-        </div>
-        <div class="card-body">
-          <div>
-            <h2 class="card-title">双侧极限、分段点与连续性</h2>
-            <p class="card-desc">完整覆盖 8 类卡片：概念、避坑、快检、交互实验、分步例题、Typst 练习与复盘。</p>
-          </div>
-          <ul class="highlight-list" aria-label="理科示例亮点">
-            <li class="highlight-chip">双栏板书联动</li>
-            <li class="highlight-chip">公式内挖空 \swipeCloze</li>
-            <li class="highlight-chip">函数滑块交互图</li>
-          </ul>
-          <div class="card-cta-row">
-            <span class="cta-btn">开始体验 <span aria-hidden="true">→</span></span>
-            <span class="cta-hint">含例题与变式练习</span>
-          </div>
-        </div>
-      </a>
+        </article>
 
-      <a class="demo-card demo-card--humanities" href="./humanities.html">
-        <div class="card-board-preview">
-          <div class="card-top-row">
-            <span class="track-pill">📖 文科示例 · 毛概导论</span>
-            <span class="meta-count">15 张卡 · 15 min</span>
+        <article class="demo-card demo-card--humanities">
+          <div class="card-board-preview">
+            <div class="card-top-row">
+              <span class="track-pill">📖 文科示例 · 毛概导论</span>
+              <span class="meta-count">碎片速刷 · 15 min</span>
+            </div>
+            <div class="preview-strip" aria-hidden="true">
+              <span>1938 六届六中全会最先提出</span>
+              <span class="mini-cloze">点击揭晓</span>
+            </div>
           </div>
-          <div class="preview-strip" aria-hidden="true">
-            <span>1938 六届六中全会最先提出</span>
-            <span class="mini-cloze">点击揭晓</span>
+          <div class="card-body">
+            <div>
+              <h3 class="card-title"><a href="./humanities.html">高频节点、定语辨析与材料拆解</a></h3>
+              <p class="card-desc">手机躺着也能顺口溜速刷：时间轴挖空、易混帽子对照、情形快检与三步案例拆解。</p>
+            </div>
+            <ul class="highlight-list" aria-label="文科示例亮点">
+              <li class="highlight-chip">要件/定语挖空记忆</li>
+              <li class="highlight-chip">易混避坑对照</li>
+              <li class="highlight-chip">情形快检与案例拆解</li>
+            </ul>
+            <div class="card-cta-row">
+              <a class="cta-btn" href="./humanities.html">开始体验 <span aria-hidden="true">→</span></a>
+              <a class="source-link" href="https://github.com/MinzeKoi/Swipe-Review/blob/main/examples/day-lesson-humanities.json" target="_blank" rel="noopener noreferrer">day-lesson-humanities.json ↗</a>
+            </div>
           </div>
-        </div>
-        <div class="card-body">
-          <div>
-            <h2 class="card-title">高频节点、定语辨析与材料拆解</h2>
-            <p class="card-desc">手机躺着也能顺口溜速刷：时间轴挖空、易混帽子对照、5 道情形快检与三步案例拆解。</p>
+        </article>
+      </div>
+    </section>
+
+    <section aria-label="完整学习闭环四件套与复盘导图">
+      <div class="section-heading">
+        <h2>完整学习闭环 · 四类文档 + 复盘导图</h2>
+        <span>顶部导航条可互相跳转，配色与明暗主题跨页记忆</span>
+      </div>
+      <div class="suite-grid">
+        <article class="suite-card">
+          <div class="suite-head">
+            <span class="suite-icon" aria-hidden="true">📚</span>
+            <span class="suite-tag">knowledge</span>
           </div>
-          <ul class="highlight-list" aria-label="文科示例亮点">
-            <li class="highlight-chip">要件/定语挖空记忆</li>
-            <li class="highlight-chip">易混避坑对照</li>
-            <li class="highlight-chip">情形快检与案例拆解</li>
-          </ul>
-          <div class="card-cta-row">
-            <span class="cta-btn">开始体验 <span aria-hidden="true">→</span></span>
-            <span class="cta-hint">碎片背诵友好</span>
+          <h3 class="suite-title"><a href="./knowledge.html">知识清单</a></h3>
+          <p class="suite-desc">模块依赖图谱、前置知识点一键跳转、优先级与掌握状态筛选。</p>
+          <div class="suite-actions">
+            <a class="suite-open" href="./knowledge.html">打开体验 →</a>
+            <a class="source-link" href="https://github.com/MinzeKoi/Swipe-Review/blob/main/examples/knowledge.json" target="_blank" rel="noopener noreferrer">JSON ↗</a>
           </div>
-        </div>
-      </a>
+        </article>
+
+        <article class="suite-card">
+          <div class="suite-head">
+            <span class="suite-icon" aria-hidden="true">🗓️</span>
+            <span class="suite-tag">plan</span>
+          </div>
+          <h3 class="suite-title"><a href="./plan.html">备考计划</a></h3>
+          <p class="suite-desc">分阶段目标、逐日可勾选任务清单、知识点锚点直达与专注计时器。</p>
+          <div class="suite-actions">
+            <a class="suite-open" href="./plan.html">打开体验 →</a>
+            <a class="source-link" href="https://github.com/MinzeKoi/Swipe-Review/blob/main/examples/plan.json" target="_blank" rel="noopener noreferrer">JSON ↗</a>
+          </div>
+        </article>
+
+        <article class="suite-card">
+          <div class="suite-head">
+            <span class="suite-icon" aria-hidden="true">📝</span>
+            <span class="suite-tag">errors</span>
+          </div>
+          <h3 class="suite-title"><a href="./errors.html">错题本</a></h3>
+          <p class="suite-desc">开屏直达首道错题，含内联主题自适应示意图、复做日志与变式重做。</p>
+          <div class="suite-actions">
+            <a class="suite-open" href="./errors.html">打开体验 →</a>
+            <a class="source-link" href="https://github.com/MinzeKoi/Swipe-Review/blob/main/examples/errors.json" target="_blank" rel="noopener noreferrer">JSON ↗</a>
+          </div>
+        </article>
+
+        <article class="suite-card">
+          <div class="suite-head">
+            <span class="suite-icon" aria-hidden="true">🗺️</span>
+            <span class="suite-tag">summary-map</span>
+          </div>
+          <h3 class="suite-title"><a href="./summary-map.html">复盘导图</a></h3>
+          <p class="suite-desc">可编辑矢量思维导图，将知识分支与错题订正一一对应（支持明/暗/自动主题）。</p>
+          <div class="suite-actions">
+            <a class="suite-open" href="./summary-map.html">主题预览 →</a>
+            <span class="suite-sub-links">
+              <a class="source-link" href="./summary-map.svg">SVG</a>
+              <a class="source-link" href="https://github.com/MinzeKoi/Swipe-Review/blob/main/examples/summary-map.json" target="_blank" rel="noopener noreferrer">JSON ↗</a>
+            </span>
+          </div>
+        </article>
+      </div>
     </section>
   </main>
 
@@ -585,16 +1120,17 @@
     <div class="tips-row" aria-label="试用推荐操作">
       <span class="tips-label">试用推荐：</span>
       <span class="tip-pill">点挖空</span>
-      <span class="tip-pill">开音效 🔊</span>
+      <span class="tip-pill">设置 ⚙ 可调 5 套护眼配色、音效音量与快捷键 ?</span>
       <span class="tip-pill">点 ? 没懂这句</span>
-      <span class="tip-pill">切暗色 🌓</span>
       <span class="tip-pill">手机横屏全屏模式</span>
     </div>
-    <a class="map-link" href="./summary-map.svg">查看复盘导图示例 (SVG) <span aria-hidden="true">→</span></a>
+    <a class="map-link" href="./summary-map.svg">下载 / 查看原始复盘导图 (SVG) <span aria-hidden="true">→</span></a>
   </footer>
 
   <script>
     (() => {
+      const VALID_PALETTES = ['forest', 'parchment', 'mist', 'plum', 'crisp'];
+
       function applyTheme(theme) {
         const next = theme === 'dark' ? 'dark' : 'light';
         document.documentElement.dataset.theme = next;
@@ -607,8 +1143,20 @@
         });
       }
 
-      const initial = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-      applyTheme(initial);
+      function applyPalette(palette) {
+        const next = VALID_PALETTES.includes(palette) ? palette : 'forest';
+        document.documentElement.dataset.palette = next;
+        try { localStorage.setItem('swipe-review:palette', next); } catch (_e) {}
+        document.querySelectorAll('[data-palette-option]').forEach((btn) => {
+          const active = btn.getAttribute('data-palette-option') === next;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
+
+      const initialTheme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+      applyTheme(initialTheme);
+      applyPalette(document.documentElement.dataset.palette || 'forest');
 
       document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -616,6 +1164,45 @@
           applyTheme(cur === 'dark' ? 'light' : 'dark');
         });
       });
+
+      const paletteControl = document.querySelector('[data-palette-control]');
+      const paletteToggle = document.querySelector('[data-palette-toggle]');
+      const palettePopover = document.querySelector('[data-palette-popover]');
+
+      function closePalettePopover() {
+        if (!palettePopover || !paletteToggle) return;
+        palettePopover.hidden = true;
+        paletteToggle.setAttribute('aria-expanded', 'false');
+      }
+
+      if (paletteToggle && palettePopover) {
+        paletteToggle.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const willOpen = palettePopover.hidden;
+          palettePopover.hidden = !willOpen;
+          paletteToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        });
+
+        palettePopover.querySelectorAll('[data-palette-option]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            applyPalette(btn.getAttribute('data-palette-option') || 'forest');
+            closePalettePopover();
+          });
+        });
+
+        document.addEventListener('click', (ev) => {
+          if (paletteControl && !paletteControl.contains(ev.target)) {
+            closePalettePopover();
+          }
+        });
+
+        document.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Escape' && !palettePopover.hidden) {
+            closePalettePopover();
+            paletteToggle.focus();
+          }
+        });
+      }
     })();
   </script>
 </body>

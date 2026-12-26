@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Render structured study JSON into a self-contained interactive HTML page.
 
 Supports four document kinds:
@@ -12,56 +13,78 @@ Supports four document kinds:
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import html
+import inspect
 import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-SKILL_REPO_URL = "https://github.com/MinzeKoi/Swipe-Review"
-SKILL_ISSUES_URL = f"{SKILL_REPO_URL}/issues/new"
-SKILL_AUTHOR = "MinzeKoi"
-SKILL_AUTHOR_URL = "https://github.com/MinzeKoi"
-SKILL_LICENSE = "MIT"
-SKILL_UPSTREAM_NAME = "yoli-mi/good-learning"
-SKILL_UPSTREAM_URL = "https://github.com/yoli-mi/good-learning"
-_DEFAULT_SKILL_VERSION = "1.1.0"
-_VERSION_RE = re.compile(r"^[vV]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
-DOC_KIND_LABELS: dict[str, str] = {
-    "knowledge": "知识清单",
-    "plan": "备考计划",
-    "day": "每日课程（传统纵排）",
-    "day-swipe": "每日卡片流课程",
-    "errors": "错题本",
-}
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
-
-def _load_skill_version() -> str:
-    version_file = Path(__file__).resolve().parent.parent / "VERSION"
-    try:
-        raw = version_file.read_text(encoding="utf-8").strip()
-    except OSError:
-        return _DEFAULT_SKILL_VERSION
-    if not _VERSION_RE.match(raw):
-        return _DEFAULT_SKILL_VERSION
-    return raw[1:] if raw.startswith(("v", "V")) else raw
-
-
-SKILL_VERSION = _load_skill_version()
-
-CLOZE_SPAN_RE = re.compile(r"==[^=\n](?:[^\n]*?[^=\n])??==")
-MATH_OR_CODE_RE = re.compile(r"(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|`[^`\n]+?`)")
-CLOZE_GUARD_RE = re.compile(
-    r"(`[^`\n]+?`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|==[^=\n](?:[^\n]*?[^=\n])??==)"
+from _shared.assets import load_asset, render_template  # noqa: E402
+from _shared.cli import run_render_pipeline  # noqa: E402
+from _shared.math_cloze import (  # noqa: E402
+    CLOZE_GUARD_RE,
+    CLOZE_SPAN_RE,
+    MATH_OR_CODE_RE,
+    _has_balanced_braces,
+    _make_slot_prefix,
+    _preprocess_math_clozes,
+    _restore_slots,
+)
+from _shared.palettes import (  # noqa: E402
+    DEFAULT_PREFERENCES,
+    DOC_KIND_LABELS,
+    IDLE_REMIND_MAX_SEC,
+    IDLE_REMIND_MIN_SEC,
+    IDLE_REMIND_OPTIONS,
+    PALETTE_IDS,
+    PALETTES,
+    SKILL_AUTHOR,
+    SKILL_AUTHOR_URL,
+    SKILL_ISSUES_URL,
+    SKILL_LICENSE,
+    SKILL_REPO_URL,
+    SKILL_UPSTREAM_NAME,
+    SKILL_UPSTREAM_URL,
+    SKILL_VERSION,
+    SOUND_PRESET_OPTIONS,
+    _DEFAULT_SKILL_VERSION,
+    _VERSION_RE,
+    _build_palette_css,
+    _load_skill_version,
+    _normalize_preferences,
+    _palette_js_meta,
+    _parse_pref_bool,
+    esc_attr,
+    render_about_button,
+    render_about_modal,
+    render_brand_icon,
+    render_palette_picker,
 )
 INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]*)\)")
 STAR_RUN_RE = re.compile(r"\*+")
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
 ORDERED_RE = re.compile(r"^(\d+)(?:\.\s+|．\s*)(.*)$")
 UNORDERED_RE = re.compile(r"^[-*]\s+(.*)$")
-TABLE_SEP_RE = re.compile(r"^:?-{2,}:?$")
+INDENTED_ORDERED_RE = re.compile(r"^([ \t]*)(\d+)(?:\.\s+|．\s*)(.*)$")
+INDENTED_UNORDERED_RE = re.compile(r"^([ \t]*)[-*]\s+(.*)$")
+FENCE_OPEN_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})([A-Za-z0-9_+#.-]*)\s*$")
+BLOCKQUOTE_RE = re.compile(r"^[ \t]*>\s?(.*)$")
+TABLE_SEP_RE = re.compile(r"^:?-{2,}:?$|^:-:$")
+_SVG_BLOCK_RE = re.compile(r"<svg\b[\s\S]*?</svg>", re.IGNORECASE)
+_SVG_ID_ATTR_RE = re.compile(r"""(\bid\s*=\s*)(?:"([^"]+)"|'([^']+)')""")
+_SVG_URL_REF_RE = re.compile(r"""url\(\s*(["']?)#([^)'"\s]+)\1\s*\)""")
+_SVG_HREF_REF_RE = re.compile(r"""(\b(?:xlink:)?href\s*=\s*)(?:"(#[^"]+)"|'(#[^']+)')""")
+_SVG_ARIA_REFS_RE = re.compile(r"""(\baria-(?:labelledby|describedby)\s*=\s*)(?:"([^"]+)"|'([^']+)')""")
+_KNOWLEDGE_ID_PREFIX_RE = re.compile(r"^([A-Za-z]+\d+)\b")
+_SVG_SCOPE_COUNTER = 0
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "knowledge": {
@@ -350,67 +373,6 @@ def as_paragraphs(value: Any) -> list[str]:
     return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
 
 
-def _has_balanced_braces(text: str) -> bool:
-    depth = 0
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "\\":
-            if i + 1 >= n:
-                return False
-            i += 2
-            continue
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth < 0:
-                return False
-        i += 1
-    return depth == 0
-
-
-def _preprocess_math_clozes(math_token: str) -> str:
-    """Convert ==...== clozes inside $...$ / $$...$$ into \\swipeCloze{...}."""
-    if math_token.startswith("$$") and math_token.endswith("$$") and len(math_token) >= 4:
-        delim = "$$"
-        body = math_token[2:-2]
-    elif math_token.startswith("$") and math_token.endswith("$") and len(math_token) >= 2:
-        delim = "$"
-        body = math_token[1:-1]
-    else:
-        return math_token
-    if "==" not in body:
-        return math_token
-
-    def replace_cloze(match: re.Match[str]) -> str:
-        inner = match.group(0)[2:-2].strip()
-        if not inner or not _has_balanced_braces(inner):
-            return match.group(0)
-        return f"{{\\swipeCloze{{{inner}}}}}"
-
-    return f"{delim}{CLOZE_SPAN_RE.sub(replace_cloze, body)}{delim}"
-
-
-def _make_slot_prefix(text: str) -> str:
-    prefix = "\x00SWIPE"
-    while prefix in text:
-        prefix += "X"
-    return prefix
-
-
-def _restore_slots(
-    text: str,
-    slots: list[tuple[str, str]],
-    slot_re: re.Pattern[str],
-    *,
-    raw: bool = False,
-) -> str:
-    if not slots:
-        return text
-    idx = 1 if raw else 0
-    return slot_re.sub(lambda m: slots[int(m.group(1))][idx], text)
 
 
 def _apply_emphasis(text: str) -> str:
@@ -575,21 +537,73 @@ def render_inline(text: str) -> str:
     return _render_inline(text, allow_cloze=True)
 
 
+def _indent_width(prefix: str) -> int:
+    width = 0
+    for ch in prefix:
+        width += 4 if ch == "\t" else 1
+    return width
+
+
+def _count_unescaped_dd(text: str) -> int:
+    count = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i : i + 2] == "$$":
+            count += 1
+            i += 2
+            continue
+        i += 1
+    return count
+
+
+def _ends_with_unescaped_dd(text: str) -> bool:
+    if not text.endswith("$$"):
+        return False
+    bs = 0
+    k = len(text) - 3
+    while k >= 0 and text[k] == "\\":
+        bs += 1
+        k -= 1
+    return bs % 2 == 0
+
+
+def _strip_common_indent(line: str, max_cols: int) -> str:
+    if max_cols <= 0:
+        return line
+    cols = 0
+    idx = 0
+    while idx < len(line) and cols < max_cols:
+        if line[idx] == " ":
+            cols += 1
+            idx += 1
+        elif line[idx] == "\t":
+            cols += 4
+            idx += 1
+        else:
+            break
+    return line[idx:]
+
+
 def render_rich_block(value: Any) -> str:
-    """Render str or list[str] supporting paragraphs, headings, lists, tables, and $$ math."""
+    """Render str or list[str] supporting paragraphs, headings, fenced code, blockquotes, nested lists, tables, and $$ math."""
     if value is None:
         return ""
     if isinstance(value, list):
         raw = "\n\n".join(str(v) for v in value if str(v).strip())
     else:
-        raw = str(value).strip()
-    if not raw:
+        raw = str(value)
+    if not raw.strip():
         return ""
 
     lines = raw.splitlines()
     out: list[str] = []
     para: list[str] = []
-    list_tag: str | None = None
+    # Each stack frame: {"tag": "ul"|"ol", "indent": int, "li_open": bool, "li_out_idx": int}
+    list_stack: list[dict[str, Any]] = []
     i = 0
 
     def flush_para() -> None:
@@ -597,40 +611,105 @@ def render_rich_block(value: Any) -> str:
             out.append(f"<p>{render_inline(' '.join(para))}</p>")
             para.clear()
 
-    def close_list() -> None:
-        nonlocal list_tag
-        if list_tag:
-            out.append(f"</{list_tag}>")
-            list_tag = None
+    def close_frame_li(frame: dict[str, Any]) -> None:
+        if not frame["li_open"]:
+            return
+        if len(out) - 1 == frame["li_out_idx"]:
+            out[frame["li_out_idx"]] += "</li>"
+        else:
+            out.append("</li>")
+        frame["li_open"] = False
+
+    def pop_list_frame() -> None:
+        frame = list_stack.pop()
+        close_frame_li(frame)
+        out.append(f"</{frame['tag']}>")
+
+    def close_all_lists() -> None:
+        while list_stack:
+            pop_list_frame()
+
+    def match_list_item(raw_ln: str) -> tuple[str, int, int | None, str] | None:
+        um = INDENTED_UNORDERED_RE.match(raw_ln)
+        if um:
+            return ("ul", _indent_width(um.group(1)), None, um.group(2))
+        om = INDENTED_ORDERED_RE.match(raw_ln)
+        if om:
+            return ("ol", _indent_width(om.group(1)), int(om.group(2)), om.group(3))
+        return None
 
     while i < len(lines):
-        line = lines[i].strip()
+        raw_line = lines[i]
+        line = raw_line.strip()
         if not line:
             flush_para()
-            if list_tag:
+            if list_stack:
                 j = i + 1
                 while j < len(lines) and not lines[j].strip():
                     j += 1
-                next_line = lines[j].strip() if j < len(lines) else ""
-                keep_list = (
-                    (list_tag == "ul" and bool(UNORDERED_RE.match(next_line)))
-                    or (list_tag == "ol" and bool(ORDERED_RE.match(next_line)))
-                )
+                next_item = match_list_item(lines[j]) if j < len(lines) else None
+                keep_list = False
+                if next_item is not None:
+                    n_tag, n_indent, _, _ = next_item
+                    if n_indent >= list_stack[-1]["indent"] + 2:
+                        keep_list = True
+                    else:
+                        for frame in reversed(list_stack):
+                            if n_indent >= frame["indent"] - 1:
+                                keep_list = frame["tag"] == n_tag
+                                break
                 if not keep_list:
-                    close_list()
+                    close_all_lists()
             i += 1
             continue
 
-        if line.startswith("$$") and (line == "$$" or line.count("$$") == 1 or line.endswith("$$")):
+        fence_m = FENCE_OPEN_RE.match(raw_line)
+        if fence_m:
             flush_para()
-            close_list()
+            close_all_lists()
+            fence_indent = _indent_width(fence_m.group(1))
+            fence_char = fence_m.group(2)[0]
+            fence_len = len(fence_m.group(2))
+            lang = fence_m.group(3).strip()
+            close_re = re.compile(rf"^[ \t]*{re.escape(fence_char)}{{{fence_len},}}\s*$")
+            code_lines: list[str] = []
+            i += 1
+            while i < len(lines):
+                if close_re.match(lines[i]):
+                    i += 1
+                    break
+                code_lines.append(_strip_common_indent(lines[i], fence_indent))
+                i += 1
+            code_escaped = html.escape("\n".join(code_lines), quote=False)
+            lang_label = html.escape(lang) if lang else "code"
+            lang_cls = f' class="language-{esc_attr(lang)}"' if lang else ""
+            out.append(
+                '<div class="code-block-wrap">'
+                '<div class="code-block-head">'
+                f'<span class="code-lang">{lang_label}</span>'
+                '<button type="button" class="code-copy-btn" data-copy-code>复制</button>'
+                "</div>"
+                f"<pre><code{lang_cls}>{code_escaped}</code></pre>"
+                "</div>"
+            )
+            continue
+
+        dd_count = _count_unescaped_dd(line)
+        is_display_math = (
+            line == "$$"
+            or (line.startswith("$$") and dd_count == 1)
+            or (line.startswith("$$") and _ends_with_unescaped_dd(line) and dd_count == 2)
+        )
+        if is_display_math:
+            flush_para()
+            close_all_lists()
             block = [line]
-            if line == "$$" or (line.count("$$") == 1):
+            if line == "$$" or dd_count == 1:
                 i += 1
                 while i < len(lines):
                     nxt = lines[i].strip()
                     block.append(nxt)
-                    if nxt.endswith("$$"):
+                    if _ends_with_unescaped_dd(nxt):
                         break
                     i += 1
             math_text = _preprocess_math_clozes("\n".join(block))
@@ -638,9 +717,23 @@ def render_rich_block(value: Any) -> str:
             i += 1
             continue
 
+        if BLOCKQUOTE_RE.match(raw_line):
+            flush_para()
+            close_all_lists()
+            bq_lines: list[str] = []
+            while i < len(lines):
+                bm = BLOCKQUOTE_RE.match(lines[i])
+                if not bm:
+                    break
+                bq_lines.append(bm.group(1))
+                i += 1
+            inner_html = render_rich_block("\n".join(bq_lines))
+            out.append(f'<blockquote class="md-blockquote">{inner_html}</blockquote>')
+            continue
+
         if line.startswith("|"):
             flush_para()
-            close_list()
+            close_all_lists()
             tbl_lines: list[str] = []
             while i < len(lines) and lines[i].strip().startswith("|"):
                 tbl_lines.append(lines[i].strip())
@@ -651,48 +744,176 @@ def render_rich_block(value: Any) -> str:
         h = HEADING_RE.match(line)
         if h:
             flush_para()
-            close_list()
+            close_all_lists()
             lvl = min(len(h.group(1)) + 2, 5)
             out.append(f"<h{lvl}>{render_inline(h.group(2))}</h{lvl}>")
             i += 1
             continue
 
-        um = UNORDERED_RE.match(line)
-        om = ORDERED_RE.match(line)
-        if um or om:
+        li_m = match_list_item(raw_line)
+        if li_m is not None:
             flush_para()
-            target = "ul" if um else "ol"
-            if list_tag != target:
-                close_list()
-                if target == "ol":
-                    start_num = int(om.group(1))
-                    out.append(f'<ol start="{start_num}">' if start_num != 1 else "<ol>")
+            target, cur_indent, start_num, content = li_m
+            if not list_stack:
+                open_tag = f'<ol start="{start_num}">' if (target == "ol" and start_num is not None and start_num != 1) else f"<{target}>"
+                out.append(open_tag)
+                list_stack.append({"tag": target, "indent": cur_indent, "li_open": False, "li_out_idx": -1})
+            elif cur_indent >= list_stack[-1]["indent"] + 2:
+                # Nest inside the currently open parent <li>
+                open_tag = f'<ol start="{start_num}">' if (target == "ol" and start_num is not None and start_num != 1) else f"<{target}>"
+                out.append(open_tag)
+                list_stack.append({"tag": target, "indent": cur_indent, "li_open": False, "li_out_idx": -1})
+            else:
+                while len(list_stack) > 1 and cur_indent < list_stack[-1]["indent"] - 1:
+                    pop_list_frame()
+                if list_stack[-1]["tag"] != target:
+                    pop_list_frame()
+                    open_tag = f'<ol start="{start_num}">' if (target == "ol" and start_num is not None and start_num != 1) else f"<{target}>"
+                    out.append(open_tag)
+                    list_stack.append({"tag": target, "indent": cur_indent, "li_open": False, "li_out_idx": -1})
                 else:
-                    out.append("<ul>")
-                list_tag = target
-            content = um.group(1) if um else om.group(2)
-            out.append(f"<li>{render_inline(content)}</li>")
+                    close_frame_li(list_stack[-1])
+
+            top = list_stack[-1]
+            out.append(f"<li>{render_inline(content)}")
+            top["li_open"] = True
+            top["li_out_idx"] = len(out) - 1
             i += 1
             continue
 
-        close_list()
+        close_all_lists()
         para.append(line)
         i += 1
 
     flush_para()
-    close_list()
+    close_all_lists()
     return "\n".join(out)
 
 
+def _has_closing_token(text: str, start: int, token: str) -> bool:
+    i = start
+    n = len(text)
+    tlen = len(token)
+    while i <= n - tlen:
+        if text[i] == "\\" and token != "`":
+            i += 2
+            continue
+        if text[i : i + tlen] == token:
+            return True
+        i += 1
+    return False
+
+
+def _split_table_row(line: str) -> list[str]:
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        bs = 0
+        k = len(s) - 2
+        while k >= 0 and s[k] == "\\":
+            bs += 1
+            k -= 1
+        if bs % 2 == 0:
+            s = s[:-1]
+
+    cells: list[str] = []
+    buf: list[str] = []
+    in_code = False
+    in_math = ""
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if in_code:
+            buf.append(ch)
+            if ch == "`":
+                in_code = False
+            i += 1
+            continue
+        if in_math:
+            if ch == "\\" and i + 1 < n:
+                buf.append(ch)
+                buf.append(s[i + 1])
+                i += 2
+                continue
+            if in_math == "$$" and s[i : i + 2] == "$$":
+                buf.append("$$")
+                in_math = ""
+                i += 2
+                continue
+            if in_math == "$" and ch == "$":
+                buf.append("$")
+                in_math = ""
+                i += 1
+                continue
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            nxt = s[i + 1]
+            if nxt == "|":
+                buf.append("|")
+                i += 2
+                continue
+            buf.append(ch)
+            buf.append(nxt)
+            i += 2
+            continue
+        if ch == "`" and _has_closing_token(s, i + 1, "`"):
+            in_code = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "$":
+            if s[i : i + 2] == "$$" and _has_closing_token(s, i + 2, "$$"):
+                in_math = "$$"
+                buf.append("$$")
+                i += 2
+                continue
+            if _has_closing_token(s, i + 1, "$"):
+                in_math = "$"
+                buf.append("$")
+                i += 1
+                continue
+        if ch == "|":
+            cells.append("".join(buf).strip())
+            buf.clear()
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def _parse_table_alignment(sep_cell: str) -> str:
+    c = sep_cell.strip()
+    if c.startswith(":") and c.endswith(":"):
+        return "center"
+    if c.endswith(":"):
+        return "right"
+    if c.startswith(":"):
+        return "left"
+    return ""
+
+
 def _render_table(lines: list[str]) -> str:
-    rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in lines]
-    if len(rows) < 2 or not all(TABLE_SEP_RE.match(c) for c in rows[1]):
+    rows = [_split_table_row(ln) for ln in lines]
+    if len(rows) < 2 or not rows[1] or not all(TABLE_SEP_RE.match(c) for c in rows[1]):
         return "".join(f"<p>{render_inline(ln)}</p>" for ln in lines)
-    headers, body = rows[0], rows[2:]
-    ths = "".join(f"<th>{render_inline(h)}</th>" for h in headers)
+    headers, sep_row, body = rows[0], rows[1], rows[2:]
+    aligns = [_parse_table_alignment(c) for c in sep_row]
+    ths = "".join(
+        f'<th{f" style=\"text-align:{aligns[idx]}\"" if idx < len(aligns) and aligns[idx] else ""}>{render_inline(h)}</th>'
+        for idx, h in enumerate(headers)
+    )
     trs = []
     for row in body:
-        tds = "".join(f"<td>{render_inline(c)}</td>" for c in row)
+        tds = "".join(
+            f'<td{f" style=\"text-align:{aligns[idx]}\"" if idx < len(aligns) and aligns[idx] else ""}>{render_inline(c)}</td>'
+            for idx, c in enumerate(row)
+        )
         trs.append(f"<tr>{tds}</tr>")
     return f'<div class="table-wrap"><table><thead><tr>{ths}</tr></thead><tbody>{"".join(trs)}</tbody></table></div>'
 
@@ -740,6 +961,86 @@ def _collect_diagrams(
     return out
 
 
+def _next_svg_scope_prefix() -> str:
+    global _SVG_SCOPE_COUNTER
+    _SVG_SCOPE_COUNTER += 1
+    return f"d{_SVG_SCOPE_COUNTER}-"
+
+
+def _scope_single_svg(svg_block: str, prefix: str) -> str:
+    declared: list[str] = []
+    seen: set[str] = set()
+    for m in _SVG_ID_ATTR_RE.finditer(svg_block):
+        raw_id = m.group(2) if m.group(2) is not None else (m.group(3) or "")
+        if raw_id and raw_id not in seen:
+            seen.add(raw_id)
+            declared.append(raw_id)
+    if not declared:
+        return svg_block
+
+    id_map = {
+        old_id: (old_id if old_id.startswith(prefix) else f"{prefix}{old_id}")
+        for old_id in declared
+    }
+
+    def repl_id(m: re.Match[str]) -> str:
+        lead = m.group(1)
+        if m.group(2) is not None:
+            old_id = m.group(2)
+            return f'{lead}"{id_map.get(old_id, old_id)}"'
+        old_id = m.group(3) or ""
+        return f"{lead}'{id_map.get(old_id, old_id)}'"
+
+    def repl_url(m: re.Match[str]) -> str:
+        quote = m.group(1)
+        target = m.group(2)
+        if target not in id_map:
+            return m.group(0)
+        return f"url({quote}#{id_map[target]}{quote})"
+
+    def repl_href(m: re.Match[str]) -> str:
+        lead = m.group(1)
+        if m.group(2) is not None:
+            target = m.group(2)[1:]
+            if target not in id_map:
+                return m.group(0)
+            return f'{lead}"#{id_map[target]}"'
+        target = (m.group(3) or "")[1:]
+        if target not in id_map:
+            return m.group(0)
+        return f"{lead}'#{id_map[target]}'"
+
+    def repl_aria(m: re.Match[str]) -> str:
+        lead = m.group(1)
+        is_double = m.group(2) is not None
+        raw_val = m.group(2) if is_double else (m.group(3) or "")
+        parts = raw_val.split()
+        rewritten = [id_map.get(tok, tok) for tok in parts]
+        joined = " ".join(rewritten)
+        return f'{lead}"{joined}"' if is_double else f"{lead}'{joined}'"
+
+    out = _SVG_ID_ATTR_RE.sub(repl_id, svg_block)
+    out = _SVG_URL_REF_RE.sub(repl_url, out)
+    out = _SVG_HREF_REF_RE.sub(repl_href, out)
+    out = _SVG_ARIA_REFS_RE.sub(repl_aria, out)
+    return out
+
+
+def scope_svg_ids(svg_html: str, prefix: str) -> str:
+    """Prefix all declared id attributes and matching internal references inside inline <svg> blocks."""
+    if not svg_html or "<svg" not in svg_html.lower():
+        return svg_html
+    idx = 0
+
+    def repl_svg(m: re.Match[str]) -> str:
+        nonlocal idx
+        idx += 1
+        sub_prefix = prefix if idx == 1 else f"{prefix}s{idx}-"
+        return _scope_single_svg(m.group(0), sub_prefix)
+
+    return _SVG_BLOCK_RE.sub(repl_svg, svg_html)
+
+
 def render_diagrams(
     raw: Any,
     *,
@@ -767,6 +1068,8 @@ def render_diagrams(
             is_open = bool(item.get("default_open", default_open))
         if not body:
             continue
+        if "<svg" in body.lower():
+            body = scope_svg_ids(body, _next_svg_scope_prefix())
         cap_html = (
             f'<figcaption class="diagram-caption">{render_inline(caption)}</figcaption>'
             if caption
@@ -806,13 +1109,171 @@ def make_doc_key(kind: str, data: dict[str, Any]) -> str:
     return f"swipe-review:{kind}:{digest}"
 
 
-def esc_attr(val: Any) -> str:
-    return html.escape(str(val), quote=True)
+def _dedupe_id(raw_id: Any, fallback: str, seen: set[str]) -> str:
+    base_id = str(raw_id if raw_id is not None else "").strip() or fallback
+    cand = base_id
+    suffix = 2
+    while cand in seen:
+        cand = f"{base_id}-{suffix}"
+        suffix += 1
+    seen.add(cand)
+    return cand
+
+
+def _normalize_choice_index(raw: Any, num_options: int) -> int:
+    """Normalize a 0-based int or letter ('A'-'Z') choice answer into a valid index, or -1."""
+    if num_options <= 0 or raw is None or isinstance(raw, bool):
+        return -1
+    if isinstance(raw, int):
+        return raw if 0 <= raw < num_options else -1
+    if isinstance(raw, str):
+        s = raw.strip()
+        if s.isdigit():
+            idx = int(s)
+            return idx if 0 <= idx < num_options else -1
+        if len(s) == 1 and "A" <= s.upper() <= "Z":
+            idx = ord(s.upper()) - ord("A")
+            return idx if 0 <= idx < num_options else -1
+    return -1
+
+
+def _normalize_choice_indices(raw: Any, num_options: int) -> list[int]:
+    if not isinstance(raw, list):
+        single = _normalize_choice_index(raw, num_options)
+        return [single] if single >= 0 else []
+    out: list[int] = []
+    seen: set[int] = set()
+    for item in raw:
+        idx = _normalize_choice_index(item, num_options)
+        if idx >= 0 and idx not in seen:
+            seen.add(idx)
+            out.append(idx)
+    return sorted(out)
+
+
+def _flatten_search_parts(value: Any, out: list[str]) -> None:
+    if value is None:
+        return
+    if isinstance(value, str):
+        s = value.strip()
+        if s:
+            out.append(s)
+    elif isinstance(value, list):
+        for item in value:
+            _flatten_search_parts(item, out)
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            if k in ("svg", "html"):
+                continue
+            _flatten_search_parts(v, out)
+    else:
+        s = str(value).strip()
+        if s:
+            out.append(s)
+
+
+def _make_search_text(*parts: Any) -> str:
+    chunks: list[str] = []
+    for p in parts:
+        _flatten_search_parts(p, chunks)
+    joined = " ".join(chunks)
+    joined = joined.replace("==", " ").replace("**", " ").replace("`", " ")
+    return re.sub(r"\s+", " ", joined).strip().lower()
+
+
+def _get_knowledge_href(data: dict[str, Any]) -> str:
+    links = data.get("links")
+    if isinstance(links, dict) and links.get("knowledge"):
+        return str(links["knowledge"]).strip()
+    if data.get("knowledge_href"):
+        return str(data["knowledge_href"]).strip()
+    return ""
+
+
+def render_doc_nav(kind: str, data: dict[str, Any]) -> str:
+    """Render subtle top navigation pill bar linking the four study documents when `links` is set."""
+    links = data.get("links")
+    if not isinstance(links, dict):
+        return ""
+    nav_specs = [
+        ("knowledge", "📚 知识清单"),
+        ("plan", "🗓️ 备考计划"),
+        ("day", "📖 每日课程"),
+        ("errors", "📝 错题本"),
+    ]
+    has_any = any(
+        isinstance(links.get(k), str) and str(links.get(k)).strip()
+        for k in ("knowledge", "plan", "day", "errors", "prev_day", "next_day")
+    )
+    if not has_any:
+        return ""
+
+    pills: list[str] = []
+    for k, label in nav_specs:
+        href = str(links.get(k) or "").strip()
+        if k == kind:
+            pills.append(f'<span class="doc-nav-pill is-active" aria-current="page">{label}</span>')
+        elif href:
+            pills.append(f'<a class="doc-nav-pill" href="{esc_attr(href)}">{label}</a>')
+
+    prev_day = str(links.get("prev_day") or "").strip()
+    next_day = str(links.get("next_day") or "").strip()
+    if prev_day:
+        pills.append(f'<a class="doc-nav-pill doc-nav-step" href="{esc_attr(prev_day)}">← 上一课</a>')
+    if next_day:
+        pills.append(f'<a class="doc-nav-pill doc-nav-step" href="{esc_attr(next_day)}">下一课 →</a>')
+
+    return f'<nav class="doc-nav" aria-label="学习文档导航">{"".join(pills)}</nav>'
+
+
+def render_mini_timer() -> str:
+    """Compact optional stopwatch/countdown timer widget for plan & errors toolbars."""
+    return (
+        '<div class="mini-timer-control" data-mini-timer>'
+        '<button type="button" class="btn-ghost theme-toggle-btn mini-timer-toggle" '
+        'data-mini-timer-toggle aria-haspopup="true" aria-expanded="false" '
+        'aria-label="学习计时器" title="学习计时器">⏱<span class="mini-timer-readout" data-mini-timer-readout hidden>00:00</span></button>'
+        '<div class="mini-timer-popover" data-mini-timer-popover role="dialog" aria-label="学习计时器" hidden>'
+        '<div class="mini-timer-head">'
+        '<span class="mini-timer-title">专注计时</span>'
+        '<div class="mini-timer-modes" role="group" aria-label="计时模式">'
+        '<button type="button" class="mini-timer-mode active" data-mt-mode="stopwatch" aria-pressed="true">正计时</button>'
+        '<button type="button" class="mini-timer-mode" data-mt-mode="countdown" aria-pressed="false">倒计时</button>'
+        '</div></div>'
+        '<div class="mini-timer-display" data-mt-display>00:00</div>'
+        '<div class="mini-timer-presets" data-mt-presets hidden>'
+        '<button type="button" class="mini-timer-preset" data-mt-min="5">5分</button>'
+        '<button type="button" class="mini-timer-preset active" data-mt-min="15">15分</button>'
+        '<button type="button" class="mini-timer-preset" data-mt-min="30">30分</button>'
+        '<input type="number" class="mini-timer-custom" data-mt-custom min="1" max="180" value="15" aria-label="自定义倒计时分钟">'
+        '</div>'
+        '<div class="mini-timer-actions">'
+        '<button type="button" class="btn-primary mini-timer-btn" data-mt-start>开始</button>'
+        '<button type="button" class="btn-ghost mini-timer-btn" data-mt-reset>重置</button>'
+        '</div></div></div>'
+    )
+
+
 
 
 def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
-    items = data.get("items", [])
-    modules = sorted({str(it.get("module", "未分组")) for it in items if it.get("module")})
+    raw_items = data.get("items") or []
+    items = [it for it in raw_items if isinstance(it, dict)]
+    modules: list[str] = []
+    seen_mods: set[str] = set()
+    map_cfg = data.get("map")
+    if isinstance(map_cfg, dict):
+        for mod in (map_cfg.get("modules") or []):
+            if isinstance(mod, dict):
+                m_name = str(mod.get("name") or "").strip()
+                if m_name and m_name not in seen_mods:
+                    seen_mods.add(m_name)
+                    modules.append(m_name)
+    for it in items:
+        m_name = str(it.get("module") or "").strip() or "未分组"
+        if m_name not in seen_mods:
+            seen_mods.add(m_name)
+            modules.append(m_name)
     priorities = ["高", "中", "低"]
 
     header_bits = []
@@ -826,53 +1287,56 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
         evidence_html = f'<div class="callout">{render_rich_block(data["evidence_note"])}</div>'
 
     map_html = ""
-    map_cfg = data.get("map")
-    if isinstance(map_cfg, dict) and map_cfg.get("modules"):
+    if isinstance(map_cfg, dict) and (map_cfg.get("modules") or []):
         cards = []
-        for mod in map_cfg["modules"]:
-            reqs = mod.get("requires", [])
+        for mod in (map_cfg.get("modules") or []):
+            if not isinstance(mod, dict):
+                continue
+            reqs = mod.get("requires") or []
             req_html = (
                 f'<div class="map-meta">前置：{"、".join(html.escape(str(r)) for r in reqs)}</div>'
                 if reqs
                 else '<div class="map-meta">基础起点模块</div>'
             )
             item_tags = "".join(
-                f'<span class="mini-tag">{html.escape(str(k))}</span>' for k in mod.get("items", [])
+                f'<a class="mini-tag mini-tag-link" href="#kp-{esc_attr(k)}" data-jump="kp-{esc_attr(k)}">{html.escape(str(k))}</a>'
+                for k in (mod.get("items") or [])
             )
-            mod_name = str(mod.get("name", ""))
+            mod_name = str(mod.get("name") or "")
             cards.append(
-                f'<button type="button" class="map-node" data-filter-module="{esc_attr(mod_name)}">'
-                f'<div class="map-node-head"><span class="map-id">{html.escape(str(mod.get("id", "")))}</span>'
+                f'<div class="map-node" role="button" tabindex="0" aria-pressed="false" data-filter-module="{esc_attr(mod_name)}">'
+                f'<div class="map-node-head"><span class="map-id">{html.escape(str(mod.get("id") or ""))}</span>'
                 f'<span class="map-title">{html.escape(mod_name)}</span></div>'
-                f'<div class="map-summary">{render_inline(str(mod.get("summary", "")))}</div>'
-                f'{req_html}<div class="map-tags">{item_tags}</div></button>'
+                f'<div class="map-summary">{render_inline(str(mod.get("summary") or ""))}</div>'
+                f'{req_html}<div class="map-tags">{item_tags}</div></div>'
             )
-        map_title = html.escape(str(map_cfg.get("title", "知识模块关系")))
+        map_title = html.escape(str(map_cfg.get("title") or "知识模块关系"))
         map_html = (
             f'<section class="card map-section"><div class="section-head"><h2>{map_title}</h2>'
-            f'<span class="muted">点击模块卡片可快速筛选下方条目</span></div>'
+            f'<span class="muted">点击模块卡片可快速筛选，点击编号可直达条目</span></div>'
             f'<div class="map-grid">{"".join(cards)}</div></section>'
         )
 
-    mod_btns = ['<button type="button" class="chip active" data-mod="ALL">全部模块</button>'] + [
-        f'<button type="button" class="chip" data-mod="{esc_attr(m)}">{html.escape(m)}</button>' for m in modules
+    mod_btns = ['<button type="button" class="chip active" data-mod="ALL" aria-pressed="true">全部模块</button>'] + [
+        f'<button type="button" class="chip" data-mod="{esc_attr(m)}" aria-pressed="false">{html.escape(m)}</button>' for m in modules
     ]
-    prio_btns = ['<button type="button" class="chip active" data-prio="ALL">全部优先级</button>'] + [
-        f'<button type="button" class="chip" data-prio="{esc_attr(p)}">{html.escape(p)}优先</button>'
+    prio_btns = ['<button type="button" class="chip active" data-prio="ALL" aria-pressed="true">全部优先级</button>'] + [
+        f'<button type="button" class="chip" data-prio="{esc_attr(p)}" aria-pressed="false">{html.escape(p)}优先</button>'
         for p in priorities
-        if any(str(it.get("priority", "")) == p for it in items)
+        if any(str(it.get("priority") or "") == p for it in items)
     ]
 
     cards_html: list[str] = []
-    states = ["未掌握", "掌握待测", "学习中", "已掌握"]
-    for it in items:
-        kid = str(it.get("id", ""))
-        mod = str(it.get("module", "未分组"))
-        prio = str(it.get("priority", "中"))
-        init_status = str(it.get("status", "掌握待测"))
+    states = ["未掌握", "掌握待测", "学习中", "薄弱", "范围待核", "已掌握"]
+    seen_ids: set[str] = set()
+    for idx, it in enumerate(items, start=1):
+        kid = _dedupe_id(it.get("id"), f"K{idx:02d}", seen_ids)
+        mod = str(it.get("module") or "").strip() or "未分组"
+        prio = str(it.get("priority") or "中")
+        init_status = str(it.get("status") or "掌握待测")
         if init_status not in states:
             init_status = "掌握待测"
-        prereqs = it.get("prerequisites", [])
+        prereqs = it.get("prerequisites") or []
         prereq_html = (
             " ".join(
                 f'<button type="button" class="ref-link" data-jump="kp-{esc_attr(p)}">{html.escape(str(p))}</button>'
@@ -881,24 +1345,39 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
             if prereqs
             else '<span class="muted">无前置</span>'
         )
-        tasks = it.get("tasks", [])
+        tasks = it.get("tasks") or []
+        if isinstance(tasks, str):
+            tasks = [tasks]
         tasks_html = (
             "<ul>" + "".join(f"<li>{render_inline(str(t))}</li>" for t in tasks) + "</ul>"
             if tasks
             else ""
         )
         state_btns = "".join(
-            f'<button type="button" class="state-btn" data-status="{esc_attr(s)}">{html.escape(s)}</button>'
+            f'<button type="button" class="state-btn" data-status="{esc_attr(s)}" aria-pressed="false">{html.escape(s)}</button>'
             for s in states
+        )
+        search_txt = _make_search_text(
+            kid,
+            mod,
+            it.get("title"),
+            prio,
+            it.get("concept"),
+            it.get("conditions"),
+            tasks,
+            it.get("verification"),
+            it.get("source"),
+            it.get("tags"),
         )
         cards_html.append(
             f'<article class="card kp-card" id="kp-{esc_attr(kid)}" data-id="{esc_attr(kid)}" '
-            f'data-module="{esc_attr(mod)}" data-priority="{esc_attr(prio)}" data-default-status="{esc_attr(init_status)}">'
+            f'data-module="{esc_attr(mod)}" data-priority="{esc_attr(prio)}" '
+            f'data-default-status="{esc_attr(init_status)}" data-search="{esc_attr(search_txt)}">'
             f'<div class="kp-top">'
             f'<div class="kp-title-wrap"><span class="badge-id">{html.escape(kid)}</span>'
             f'<span class="pill">{html.escape(mod)}</span>'
             f'<span class="pill prio-{esc_attr(prio)}">{html.escape(prio)}优先</span>'
-            f'<h3>{render_inline(str(it.get("title", "")))}</h3></div>'
+            f'<h3>{render_inline(str(it.get("title") or ""))}</h3></div>'
             f'<div class="state-group" role="group" aria-label="掌握状态">{state_btns}</div>'
             f'</div>'
             f'<div class="kp-body">'
@@ -911,10 +1390,16 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
             + '</div></article>'
         )
 
+    status_opts = ['<option value="ALL">全部状态</option>'] + [
+        f'<option value="{esc_attr(s)}">{html.escape(s)}</option>' for s in states
+    ]
+    doc_nav_html = render_doc_nav("knowledge", data)
+
     body = f"""
+{doc_nav_html}
 <header class="page-header">
   <div class="header-pills">{"".join(header_bits)}</div>
-  <h1>{render_inline(str(data.get("title", "知识清单")))}</h1>
+  <h1>{render_inline(str(data.get("title") or "知识清单"))}</h1>
   {evidence_html}
   <div class="progress-wrap">
     <div class="progress-meta"><span>已掌握进度</span><span id="kp-progress-text">0 / {len(items)}</span></div>
@@ -924,15 +1409,11 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
 {map_html}
 {render_widgets(data.get("widgets"))}
 <section class="toolbar card">
-  <input id="kp-search" class="search-input" type="search" placeholder="搜索知识点编号、标题、概念或来源…">
+  <input id="kp-search" class="search-input" type="search" placeholder="搜索知识点编号、标题、概念或来源…" aria-label="搜索知识点">
   <div class="filter-row">{"".join(mod_btns)}</div>
   <div class="filter-row">{"".join(prio_btns)}
-    <select id="kp-status-filter" class="select-input">
-      <option value="ALL">全部状态</option>
-      <option value="未掌握">未掌握</option>
-      <option value="掌握待测">掌握待测</option>
-      <option value="学习中">学习中</option>
-      <option value="已掌握">已掌握</option>
+    <select id="kp-status-filter" class="select-input" aria-label="按掌握状态筛选">
+      {"".join(status_opts)}
     </select>
     <button type="button" id="kp-copy-btn" class="btn-primary">复制掌握进度摘要</button>
     <div class="toolbar-controls">
@@ -941,121 +1422,23 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
       <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
     </div>
   </div>
+  <div class="filter-status-bar"><span class="filter-count" id="kp-match-count">显示 {len(items)} / {len(items)} 条</span></div>
 </section>
 <main class="stack" id="kp-list">{"".join(cards_html)}</main>
+<div class="empty-state card" id="kp-empty" hidden>
+  <p>没有匹配的知识点条目</p>
+  <button type="button" class="btn-ghost" id="kp-reset-filters">重置筛选</button>
+</div>
 """
-    script = """
-(() => {
-  const state = loadState({ status: {} });
-  const cards = [...document.querySelectorAll('.kp-card')];
-  let activeMod = 'ALL';
-  let activePrio = 'ALL';
-
-  function getStatus(card) {
-    return state.status[card.dataset.id] || card.dataset.defaultStatus || '掌握待测';
-  }
-
-  function refreshProgress() {
-    const mastered = cards.filter(c => getStatus(c) === '已掌握').length;
-    const pct = cards.length ? Math.round((mastered / cards.length) * 100) : 0;
-    document.getElementById('kp-progress-text').textContent = `${mastered} / ${cards.length} (${pct}%)`;
-    document.getElementById('kp-progress-fill').style.width = `${pct}%`;
-  }
-
-  function applyCardStates() {
-    cards.forEach(card => {
-      const cur = getStatus(card);
-      card.dataset.currentStatus = cur;
-      card.querySelectorAll('.state-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.status === cur);
-      });
-    });
-    refreshProgress();
-  }
-
-  function filterCards() {
-    const q = (document.getElementById('kp-search').value || '').trim().toLowerCase();
-    const st = document.getElementById('kp-status-filter').value;
-    cards.forEach(card => {
-      const okMod = activeMod === 'ALL' || card.dataset.module === activeMod;
-      const okPrio = activePrio === 'ALL' || card.dataset.priority === activePrio;
-      const okSt = st === 'ALL' || getStatus(card) === st;
-      const okQ = !q || card.textContent.toLowerCase().includes(q);
-      card.hidden = !(okMod && okPrio && okSt && okQ);
-    });
-  }
-
-  cards.forEach(card => {
-    card.querySelectorAll('.state-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.status[card.dataset.id] = btn.dataset.status;
-        saveState(state);
-        applyCardStates();
-        filterCards();
-      });
-    });
-  });
-
-  document.querySelectorAll('[data-mod]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      activeMod = btn.dataset.mod;
-      document.querySelectorAll('[data-mod]').forEach(b => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.map-node').forEach(n => n.classList.toggle('active', n.dataset.filterModule === activeMod));
-      filterCards();
-    });
-  });
-
-  document.querySelectorAll('.map-node').forEach(node => {
-    node.addEventListener('click', () => {
-      const target = node.dataset.filterModule;
-      activeMod = activeMod === target ? 'ALL' : target;
-      document.querySelectorAll('[data-mod]').forEach(b => b.classList.toggle('active', b.dataset.mod === activeMod));
-      document.querySelectorAll('.map-node').forEach(n => n.classList.toggle('active', n.dataset.filterModule === activeMod));
-      filterCards();
-    });
-  });
-
-  document.querySelectorAll('[data-prio]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      activePrio = btn.dataset.prio;
-      document.querySelectorAll('[data-prio]').forEach(b => b.classList.toggle('active', b === btn));
-      filterCards();
-    });
-  });
-
-  document.getElementById('kp-search').addEventListener('input', filterCards);
-  document.getElementById('kp-status-filter').addEventListener('change', filterCards);
-
-  document.querySelectorAll('[data-jump]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = document.getElementById(btn.dataset.jump);
-      if (target) {
-        target.hidden = false;
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        target.classList.add('flash');
-        setTimeout(() => target.classList.remove('flash'), 1200);
-      }
-    });
-  });
-
-  document.getElementById('kp-copy-btn').addEventListener('click', () => {
-    const lines = [`【${document.title}】掌握进度更新：`];
-    cards.forEach(c => {
-      const title = c.querySelector('h3').textContent.trim();
-      lines.push(`- ${c.dataset.id} ${title}：${getStatus(c)}`);
-    });
-    copyText(lines.join('\\n'), document.getElementById('kp-copy-btn'));
-  });
-
-  applyCardStates();
-})();
-"""
-    return body, script
+    return body, load_asset("page_knowledge.js")
 
 
 def render_plan(data: dict[str, Any]) -> tuple[str, str]:
-    phases = data.get("phases", [])
-    days = data.get("days", [])
+    raw_phases = data.get("phases") or []
+    phases = [p for p in raw_phases if isinstance(p, dict)]
+    raw_days = data.get("days") or []
+    days = [d for d in raw_days if isinstance(d, dict)]
+    knowledge_href = _get_knowledge_href(data)
 
     meta_items = []
     for label, key in [
@@ -1075,15 +1458,19 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
             parts.append(f'<div class="warn-text"><strong>材料缺口：</strong>{render_inline(str(data["missing_materials"]))}</div>')
         diag_html = f'<div class="callout">{"".join(parts)}</div>'
 
+    seen_phase_ids: set[str] = set()
     phase_cards = []
-    for p in phases:
-        pid = str(p.get("id", ""))
+    phase_entries: list[tuple[str, str]] = []
+    for idx, p in enumerate(phases, start=1):
+        pid = _dedupe_id(p.get("id"), f"P{idx}", seen_phase_ids)
+        pname = str(p.get("name") or pid)
+        phase_entries.append((pid, pname))
         phase_cards.append(
-            f'<button type="button" class="phase-card" data-phase-btn="{esc_attr(pid)}">'
+            f'<button type="button" class="phase-card" data-phase-btn="{esc_attr(pid)}" aria-pressed="false">'
             f'<div class="phase-top"><span class="badge-id">{html.escape(pid)}</span>'
-            f'<span class="muted">{html.escape(str(p.get("dates", "")))}</span></div>'
-            f'<h3>{html.escape(str(p.get("name", "")))}</h3>'
-            f'<p>{render_inline(str(p.get("goal", "")))}</p>'
+            f'<span class="muted">{html.escape(str(p.get("dates") or ""))}</span></div>'
+            f'<h3>{html.escape(pname)}</h3>'
+            f'<p>{render_inline(str(p.get("goal") or ""))}</p>'
             + (f'<div class="phase-gate"><strong>切换标准：</strong>{render_inline(str(p["gate"]))}</div>' if p.get("gate") else "")
             + "</button>"
         )
@@ -1095,35 +1482,64 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
         else ""
     )
 
-    phase_filter_btns = ['<button type="button" class="chip active" data-phase="ALL">全部阶段</button>'] + [
-        f'<button type="button" class="chip" data-phase="{esc_attr(p.get("id", ""))}">{html.escape(str(p.get("name", p.get("id", ""))))}</button>'
-        for p in phases
+    phase_filter_btns = ['<button type="button" class="chip active" data-phase="ALL" aria-pressed="true">全部阶段</button>'] + [
+        f'<button type="button" class="chip" data-phase="{esc_attr(pid)}" aria-pressed="false">{html.escape(pname)}</button>'
+        for pid, pname in phase_entries
     ]
 
     day_cards = []
     total_tasks = 0
-    for d in days:
-        did = str(d.get("id", ""))
-        phase_id = str(d.get("phase", ""))
-        kids = "".join(f'<span class="mini-tag">{html.escape(str(k))}</span>' for k in d.get("knowledge_ids", []))
-        tasks = d.get("tasks", [])
+    seen_day_ids: set[str] = set()
+    for idx, d in enumerate(days, start=1):
+        did = _dedupe_id(d.get("id"), f"D{idx:03d}", seen_day_ids)
+        phase_id = str(d.get("phase") or "")
+        k_list = d.get("knowledge_ids") or []
+        if knowledge_href:
+            kids = "".join(
+                f'<a class="mini-tag mini-tag-link" href="{esc_attr(knowledge_href)}#kp-{esc_attr(k)}">{html.escape(str(k))}</a>'
+                for k in k_list
+            )
+        else:
+            kids = "".join(f'<span class="mini-tag">{html.escape(str(k))}</span>' for k in k_list)
+        tasks = d.get("tasks") or []
+        if isinstance(tasks, str):
+            tasks = [tasks]
         if not tasks:
-            tasks = [d.get("title", "完成当日学习任务")]
+            tasks = [str(d.get("title") or "完成当日学习任务")]
         task_items = []
-        for idx, t in enumerate(tasks):
-            tid = f"{did}::T{idx+1}"
+        for t_idx, t in enumerate(tasks):
+            tid = f"{did}::T{t_idx+1}"
             total_tasks += 1
             task_items.append(
                 f'<label class="check-item"><input type="checkbox" class="plan-check" data-task-id="{esc_attr(tid)}">'
                 f'<span>{render_inline(str(t))}</span></label>'
             )
+        day_href = str(d.get("href") or d.get("lesson_href") or "").strip()
+        day_title_html = render_inline(str(d.get("title") or ""))
+        if day_href:
+            day_heading_html = f'<h3><a class="day-title-link" href="{esc_attr(day_href)}">{day_title_html}</a></h3>'
+            day_open_html = f'<a class="day-open-link" href="{esc_attr(day_href)}">进入课程 →</a>'
+        else:
+            day_heading_html = f'<h3>{day_title_html}</h3>'
+            day_open_html = ""
+        search_txt = _make_search_text(
+            did,
+            d.get("date"),
+            phase_id,
+            d.get("title"),
+            k_list,
+            tasks,
+            d.get("quota"),
+            d.get("deliverable"),
+        )
         day_cards.append(
-            f'<article class="card day-plan-card" data-day-id="{esc_attr(did)}" data-phase="{esc_attr(phase_id)}">'
+            f'<article class="card day-plan-card" data-day-id="{esc_attr(did)}" data-phase="{esc_attr(phase_id)}" '
+            f'data-search="{esc_attr(search_txt)}">'
             f'<div class="kp-top"><div class="kp-title-wrap"><span class="badge-id">{html.escape(did)}</span>'
-            f'<span class="pill">{html.escape(str(d.get("date", "")))}</span>'
+            + (f'<span class="pill">{html.escape(str(d["date"]))}</span>' if d.get("date") else "")
             + (f'<span class="pill">{html.escape(str(d["duration"]))}</span>' if d.get("duration") else "")
-            + f'<h3>{render_inline(str(d.get("title", "")))}</h3></div>'
-            f'<div class="day-status-pill" id="status-{esc_attr(did)}">未完成</div></div>'
+            + f'{day_heading_html}</div>'
+            f'<div class="day-head-right">{day_open_html}<div class="day-status-pill" id="status-{esc_attr(did)}">未开始</div></div></div>'
             + (f'<div class="tag-row"><span class="k">关联知识点：</span>{kids}</div>' if kids else "")
             + f'<div class="checklist">{"".join(task_items)}</div>'
             + (f'<div class="day-meta"><strong>配额/训练：</strong>{render_inline(str(d["quota"]))}</div>' if d.get("quota") else "")
@@ -1132,9 +1548,11 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
         )
 
     rules_html = ""
-    if data.get("review_metrics") or data.get("adjustment_rules"):
-        m_li = "".join(f"<li>{render_inline(str(x))}</li>" for x in data.get("review_metrics", []))
-        r_li = "".join(f"<li>{render_inline(str(x))}</li>" for x in data.get("adjustment_rules", []))
+    review_metrics = data.get("review_metrics") or []
+    adjustment_rules = data.get("adjustment_rules") or []
+    if review_metrics or adjustment_rules:
+        m_li = "".join(f"<li>{render_inline(str(x))}</li>" for x in review_metrics)
+        r_li = "".join(f"<li>{render_inline(str(x))}</li>" for x in adjustment_rules)
         rules_html = (
             '<details class="card fold-card"><summary>复盘指标与动态调整规则</summary><div class="fold-body">'
             + (f'<h4>复盘追踪指标</h4><ul>{m_li}</ul>' if m_li else "")
@@ -1142,10 +1560,13 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
             + "</div></details>"
         )
 
+    doc_nav_html = render_doc_nav("plan", data)
+
     body = f"""
+{doc_nav_html}
 <header class="page-header">
-  <div class="header-pills"><span class="pill">{html.escape(str(data.get("subject", "备考计划")))}</span></div>
-  <h1>{render_inline(str(data.get("title", "备考计划")))}</h1>
+  <div class="header-pills"><span class="pill">{html.escape(str(data.get("subject") or "备考计划"))}</span></div>
+  <h1>{render_inline(str(data.get("title") or "备考计划"))}</h1>
   <div class="meta-grid">{"".join(meta_items)}</div>
   {diag_html}
   <div class="progress-wrap">
@@ -1156,111 +1577,39 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
 {phases_html}
 {render_widgets(data.get("widgets"))}
 <section class="toolbar card">
+  <input id="plan-search" class="search-input" type="search" placeholder="搜索日期、任务、知识点编号或验收标准…" aria-label="搜索备考计划">
   <div class="filter-row">
     {"".join(phase_filter_btns)}
     <label class="toggle-chip"><input type="checkbox" id="plan-only-open"> 仅看未完成</label>
     <button type="button" id="plan-copy-btn" class="btn-primary">复制计划进度摘要</button>
     <div class="toolbar-controls">
+      {render_mini_timer()}
       {render_palette_picker()}
       {render_about_button()}
       <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
     </div>
   </div>
+  <div class="filter-status-bar"><span class="filter-count" id="plan-match-count">显示 {len(days)} / {len(days)} 条</span></div>
 </section>
-<main class="stack">{"".join(day_cards)}</main>
+<main class="stack" id="plan-list">{"".join(day_cards)}</main>
+<div class="empty-state card" id="plan-empty" hidden>
+  <p>没有匹配的计划条目</p>
+  <button type="button" class="btn-ghost" id="plan-reset-filters">重置筛选</button>
+</div>
 {rules_html}
 """
-    script = """
-(() => {
-  const state = loadState({ done: {} });
-  const checks = [...document.querySelectorAll('.plan-check')];
-  const dayCards = [...document.querySelectorAll('.day-plan-card')];
-  let activePhase = 'ALL';
-
-  function refresh() {
-    let doneCount = 0;
-    checks.forEach(c => {
-      c.checked = Boolean(state.done[c.dataset.taskId]);
-      if (c.checked) doneCount += 1;
-    });
-    const pct = checks.length ? Math.round((doneCount / checks.length) * 100) : 0;
-    document.getElementById('plan-progress-text').textContent = `${doneCount} / ${checks.length} (${pct}%)`;
-    document.getElementById('plan-progress-fill').style.width = `${pct}%`;
-
-    const onlyOpen = document.getElementById('plan-only-open').checked;
-    dayCards.forEach(card => {
-      const boxList = [...card.querySelectorAll('.plan-check')];
-      const finished = boxList.length > 0 && boxList.every(b => b.checked);
-      const partial = !finished && boxList.some(b => b.checked);
-      const pill = document.getElementById(`status-${card.dataset.dayId}`);
-      if (pill) {
-        pill.textContent = finished ? '已完成' : (partial ? '进行中' : '未开始');
-        pill.className = `day-status-pill ${finished ? 'done' : (partial ? 'doing' : '')}`;
-      }
-      const okPhase = activePhase === 'ALL' || card.dataset.phase === activePhase;
-      const okOpen = !onlyOpen || !finished;
-      card.hidden = !(okPhase && okOpen);
-    });
-  }
-
-  checks.forEach(c => {
-    c.addEventListener('change', () => {
-      state.done[c.dataset.taskId] = c.checked;
-      saveState(state);
-      refresh();
-    });
-  });
-
-  function setPhase(pid) {
-    activePhase = pid;
-    document.querySelectorAll('[data-phase]').forEach(b => {
-      if (b.classList.contains('chip')) b.classList.toggle('active', b.dataset.phase === pid);
-    });
-    document.querySelectorAll('[data-phase-btn]').forEach(b => {
-      b.classList.toggle('active', b.dataset.phaseBtn === pid);
-    });
-    refresh();
-  }
-
-  document.querySelectorAll('[data-phase]').forEach(btn => {
-    if (btn.classList.contains('chip')) {
-      btn.addEventListener('click', () => setPhase(btn.dataset.phase));
-    }
-  });
-  document.querySelectorAll('[data-phase-btn]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const pid = btn.dataset.phaseBtn;
-      setPhase(activePhase === pid ? 'ALL' : pid);
-    });
-  });
-  document.getElementById('plan-only-open').addEventListener('change', refresh);
-
-  document.getElementById('plan-copy-btn').addEventListener('click', () => {
-    const lines = [`【${document.title}】计划进度：`];
-    dayCards.forEach(card => {
-      const did = card.dataset.dayId;
-      const title = card.querySelector('h3').textContent.trim();
-      const boxList = [...card.querySelectorAll('.plan-check')];
-      const done = boxList.filter(b => b.checked).length;
-      lines.push(`- ${did} ${title}：${done}/${boxList.length}`);
-    });
-    copyText(lines.join('\\n'), document.getElementById('plan-copy-btn'));
-  });
-
-  refresh();
-})();
-"""
-    return body, script
+    return body, load_asset("page_plan.js")
 
 
 EXERCISE_EVAL_OPTIONS: tuple[str, ...] = ("独立做对", "看提示做对", "提示后无思路", "做错")
 
 
 def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
-    ex_id = str(ex.get("id", prefix))
-    ex_type = str(ex.get("type", "练习"))
-    ex_src = str(ex.get("source", ""))
-    hints = ex.get("hints", [])
+    ex_id = str(ex.get("id") or prefix)
+    ex_type = str(ex.get("type") or "练习")
+    ex_src = str(ex.get("source") or "")
+    ex_title = str(ex.get("title") or "").strip()
+    hints = ex.get("hints") or []
     if isinstance(hints, str):
         hints = [hints]
 
@@ -1289,7 +1638,7 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
         else ""
     )
     eval_btns = "".join(
-        f'<button type="button" class="eval-btn" data-eval="{esc_attr(lbl)}">{html.escape(lbl)}</button>'
+        f'<button type="button" class="eval-btn" data-eval="{esc_attr(lbl)}" aria-pressed="false">{html.escape(lbl)}</button>'
         for lbl in EXERCISE_EVAL_OPTIONS
     )
 
@@ -1300,6 +1649,7 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
       <span class="badge-id">{html.escape(ex_id)}</span>
       <span class="pill">{html.escape(ex_type)}</span>
       {f'<span class="pill pill-subtle">{html.escape(ex_src)}</span>' if ex_src else ""}
+      {f'<h4 class="ex-custom-title">{render_inline(ex_title)}</h4>' if ex_title else ""}
     </div>
     <div class="eval-group" role="group" aria-label="作答自评">{eval_btns}</div>
   </div>
@@ -1309,11 +1659,15 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
   <div class="scratch-wrap">
     <div class="answer-mode-bar" role="group" aria-label="作答方式">
       <span class="answer-mode-label">作答方式：</span>
-      <button type="button" class="mode-btn active" data-mode="typst">Typst 输入</button>
-      <button type="button" class="mode-btn" data-mode="latex">LaTeX 输入</button>
-      <button type="button" class="mode-btn" data-mode="image">答案在图片上</button>
+      <button type="button" class="mode-btn active" data-mode="typst" aria-pressed="true">Typst 输入</button>
+      <button type="button" class="mode-btn" data-mode="latex" aria-pressed="false">LaTeX 输入</button>
+      <button type="button" class="mode-btn" data-mode="image" aria-pressed="false">答案在图片上</button>
     </div>
     <div class="typst-pane">
+      <div class="math-toolbar-wrap">
+        <button type="button" class="math-toolbar-toggle" aria-expanded="false">∑ 常用符号 ▾</button>
+        <div class="math-symbol-bar" role="toolbar" aria-label="快捷数学符号" hidden></div>
+      </div>
       <textarea class="scratch-input" rows="3" placeholder="在这里写下作答与步骤（自动本地保存；输入 $$...$$ 或 $...$ 可直接写 Typst 公式并在下方实时预览）…"></textarea>
       <div class="scratch-preview" hidden>
         <div class="scratch-preview-label">Typst 公式预览</div>
@@ -1333,89 +1687,313 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
 """
 
 
+def _render_classic_dialogue(raw_dialogue: Any) -> str:
+    if not raw_dialogue:
+        return ""
+    items = raw_dialogue if isinstance(raw_dialogue, list) else [raw_dialogue]
+    rows: list[str] = []
+    for idx, item in enumerate(items, start=1):
+        role = "teacher"
+        emoji = "💬"
+        txt = ""
+        plain = ""
+        if isinstance(item, dict):
+            r = str(item.get("role") or "teacher").strip().lower()
+            role = r if r in ("teacher", "student", "tip", "warn") else "teacher"
+            default_emoji = {"student": "🙋", "tip": "💡", "warn": "⚠️"}.get(role, "💬")
+            emoji = str(item.get("emoji") or item.get("avatar") or default_emoji).strip() or default_emoji
+            txt = item.get("text") or item.get("body") or item.get("content") or ""
+            plain = item.get("plain") or ""
+        else:
+            txt = str(item)
+        body_html = render_rich_block(txt)
+        if not body_html:
+            continue
+        plain_html = (
+            f'<details class="classic-plain-note"><summary>大白话补充</summary><div class="fold-body">{render_rich_block(plain)}</div></details>'
+            if plain
+            else ""
+        )
+        rows.append(
+            f'<div class="classic-msg role-{esc_attr(role)}" data-msg-idx="{idx}">'
+            f'<span class="classic-avatar" aria-hidden="true">{html.escape(emoji)}</span>'
+            f'<div class="classic-bubble">{body_html}{plain_html}</div></div>'
+        )
+    return f'<div class="classic-dialogue">{"".join(rows)}</div>' if rows else ""
+
+
+def _render_classic_explanation(raw_exp: Any) -> str:
+    if raw_exp is None:
+        return ""
+    if isinstance(raw_exp, str):
+        return render_rich_block(raw_exp)
+    if isinstance(raw_exp, dict):
+        items: list[Any] = [raw_exp]
+    elif isinstance(raw_exp, list):
+        if not any(isinstance(x, dict) for x in raw_exp):
+            return render_rich_block(raw_exp)
+        items = raw_exp
+    else:
+        return render_rich_block(raw_exp)
+
+    blocks: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            rendered = render_rich_block(item)
+            if rendered:
+                blocks.append(rendered)
+            continue
+        parts: list[str] = []
+        c_title = str(item.get("title") or "").strip()
+        if c_title:
+            parts.append(f'<h3 class="classic-concept-title">{render_inline(c_title)}</h3>')
+
+        raw_board = item.get("board")
+        if raw_board:
+            b_items = raw_board if isinstance(raw_board, list) else [raw_board]
+            b_cards: list[str] = []
+            for b in b_items:
+                if isinstance(b, dict):
+                    b_label = str(b.get("label") or "").strip()
+                    b_content = b.get("content") if b.get("content") is not None else (b.get("body") if b.get("body") is not None else b.get("text"))
+                    b_accent = " is-accent" if b.get("accent") else ""
+                    b_body = render_rich_block(b_content)
+                    b_diag = render_diagrams(_collect_diagrams(b), default_open=True, default_title="板书示意图")
+                    if b_body or b_diag:
+                        lbl_html = f'<div class="classic-board-label">{render_inline(b_label)}</div>' if b_label else ""
+                        b_cards.append(f'<div class="classic-board-block{b_accent}">{lbl_html}{b_body}{b_diag}</div>')
+                else:
+                    b_body = render_rich_block(b)
+                    if b_body:
+                        b_cards.append(f'<div class="classic-board-block">{b_body}</div>')
+            if b_cards:
+                parts.append(f'<div class="classic-board">{"".join(b_cards)}</div>')
+
+        if item.get("body"):
+            parts.append(f'<div class="classic-concept-body">{render_rich_block(item.get("body"))}</div>')
+
+        c_diags = render_diagrams(_collect_diagrams(item), default_open=True, default_title="概念示意图")
+        if c_diags:
+            parts.append(c_diags)
+
+        dlg_html = _render_classic_dialogue(item.get("dialogue"))
+        if dlg_html:
+            parts.append(dlg_html)
+
+        if item.get("takeaway"):
+            parts.append(
+                f'<div class="classic-takeaway"><strong>一句话记住：</strong>{render_inline(str(item["takeaway"]))}</div>'
+            )
+
+        plain_val = item.get("plain")
+        analogy_val = item.get("analogy")
+        if plain_val or analogy_val:
+            int_parts: list[str] = []
+            if plain_val:
+                int_parts.append(f'<div><strong>大白话：</strong>{render_rich_block(plain_val)}</div>')
+            if analogy_val:
+                int_parts.append(f'<div><strong>直觉类比：</strong>{render_inline(str(analogy_val))}</div>')
+            parts.append(f'<div class="classic-intuition">{"".join(int_parts)}</div>')
+
+        if parts:
+            blocks.append(f'<section class="classic-concept">{"".join(parts)}</section>')
+
+    return "\n".join(blocks)
+
+
+def _render_classic_quick_check(qc: dict[str, Any], qid: str) -> str:
+    title = str(qc.get("title") or "3 秒快检").strip()
+    prompt_html = render_rich_block(qc.get("prompt"))
+    diag_html = render_diagrams(_collect_diagrams(qc), default_open=False, default_title="快检示意图")
+    options = qc.get("options") or []
+    if not isinstance(options, list):
+        options = []
+    raw_answer = qc.get("answer")
+    raw_type = str(qc.get("type") or "").strip().lower()
+    if raw_type == "fill" or not options:
+        qc_mode = "fill"
+    elif raw_type == "multi" or isinstance(raw_answer, list):
+        qc_mode = "multi"
+    else:
+        qc_mode = "single"
+
+    expl_parts: list[str] = []
+    if qc.get("explanation"):
+        expl_parts.append(render_rich_block(qc.get("explanation")))
+    if qc.get("plain"):
+        expl_parts.append(f'<div class="classic-qc-plain"><strong>大白话：</strong>{render_rich_block(qc.get("plain"))}</div>')
+    expl_html = "".join(expl_parts)
+
+    if qc_mode == "fill":
+        if isinstance(raw_answer, list):
+            accepted = [str(a).strip() for a in raw_answer if str(a).strip()]
+        elif raw_answer is not None:
+            accepted = [str(raw_answer).strip()]
+        else:
+            accepted = []
+        ans_attr = esc_attr(json.dumps(accepted, ensure_ascii=False))
+        control_html = (
+            '<div class="classic-qc-fill-row">'
+            '<input type="text" class="search-input classic-qc-input" placeholder="输入你的答案…" aria-label="快检填空输入">'
+            '<button type="button" class="btn-primary classic-qc-submit">核对答案</button>'
+            '</div>'
+        )
+    elif qc_mode == "multi":
+        ans_indices = _normalize_choice_indices(raw_answer, len(options))
+        ans_attr = esc_attr(json.dumps(ans_indices))
+        opts_html = "".join(
+            f'<button type="button" class="classic-qc-opt" data-opt-idx="{idx}" aria-pressed="false">'
+            f'<span class="classic-qc-letter">{chr(65 + idx)}</span><span>{render_inline(str(opt))}</span></button>'
+            for idx, opt in enumerate(options)
+        )
+        control_html = (
+            f'<div class="classic-qc-options" role="group" aria-label="多选选项">{opts_html}</div>'
+            '<div class="classic-qc-multi-actions"><button type="button" class="btn-primary classic-qc-submit">提交多选</button></div>'
+        )
+    else:
+        ans_idx = _normalize_choice_index(raw_answer, len(options))
+        ans_attr = esc_attr(str(ans_idx))
+        opts_html = "".join(
+            f'<button type="button" class="classic-qc-opt" data-opt-idx="{idx}" aria-pressed="false">'
+            f'<span class="classic-qc-letter">{chr(65 + idx)}</span><span>{render_inline(str(opt))}</span></button>'
+            for idx, opt in enumerate(options)
+        )
+        control_html = f'<div class="classic-qc-options" role="group" aria-label="单选选项">{opts_html}</div>'
+
+    return (
+        f'<section class="classic-qc" data-qc-id="{esc_attr(qid)}" data-qc-mode="{esc_attr(qc_mode)}" data-qc-answer="{ans_attr}">'
+        f'<div class="classic-qc-head"><span class="pill pill-accent">⚡ 3 秒快检</span><h4>{render_inline(title)}</h4></div>'
+        f'<div class="classic-qc-prompt">{prompt_html}</div>'
+        f'{diag_html}'
+        f'{control_html}'
+        f'<div class="classic-qc-feedback" hidden>'
+        f'<div class="classic-qc-verdict"></div>'
+        f'{f"<div class=\"classic-qc-expl\">{expl_html}</div>" if expl_html else ""}'
+        f'</div></section>'
+    )
+
+
 def render_day(data: dict[str, Any]) -> tuple[str, str]:
     pills = []
     for key, cls in [("date", "pill"), ("mode", "pill pill-accent"), ("duration", "pill")]:
         if data.get(key):
             pills.append(f'<span class="{cls}">{html.escape(str(data[key]))}</span>')
 
-    goals_li = "".join(f"<li>{render_inline(str(g))}</li>" for g in data.get("goals", []))
-    prereq_tags = "".join(f'<span class="mini-tag">{render_inline(str(p))}</span>' for p in data.get("prerequisites", []))
+    goals_li = "".join(f"<li>{render_inline(str(g))}</li>" for g in (data.get("goals") or []))
+    prereq_tags = "".join(f'<span class="mini-tag">{render_inline(str(p))}</span>' for p in (data.get("prerequisites") or []))
 
     map_html = ""
     map_cfg = data.get("map")
-    if isinstance(map_cfg, dict) and map_cfg.get("steps"):
+    if isinstance(map_cfg, dict) and (map_cfg.get("steps") or []):
         steps_html = "".join(
             f'<div class="path-node"><div class="path-num">{i+1:02d}</div>'
-            f'<div class="path-title">{render_inline(str(s.get("title", "")))}</div>'
-            f'<div class="path-detail">{render_inline(str(s.get("detail", "")))}</div></div>'
-            for i, s in enumerate(map_cfg["steps"])
+            f'<div class="path-title">{render_inline(str(s.get("title") or ""))}</div>'
+            f'<div class="path-detail">{render_inline(str(s.get("detail") or ""))}</div></div>'
+            for i, s in enumerate(map_cfg.get("steps") or [])
+            if isinstance(s, dict)
         )
         map_html = (
-            f'<section class="card"><div class="section-head"><h2>{html.escape(str(map_cfg.get("title", "今日学习路径")))}</h2></div>'
+            f'<section class="card"><div class="section-head"><h2>{html.escape(str(map_cfg.get("title") or "今日学习路径"))}</h2></div>'
             f'<div class="path-grid">{steps_html}</div></section>'
         )
 
-    units = data.get("units", [])
+    intro_dlg = _render_classic_dialogue(data.get("intro_dialogue"))
+    intro_html = (
+        f'<section class="card classic-intro-dialogue"><h2>课前导语</h2>{intro_dlg}</section>'
+        if intro_dlg
+        else ""
+    )
+
+    units = [u for u in (data.get("units") or []) if isinstance(u, dict)]
+    seen_uids: set[str] = set()
+    unit_ids = [_dedupe_id(u.get("id"), f"U{i+1}", seen_uids) for i, u in enumerate(units)]
     nav_links = [
-        f'<a class="nav-pill" href="#unit-{esc_attr(u.get("id", f"U{i+1}"))}">{html.escape(str(u.get("title", f"单元 {i+1}")))}</a>'
+        f'<a class="nav-pill" href="#unit-{esc_attr(unit_ids[i])}">{html.escape(str(u.get("title") or f"单元 {i+1}"))}</a>'
         for i, u in enumerate(units)
     ]
-    mixed = data.get("mixed_exercises", [])
+    mixed = [m for m in (data.get("mixed_exercises") or []) if isinstance(m, dict)]
     if mixed:
         nav_links.append('<a class="nav-pill" href="#mixed-section">跨单元混合练习</a>')
 
     units_html: list[str] = []
+    seen_qc_ids: set[str] = set()
+    seen_ex_ids: set[str] = set()
     for i, u in enumerate(units, start=1):
-        uid = str(u.get("id", f"U{i}"))
-        pitfalls = u.get("pitfalls", [])
+        uid = unit_ids[i - 1]
+        pitfalls = u.get("pitfalls") or []
         pit_items = []
         for p in pitfalls:
             if isinstance(p, dict):
                 p_parts = []
                 p_title = str(p.get("title") or "").strip()
                 if p_title:
-                    p_parts.append(f"<strong>{render_inline(p_title)}</strong>")
-                p_trap = str(p.get("trap") or p.get("mistake") or p.get("body") or "").strip()
-                p_fix = str(p.get("fix") or p.get("rule") or "").strip()
+                    p_parts.append(f'<div class="pitfall-title"><strong>{render_inline(p_title)}</strong></div>')
+                p_trap = p.get("trap") or p.get("mistake") or p.get("body")
+                p_fix = p.get("fix") or p.get("rule")
+                p_plain = p.get("plain")
                 if p_trap:
-                    p_parts.append(f"<div>踩坑：{render_inline(p_trap)}</div>")
+                    p_parts.append(f'<div class="pitfall-part"><span class="pitfall-tag">踩坑</span><div>{render_rich_block(p_trap)}</div></div>')
                 if p_fix:
-                    p_parts.append(f"<div>铁律：{render_inline(p_fix)}</div>")
+                    p_parts.append(f'<div class="pitfall-part"><span class="pitfall-tag is-fix">铁律</span><div>{render_rich_block(p_fix)}</div></div>')
+                if p_plain:
+                    p_parts.append(f'<div class="pitfall-plain muted">{render_rich_block(p_plain)}</div>')
                 p_diag = render_diagrams(_collect_diagrams(p), default_open=True, default_title="避坑示意图")
                 if p_diag:
                     p_parts.append(p_diag)
                 pit_items.append(f"<li>{''.join(p_parts)}</li>")
             else:
-                pit_items.append(f"<li>{render_inline(str(p))}</li>")
+                pit_items.append(f"<li>{render_rich_block(p)}</li>")
         pit_html = (
             '<div class="callout warn"><strong>条件与易错点</strong><ul>'
             + "".join(pit_items)
             + "</ul></div>"
-            if pitfalls
+            if pit_items
             else ""
         )
 
+        qc_blocks = []
+        for q_idx, qc in enumerate(u.get("quick_checks") or [], start=1):
+            if not isinstance(qc, dict):
+                continue
+            qid = _dedupe_id(qc.get("id"), f"{uid}-QC{q_idx}", seen_qc_ids)
+            qc_blocks.append(_render_classic_quick_check(qc, qid))
+        qc_html = f'<div class="stack-tight classic-qc-list">{"".join(qc_blocks)}</div>' if qc_blocks else ""
+
         examples_html: list[str] = []
-        for j, ex in enumerate(u.get("examples", []), start=1):
-            ex_steps = ex.get("steps", [])
+        for j, ex in enumerate(u.get("examples") or [], start=1):
+            if not isinstance(ex, dict):
+                continue
+            ex_steps = ex.get("steps") or []
             steps_li = []
             for s_idx, step in enumerate(ex_steps, start=1):
                 if isinstance(step, dict):
-                    act = render_rich_block(step.get("action"))
-                    rsn = render_rich_block(step.get("reason"))
+                    board_raw = step.get("board")
+                    action_raw = step.get("action")
+                    talk_raw = step.get("talk")
+                    reason_raw = step.get("reason")
+                    step_parts: list[str] = []
+                    if board_raw and action_raw and str(board_raw).strip() != str(action_raw).strip():
+                        step_parts.append(f'<div class="step-board">{render_rich_block(board_raw)}</div>')
+                        step_parts.append(f'<div class="step-action">{render_rich_block(action_raw)}</div>')
+                    elif action_raw:
+                        step_parts.append(f'<div class="step-action">{render_rich_block(action_raw)}</div>')
+                    elif board_raw:
+                        step_parts.append(f'<div class="step-action">{render_rich_block(board_raw)}</div>')
+                    if talk_raw:
+                        step_parts.append(f'<div class="step-talk">{render_rich_block(talk_raw)}</div>')
+                    if reason_raw and str(reason_raw).strip() != str(talk_raw or "").strip():
+                        step_parts.append(f'<div class="step-reason"><strong>理由：</strong>{render_rich_block(reason_raw)}</div>')
                     s_diag = render_diagrams(
                         _collect_diagrams(step),
                         default_open=True,
                         default_title=f"第 {s_idx} 步示意图",
                     )
+                    if s_diag:
+                        step_parts.append(s_diag)
                     steps_li.append(
                         f'<div class="step-row" data-step-idx="{s_idx}">'
                         f'<div class="step-badge">第 {s_idx} 步</div>'
-                        f'<div class="step-content"><div class="step-action">{act}</div>'
-                        + (f'<div class="step-reason"><strong>理由：</strong>{rsn}</div>' if rsn else "")
-                        + s_diag
-                        + "</div></div>"
+                        f'<div class="step-content">{"".join(step_parts)}</div></div>'
                     )
                 else:
                     steps_li.append(
@@ -1428,7 +2006,7 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
                 f'<div class="ex-head"><div class="ex-title-wrap">'
                 f'<span class="pill pill-accent">例题</span>'
                 + (f'<span class="pill pill-subtle">{html.escape(str(ex["source"]))}</span>' if ex.get("source") else "")
-                + f'<h3>{render_inline(str(ex.get("title", f"例题 {j}")))}</h3></div>'
+                + f'<h3>{render_inline(str(ex.get("title") or f"例题 {j}"))}</h3></div>'
                 f'<div class="step-controls">'
                 f'<button type="button" class="btn-ghost step-next-btn">逐步显示</button>'
                 f'<button type="button" class="btn-ghost step-all-btn">展开全部</button>'
@@ -1443,14 +2021,21 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
                 + "</section>"
             )
 
-        exercises_html = "".join(
-            render_exercise_card(ex, f"{uid}-Q{k}") for k, ex in enumerate(u.get("exercises", []), start=1)
-        )
+        exercises_parts: list[str] = []
+        for k, ex in enumerate(u.get("exercises") or [], start=1):
+            if not isinstance(ex, dict):
+                continue
+            ex_copy = dict(ex)
+            ex_copy["id"] = _dedupe_id(ex.get("id"), f"{uid}-Q{k}", seen_ex_ids)
+            exercises_parts.append(render_exercise_card(ex_copy, ex_copy["id"]))
+        exercises_html = "".join(exercises_parts)
+
         units_html.append(
             f'<section class="card unit-card" id="unit-{esc_attr(uid)}">'
-            f'<h2>{render_inline(str(u.get("title", f"单元 {i}")))}</h2>'
-            f'<div class="unit-explain">{render_rich_block(u.get("explanation"))}</div>'
+            f'<h2>{render_inline(str(u.get("title") or f"单元 {i}"))}</h2>'
+            f'<div class="unit-explain">{_render_classic_explanation(u.get("explanation"))}</div>'
             f'{pit_html}'
+            f'{qc_html}'
             f'{render_widgets(u.get("widgets"))}'
             f'{"".join(examples_html)}'
             + (f'<div class="subsection-title"><h3>举一反三</h3></div><div class="stack-tight">{exercises_html}</div>' if exercises_html else "")
@@ -1459,22 +2044,30 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
 
     mixed_html = ""
     if mixed:
-        m_cards = "".join(render_exercise_card(ex, f"M{k}") for k, ex in enumerate(mixed, start=1))
+        m_parts: list[str] = []
+        for k, ex in enumerate(mixed, start=1):
+            ex_copy = dict(ex)
+            ex_copy["id"] = _dedupe_id(ex.get("id"), f"M{k}", seen_ex_ids)
+            m_parts.append(render_exercise_card(ex_copy, ex_copy["id"]))
         mixed_html = (
             f'<section class="card unit-card" id="mixed-section">'
             f'<h2>跨单元混合练习</h2>'
-            f'<div class="stack-tight">{m_cards}</div></section>'
+            f'<div class="stack-tight">{"".join(m_parts)}</div></section>'
         )
 
     review_html = ""
-    if data.get("review_points"):
-        r_li = "".join(f"<li>{render_inline(str(r))}</li>" for r in data["review_points"])
+    review_points = data.get("review_points") or []
+    if review_points:
+        r_li = "".join(f"<li>{render_inline(str(r))}</li>" for r in review_points)
         review_html = f'<section class="card"><h2>今日复习要点</h2><ul>{r_li}</ul></section>'
 
+    doc_nav_html = render_doc_nav("day", data)
+
     body = f"""
+{doc_nav_html}
 <header class="page-header">
   <div class="header-pills">{"".join(pills)}</div>
-  <h1>{render_inline(str(data.get("title", "每日课程")))}</h1>
+  <h1>{render_inline(str(data.get("title") or "每日课程"))}</h1>
   <div class="callout">
     {f'<div><strong>今日目标：</strong><ul>{goals_li}</ul></div>' if goals_li else ""}
     {f'<div class="tag-row"><span class="k">前置知识：</span>{prereq_tags}</div>' if prereq_tags else ""}
@@ -1485,6 +2078,7 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
     <div class="progress-bar"><div id="day-progress-fill" class="progress-fill"></div></div>
   </div>
 </header>
+{intro_html}
 {map_html}
 {render_widgets(data.get("widgets"))}
 <nav class="sticky-nav card">
@@ -1502,252 +2096,135 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
   {review_html}
 </main>
 """
-    script = """
-(() => {
-  const state = loadState({ evals: {}, drafts: {}, modes: {} });
-  if (!state.modes) state.modes = {};
-  const exCards = [...document.querySelectorAll('.exercise-card')];
-
-  function countEvalStates(cards, evals) {
-    const counts = { ok: 0, hint: 0, stuck: 0, wrong: 0, pending: 0 };
-    cards.forEach(c => {
-      const v = evals[c.dataset.exId] || '';
-      if (v === '独立做对') counts.ok += 1;
-      else if (v === '看提示做对') counts.hint += 1;
-      else if (v === '提示后无思路') counts.stuck += 1;
-      else if (v === '做错') counts.wrong += 1;
-      else counts.pending += 1;
-    });
-    return counts;
-  }
-
-  function refreshProgress() {
-    const done = exCards.filter(c => Boolean(state.evals[c.dataset.exId])).length;
-    const c = countEvalStates(exCards, state.evals);
-    const total = exCards.length;
-    const pct = total ? Math.round((done / total) * 100) : 0;
-    document.getElementById('day-progress-text').textContent =
-      `已自评 ${done} / ${total} 题（独立做对 ${c.ok}｜看提示做对 ${c.hint}｜提示后无思路 ${c.stuck}｜做错 ${c.wrong}）`;
-    document.getElementById('day-progress-fill').style.width = `${pct}%`;
-  }
-
-  exCards.forEach(card => {
-    const id = card.dataset.exId;
-    const savedEval = state.evals[id] || '';
-    card.querySelectorAll('.eval-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.eval === savedEval);
-      btn.addEventListener('click', () => {
-        const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
-        if (next) state.evals[id] = next;
-        else delete state.evals[id];
-        saveState(state);
-        card.querySelectorAll('.eval-btn').forEach(b => b.classList.toggle('active', b.dataset.eval === next));
-        refreshProgress();
-      });
-    });
-
-    const ta = card.querySelector('.scratch-input');
-    if (ta) {
-      ta.value = state.drafts[id] || '';
-      ta.addEventListener('input', () => {
-        state.drafts[id] = ta.value;
-        saveState(state);
-        renderFormulaPreview(ta);
-      });
-    }
-
-    const typstPane = card.querySelector('.typst-pane');
-    const imgPlaceholder = card.querySelector('.image-answer-placeholder');
-    const modeBtns = [...card.querySelectorAll('.mode-btn')];
-    function applyAnswerMode(mode) {
-      const m = normalizeAnswerMode(mode, getPreferredMathMode());
-      card.dataset.answerMode = m;
-      modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
-      if (typstPane) typstPane.hidden = m === 'image';
-      if (imgPlaceholder) imgPlaceholder.hidden = m !== 'image';
-      if (ta && m !== 'image') {
-        ta.placeholder = getMathInputPlaceholder(m);
-        renderFormulaPreview(ta, m);
-      }
-    }
-    card._applyAnswerMode = applyAnswerMode;
-    applyAnswerMode(state.modes[id] || getPreferredMathMode());
-    modeBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const nextMode = normalizeAnswerMode(btn.dataset.mode, getPreferredMathMode());
-        state.modes[id] = nextMode;
-        saveState(state);
-        applyAnswerMode(nextMode);
-        if (nextMode === 'typst' || nextMode === 'latex') {
-          setPreferredMathMode(nextMode);
-          exCards.forEach(other => {
-            if (other === card) return;
-            const otherId = other.dataset.exId;
-            if (!state.modes[otherId] && other._applyAnswerMode) {
-              other._applyAnswerMode(nextMode);
-            }
-          });
-        }
-      });
-    });
-  });
-
-  document.querySelectorAll('.example-box').forEach(box => {
-    const rows = [...box.querySelectorAll('.step-row')];
-    if (!rows.length) return;
-    const hint = box.querySelector('.steps-hint');
-    const nextBtn = box.querySelector('.step-next-btn');
-    const allBtn = box.querySelector('.step-all-btn');
-    let shown = 0;
-    function renderSteps() {
-      rows.forEach((r, idx) => { r.hidden = idx >= shown; });
-      if (hint) hint.hidden = shown > 0;
-      if (nextBtn) {
-        if (shown === 0) nextBtn.textContent = `显示第 1 步 (0/${rows.length})`;
-        else if (shown < rows.length) nextBtn.textContent = `显示第 ${shown + 1} 步 (${shown}/${rows.length})`;
-        else nextBtn.textContent = `从第 1 步重看 (${rows.length}/${rows.length})`;
-      }
-      if (allBtn) {
-        allBtn.textContent = shown === rows.length ? '收起全部' : '展开全部';
-      }
-    }
-    renderSteps();
-    if (nextBtn) {
-      nextBtn.addEventListener('click', () => {
-        shown = shown < rows.length ? shown + 1 : 1;
-        renderSteps();
-      });
-    }
-    if (allBtn) {
-      allBtn.addEventListener('click', () => {
-        shown = shown === rows.length ? 0 : rows.length;
-        renderSteps();
-      });
-    }
-  });
-
-  document.getElementById('day-copy-btn').addEventListener('click', () => {
-    const preferredMath = getPreferredMathMode();
-    const draftedModes = [];
-    const allNonImageModes = [];
-    exCards.forEach(card => {
-      const id = card.dataset.exId;
-      const mode = normalizeAnswerMode(state.modes[id], preferredMath);
-      if (mode !== 'image') {
-        allNonImageModes.push(mode);
-        const draft = (state.drafts[id] || '').replace(/\\r\\n/g, '\\n').trim();
-        if (draft) draftedModes.push(mode);
-      }
-    });
-    const usedModes = draftedModes.length ? draftedModes : (allNonImageModes.length ? allNonImageModes : [preferredMath]);
-    const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
-    const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
-    const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
-    const evalCounts = countEvalStates(exCards, state.evals);
-    lines.push(`自评统计：独立做对 ${evalCounts.ok}｜看提示做对 ${evalCounts.hint}｜提示后无思路 ${evalCounts.stuck}｜做错 ${evalCounts.wrong}｜待完成 ${evalCounts.pending}`);
-    exCards.forEach(card => {
-      const id = card.dataset.exId;
-      const ev = state.evals[id] || '待完成';
-      const mode = normalizeAnswerMode(state.modes[id], preferredMath);
-      const draft = (state.drafts[id] || '').replace(/\\r\\n/g, '\\n').trim();
-      const syntaxTag = hasMixedModes ? `（${mode === 'latex' ? 'LaTeX' : 'Typst'}）` : '';
-      if (mode === 'image') {
-        lines.push(`- ${id}：${ev} | 作答：答案在图片上（详见另附图片）`);
-      } else if (!draft) {
-        lines.push(`- ${id}：${ev}`);
-      } else if (draft.includes('\\n')) {
-        lines.push(`- ${id}：${ev}${syntaxTag}`);
-        draft.split('\\n').forEach(ln => lines.push(`  ${ln}`));
-      } else {
-        lines.push(`- ${id}：${ev} | 作答${syntaxTag}：${draft}`);
-      }
-    });
-    if (typeof window.buildSwipePreferenceDiff === 'function') {
-      const diff = window.buildSwipePreferenceDiff({
-        theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-        palette: typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest',
-        math_input_mode: preferredMath,
-      }, { keys: ['theme', 'palette', 'math_input_mode'] });
-      if (diff && Array.isArray(diff.sectionLines) && diff.sectionLines.length) {
-        lines.push('', ...diff.sectionLines);
-      }
-    }
-    copyText(lines.join('\\n'), document.getElementById('day-copy-btn'));
-  });
-
-  refreshProgress();
-})();
-"""
-    return body, script
+    return body, load_asset("page_day_classic.js")
 
 
 def render_errors(data: dict[str, Any]) -> tuple[str, str]:
-    items = data.get("items", [])
-    error_types = sorted({str(it.get("error_type", "")) for it in items if it.get("error_type")})
+    raw_items = data.get("items") or []
+    items = [it for it in raw_items if isinstance(it, dict)]
+    error_types: list[str] = []
+    seen_types: set[str] = set()
+    for it in items:
+        et = str(it.get("error_type") or "").strip() or "未分类"
+        if et not in seen_types:
+            seen_types.add(et)
+            error_types.append(et)
+
     redo_options = ["未复做", "独立做对", "订正后做对", "未做对"]
     mastery_options = ["未掌握", "巩固中", "已掌握"]
+    knowledge_href = _get_knowledge_href(data)
 
     type_opts = ['<option value="ALL">全部错因</option>'] + [
         f'<option value="{esc_attr(t)}">{html.escape(t)}</option>' for t in error_types
     ]
 
     cards_html: list[str] = []
+    seen_ids: set[str] = set()
     for idx, it in enumerate(items, start=1):
-        eid = str(it.get("id", f"ERR-{idx:02d}"))
+        eid = _dedupe_id(it.get("id"), f"ERR-{idx:02d}", seen_ids)
         sim = bool(it.get("simulated", False))
         sim_badge = '<span class="pill pill-sim">模拟</span>' if sim else ""
-        etype = str(it.get("error_type", "未分类"))
-        init_mastery = str(it.get("mastery", "未掌握"))
-        if init_mastery not in mastery_options:
-            init_mastery = "未掌握"
+        etype = str(it.get("error_type") or "").strip() or "未分类"
+        raw_mastery = str(it.get("mastery") or "未掌握").strip()
+        if raw_mastery == "需强化":
+            raw_mastery = "巩固中"
+        init_mastery = raw_mastery if raw_mastery in mastery_options else "未掌握"
 
         mastery_btns = "".join(
-            f'<button type="button" class="state-btn" data-mastery="{esc_attr(m)}">{html.escape(m)}</button>'
+            f'<button type="button" class="state-btn" data-mastery="{esc_attr(m)}" aria-pressed="false">{html.escape(m)}</button>'
             for m in mastery_options
         )
 
-        dates = it.get("redo_dates", [])
-        redo_log_html = ""
-        if dates:
-            date_rows = []
-            for d in dates:
-                opts = "".join(
-                    f'<button type="button" class="redo-opt" data-date="{esc_attr(d)}" data-res="{esc_attr(r)}">{html.escape(r)}</button>'
-                    for r in redo_options
-                )
-                date_rows.append(
-                    f'<div class="redo-date-row"><span class="redo-date-label">{html.escape(str(d))}</span>'
-                    f'<div class="redo-opts">{opts}</div></div>'
-                )
-            redo_log_html = f'<div class="kv"><span class="k">复做记录</span><div class="v redo-grid">{"".join(date_rows)}</div></div>'
+        dates = it.get("redo_dates") or []
+        if isinstance(dates, str):
+            dates = [dates]
+        date_rows = []
+        for d in dates:
+            d_str = str(d).strip()
+            if not d_str:
+                continue
+            opts = "".join(
+                f'<button type="button" class="redo-opt" data-date="{esc_attr(d_str)}" data-res="{esc_attr(r)}" aria-pressed="false">{html.escape(r)}</button>'
+                for r in redo_options
+            )
+            date_rows.append(
+                f'<div class="redo-date-row" data-redo-date="{esc_attr(d_str)}"><span class="redo-date-label">{html.escape(d_str)}</span>'
+                f'<div class="redo-opts">{opts}</div></div>'
+            )
+        redo_log_html = (
+            '<div class="kv"><span class="k">复做记录</span><div class="v redo-grid">'
+            f'<div class="redo-rows-list">{"".join(date_rows)}</div>'
+            '<div class="redo-add-bar"><button type="button" class="btn-ghost redo-add-today-btn" data-add-redo-today>+ 记录今日复做</button></div>'
+            '</div></div>'
+        )
+
+        topic_raw = str(it.get("topic") or "").strip()
+        explicit_kid = str(it.get("knowledge_id") or "").strip()
+        topic_badge = ""
+        if topic_raw or explicit_kid:
+            link_kid = explicit_kid
+            if not link_kid and topic_raw:
+                m_kid = _KNOWLEDGE_ID_PREFIX_RE.match(topic_raw)
+                if m_kid:
+                    link_kid = m_kid.group(1)
+            label_txt = topic_raw or explicit_kid
+            if knowledge_href and link_kid:
+                topic_badge = f'<a class="pill pill-subtle pill-link" href="{esc_attr(knowledge_href)}#kp-{esc_attr(link_kid)}">{html.escape(label_txt)}</a>'
+            else:
+                topic_badge = f'<span class="pill pill-subtle">{html.escape(label_txt)}</span>'
+
+        entry_diagrams_html = render_diagrams(
+            _collect_diagrams(it),
+            default_open=True,
+            default_title="错题示意图",
+        )
 
         redo_html = ""
         redo = it.get("redo")
         if isinstance(redo, dict) and redo.get("prompt"):
-            redo_card = render_exercise_card(
-                {
-                    "id": f"{eid}-再做一题",
-                    "type": "再做一题",
-                    "source": "变式复做",
-                    "prompt": redo.get("prompt"),
-                    "hints": redo.get("hints", []),
-                    "solution": redo.get("solution", ""),
-                },
-                f"{eid}-REDO",
-            )
+            redo_payload: dict[str, Any] = {
+                "id": str(redo.get("id") or f"{eid}-再做一题"),
+                "type": str(redo.get("type") or "再做一题"),
+                "source": str(redo.get("source") or "变式复做"),
+                "title": redo.get("title") or "",
+                "prompt": redo.get("prompt"),
+                "comparison": redo.get("comparison") or "",
+                "hints": redo.get("hints") or [],
+                "solution": redo.get("solution") or "",
+            }
+            for d_key in ("diagram", "diagrams", "solution_diagram", "solution_diagrams"):
+                if redo.get(d_key):
+                    redo_payload[d_key] = redo.get(d_key)
+            redo_card = render_exercise_card(redo_payload, f"{eid}-REDO")
             redo_html = f'<div class="subsection-title"><h3>再做一题</h3></div>{redo_card}'
+
+        search_txt = _make_search_text(
+            eid,
+            it.get("title"),
+            etype,
+            topic_raw,
+            explicit_kid,
+            it.get("source"),
+            it.get("prompt"),
+            it.get("user_attempt"),
+            it.get("wrong_step"),
+            it.get("cause"),
+            it.get("first_step"),
+            it.get("correction"),
+        )
 
         cards_html.append(
             f'<article class="card err-card" data-err-id="{esc_attr(eid)}" data-type="{esc_attr(etype)}" '
-            f'data-sim="{str(sim).lower()}" data-default-mastery="{esc_attr(init_mastery)}">'
+            f'data-sim="{str(sim).lower()}" data-default-mastery="{esc_attr(init_mastery)}" '
+            f'data-search="{esc_attr(search_txt)}">'
             f'<div class="kp-top"><div class="kp-title-wrap"><span class="badge-id">{html.escape(eid)}</span>'
             f'{sim_badge}<span class="pill">{html.escape(etype)}</span>'
-            + (f'<span class="pill pill-subtle">{html.escape(str(it["topic"]))}</span>' if it.get("topic") else "")
-            + f'<h2>{render_inline(str(it.get("title", f"错题 {idx}")))}</h2></div>'
-            f'<div class="state-group">{mastery_btns}</div></div>'
+            + topic_badge
+            + f'<h2>{render_inline(str(it.get("title") or f"错题 {idx}"))}</h2></div>'
+            f'<div class="state-group" role="group" aria-label="掌握状态">{mastery_btns}</div></div>'
             f'<div class="kp-body">'
             + (f'<div class="kv"><span class="k">原题出处</span><div class="v muted">{render_inline(str(it["source"]))}</div></div>' if it.get("source") else "")
-            + f'<div class="kv"><span class="k">原题</span><div class="v">{render_rich_block(it.get("prompt"))}</div></div>'
+            + f'<div class="kv"><span class="k">原题</span><div class="v">{render_rich_block(it.get("prompt"))}{entry_diagrams_html}</div></div>'
             + f'<div class="kv"><span class="k">作答原貌</span><div class="v">{render_rich_block(it.get("user_attempt"))}</div></div>'
             + f'<div class="kv"><span class="k">具体错步</span><div class="v warn-text">{render_rich_block(it.get("wrong_step"))}</div></div>'
             + f'<div class="kv"><span class="k">错因分析</span><div class="v">{render_rich_block(it.get("cause"))}</div></div>'
@@ -1759,1542 +2236,144 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
             + '</article>'
         )
 
-    # No cover, no intro page, no mindmap: minimal filter bar then directly into Error 1
+    doc_nav_html = render_doc_nav("errors", data)
+    subject_pill = f'<span class="pill">{html.escape(str(data["subject"]))}</span>' if data.get("subject") else ""
+
+    # Compact header + minimal filter bar directly into Error 1
     body = f"""
+{doc_nav_html}
+<header class="page-header errors-compact-header">
+  <div class="errors-head-row">
+    <div class="header-pills">{subject_pill}<h1>{render_inline(str(data.get("title") or "错题本"))}</h1></div>
+    <div class="err-mastery-summary" id="err-mastery-summary" aria-live="polite">
+      <span class="err-sum-pill is-mastered">已掌握 <strong id="err-sum-mastered">0</strong></span>
+      <span class="err-sum-pill is-review">需强化 <strong id="err-sum-review">0</strong></span>
+      <span class="err-sum-pill is-unmastered">未掌握 <strong id="err-sum-unmastered">0</strong></span>
+    </div>
+  </div>
+  <div class="progress-bar"><div id="err-progress-fill" class="progress-fill"></div></div>
+</header>
+{render_widgets(data.get("widgets"))}
 <section class="toolbar card compact-bar">
-  <input id="err-search" class="search-input" type="search" placeholder="筛选错题、考点、错因…">
-  <select id="err-type-filter" class="select-input">{"".join(type_opts)}</select>
-  <select id="err-mastery-filter" class="select-input">
+  <input id="err-search" class="search-input" type="search" placeholder="筛选错题、考点、错因…" aria-label="筛选错题">
+  <select id="err-type-filter" class="select-input" aria-label="按错因筛选">{"".join(type_opts)}</select>
+  <select id="err-mastery-filter" class="select-input" aria-label="按掌握状态筛选">
     <option value="ALL">全部掌握状态</option>
     <option value="未掌握">未掌握</option>
-    <option value="巩固中">巩固中</option>
+    <option value="巩固中">巩固中 / 需强化</option>
     <option value="已掌握">已掌握</option>
   </select>
   <label class="toggle-chip"><input type="checkbox" id="err-hide-sim"> 隐藏模拟</label>
   <button type="button" id="err-copy-btn" class="btn-primary">复制复做记录</button>
   <div class="toolbar-controls">
+    {render_mini_timer()}
     {render_palette_picker()}
     {render_about_button()}
     <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
   </div>
+  <div class="filter-status-bar"><span class="filter-count" id="err-match-count">显示 {len(items)} / {len(items)} 条</span></div>
 </section>
-<main class="stack">{"".join(cards_html)}</main>
+<main class="stack" id="err-list">{"".join(cards_html)}</main>
+<div class="empty-state card" id="err-empty" hidden>
+  <p>没有匹配的错题条目</p>
+  <button type="button" class="btn-ghost" id="err-reset-filters">重置筛选</button>
+</div>
 """
-    script = """
-(() => {
-  const state = loadState({ mastery: {}, redoLog: {}, evals: {}, drafts: {}, modes: {} });
-  if (!state.modes) state.modes = {};
-  const errCards = [...document.querySelectorAll('.err-card')];
-  const exCards = [...document.querySelectorAll('.exercise-card')];
-
-  function getMastery(card) {
-    return state.mastery[card.dataset.errId] || card.dataset.defaultMastery || '未掌握';
-  }
-
-  function applyStates() {
-    errCards.forEach(card => {
-      const id = card.dataset.errId;
-      const m = getMastery(card);
-      card.querySelectorAll('[data-mastery]').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.mastery === m);
-      });
-      card.querySelectorAll('.redo-opt').forEach(btn => {
-        const key = `${id}::${btn.dataset.date}`;
-        const cur = state.redoLog[key] || '';
-        btn.classList.toggle('active', btn.dataset.res === cur);
-      });
-    });
-  }
-
-  function filterErrors() {
-    const q = (document.getElementById('err-search').value || '').trim().toLowerCase();
-    const tp = document.getElementById('err-type-filter').value;
-    const ms = document.getElementById('err-mastery-filter').value;
-    const hideSim = document.getElementById('err-hide-sim').checked;
-    errCards.forEach(card => {
-      const okQ = !q || card.textContent.toLowerCase().includes(q);
-      const okTp = tp === 'ALL' || card.dataset.type === tp;
-      const okMs = ms === 'ALL' || getMastery(card) === ms;
-      const okSim = !hideSim || card.dataset.sim !== 'true';
-      card.hidden = !(okQ && okTp && okMs && okSim);
-    });
-  }
-
-  errCards.forEach(card => {
-    const id = card.dataset.errId;
-    card.querySelectorAll('[data-mastery]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.mastery[id] = btn.dataset.mastery;
-        saveState(state);
-        applyStates();
-        filterErrors();
-      });
-    });
-    card.querySelectorAll('.redo-opt').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const key = `${id}::${btn.dataset.date}`;
-        state.redoLog[key] = state.redoLog[key] === btn.dataset.res ? '' : btn.dataset.res;
-        saveState(state);
-        applyStates();
-      });
-    });
-  });
-
-  exCards.forEach(card => {
-    const id = card.dataset.exId;
-    const savedEval = state.evals[id] || '';
-    card.querySelectorAll('.eval-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.eval === savedEval);
-      btn.addEventListener('click', () => {
-        const next = state.evals[id] === btn.dataset.eval ? '' : btn.dataset.eval;
-        if (next) state.evals[id] = next;
-        else delete state.evals[id];
-        saveState(state);
-        card.querySelectorAll('.eval-btn').forEach(b => b.classList.toggle('active', b.dataset.eval === next));
-      });
-    });
-    const ta = card.querySelector('.scratch-input');
-    if (ta) {
-      ta.value = state.drafts[id] || '';
-      ta.addEventListener('input', () => {
-        state.drafts[id] = ta.value;
-        saveState(state);
-        renderFormulaPreview(ta);
-      });
-    }
-
-    const typstPane = card.querySelector('.typst-pane');
-    const imgPlaceholder = card.querySelector('.image-answer-placeholder');
-    const modeBtns = [...card.querySelectorAll('.mode-btn')];
-    function applyAnswerMode(mode) {
-      const m = normalizeAnswerMode(mode, getPreferredMathMode());
-      card.dataset.answerMode = m;
-      modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
-      if (typstPane) typstPane.hidden = m === 'image';
-      if (imgPlaceholder) imgPlaceholder.hidden = m !== 'image';
-      if (ta && m !== 'image') {
-        ta.placeholder = getMathInputPlaceholder(m);
-        renderFormulaPreview(ta, m);
-      }
-    }
-    card._applyAnswerMode = applyAnswerMode;
-    applyAnswerMode(state.modes[id] || getPreferredMathMode());
-    modeBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const nextMode = normalizeAnswerMode(btn.dataset.mode, getPreferredMathMode());
-        state.modes[id] = nextMode;
-        saveState(state);
-        applyAnswerMode(nextMode);
-        if (nextMode === 'typst' || nextMode === 'latex') {
-          setPreferredMathMode(nextMode);
-          document.querySelectorAll('.exercise-card').forEach(other => {
-            if (other === card) return;
-            const otherId = other.dataset.exId;
-            if (!state.modes[otherId] && other._applyAnswerMode) {
-              other._applyAnswerMode(nextMode);
-            }
-          });
-        }
-      });
-    });
-  });
-
-  document.getElementById('err-search').addEventListener('input', filterErrors);
-  document.getElementById('err-type-filter').addEventListener('change', filterErrors);
-  document.getElementById('err-mastery-filter').addEventListener('change', filterErrors);
-  document.getElementById('err-hide-sim').addEventListener('change', filterErrors);
-
-  document.getElementById('err-copy-btn').addEventListener('click', () => {
-    const preferredMath = getPreferredMathMode();
-    const draftedModes = [];
-    const allNonImageModes = [];
-    errCards.forEach(card => {
-      const redoCard = card.querySelector('.exercise-card');
-      if (!redoCard) return;
-      const rId = redoCard.dataset.exId;
-      const rMode = normalizeAnswerMode(state.modes[rId], preferredMath);
-      if (rMode !== 'image') {
-        allNonImageModes.push(rMode);
-        const rDraft = (state.drafts[rId] || '').replace(/\\r\\n/g, '\\n').trim();
-        if (rDraft) draftedModes.push(rMode);
-      }
-    });
-    const usedModes = draftedModes.length ? draftedModes : (allNonImageModes.length ? allNonImageModes : [preferredMath]);
-    const hasMixedModes = usedModes.includes('typst') && usedModes.includes('latex');
-    const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
-    const lines = [`【${document.title}】复做记录${syntaxNote.replace('（公式', '（作答公式')}：`];
-    errCards.forEach(card => {
-      const id = card.dataset.errId;
-      const tag = card.dataset.sim === 'true' ? ' [模拟]' : '';
-      const logs = [];
-      card.querySelectorAll('.redo-date-row').forEach(row => {
-        const d = row.querySelector('.redo-date-label').textContent;
-        const val = state.redoLog[`${id}::${d}`] || '未复做';
-        logs.push(`${d}:${val}`);
-      });
-      lines.push(`- ${id}${tag}：${getMastery(card)}` + (logs.length ? `（${logs.join('，')}）` : ''));
-      const redoCard = card.querySelector('.exercise-card');
-      if (redoCard) {
-        const rId = redoCard.dataset.exId;
-        const rEval = state.evals[rId] || '';
-        const rMode = normalizeAnswerMode(state.modes[rId], preferredMath);
-        const rDraft = (state.drafts[rId] || '').replace(/\\r\\n/g, '\\n').trim();
-        const syntaxTag = hasMixedModes ? `（${rMode === 'latex' ? 'LaTeX' : 'Typst'}）` : '';
-        if (rEval || rDraft || rMode === 'image') {
-          const evLabel = rEval || '待自评';
-          if (rMode === 'image') {
-            lines.push(`  - 再做一题：${evLabel} | 作答：答案在图片上（详见另附图片）`);
-          } else if (!rDraft) {
-            lines.push(`  - 再做一题：${evLabel}`);
-          } else if (rDraft.includes('\\n')) {
-            lines.push(`  - 再做一题：${evLabel}${syntaxTag}`);
-            rDraft.split('\\n').forEach(ln => lines.push(`    ${ln}`));
-          } else {
-            lines.push(`  - 再做一题：${evLabel} | 作答${syntaxTag}：${rDraft}`);
-          }
-        }
-      }
-    });
-    copyText(lines.join('\\n'), document.getElementById('err-copy-btn'));
-  });
-
-  applyStates();
-})();
-"""
-    return body, script
+    return body, load_asset("page_errors.js")
 
 
-PALETTES: list[dict[str, Any]] = [
-    {
-        "id": "forest",
-        "label": "默认纸感绿",
-        "light_swatch": "#2F5241",
-        "dark_swatch": "#6BB38C",
-        "light": {
-            "bg": "#F7F6F2",
-            "surface": "#FFFFFF",
-            "surface-soft": "#F1EFE9",
-            "surface-card": "#FCFBF8",
-            "surface-elevated": "#FFFFFF",
-            "surface-inset": "#FAF9F5",
-            "board-bg": "#FCFBF8",
-            "board-dot": "rgba(47, 82, 65, 0.11)",
-            "border": "#DFDDD4",
-            "text": "#222B26",
-            "muted": "#66726B",
-            "accent": "#2F5241",
-            "accent-strong": "#234032",
-            "accent-soft": "#E6EFEA",
-            "warn": "#A95A42",
-            "warn-soft": "#F8EAE5",
-            "callout-warn-bg": "#FCF8F6",
-            "amber": "#9A6B2F",
-            "amber-soft": "#FAF1E2",
-            "pill-subtle-bg": "#F4F3EE",
-            "solution-summary": "#254334",
-            "cloze-bg": "#E6EFEA",
-            "cloze-border": "#8EB09D",
-            "shadow": "0 2px 10px rgba(34, 43, 38, 0.05)",
-            "shadow-active": "0 14px 36px rgba(47, 82, 65, 0.14)",
-        },
-        "dark": {
-            "bg": "#141816",
-            "surface": "#1D2320",
-            "surface-soft": "#252D29",
-            "surface-card": "#202723",
-            "surface-elevated": "#242C28",
-            "surface-inset": "#1A201D",
-            "board-bg": "#171D1A",
-            "board-dot": "rgba(140, 198, 165, 0.12)",
-            "border": "#333E38",
-            "text": "#E9EDE9",
-            "muted": "#9BA8A1",
-            "accent": "#6BB38C",
-            "accent-strong": "#87C9A5",
-            "accent-soft": "rgba(107, 179, 140, 0.16)",
-            "warn": "#E2856B",
-            "warn-soft": "rgba(226, 133, 107, 0.16)",
-            "callout-warn-bg": "#2A201E",
-            "amber": "#E5AE59",
-            "amber-soft": "rgba(229, 174, 89, 0.16)",
-            "pill-subtle-bg": "#2A332E",
-            "solution-summary": "#87C9A5",
-            "cloze-bg": "rgba(107, 179, 140, 0.18)",
-            "cloze-border": "rgba(107, 179, 140, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.32)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.52)",
-        },
-    },
-    {
-        "id": "parchment",
-        "label": "暖杏羊皮纸",
-        "light_swatch": "#6B5335",
-        "dark_swatch": "#D1A774",
-        "light": {
-            "bg": "#FBF6EC",
-            "surface": "#FFFCF6",
-            "surface-soft": "#F3EBDC",
-            "surface-card": "#FEFBF4",
-            "surface-elevated": "#FFFDF9",
-            "surface-inset": "#F8F2E6",
-            "board-bg": "#FCF8EF",
-            "board-dot": "rgba(107, 83, 53, 0.12)",
-            "border": "#E3D7C3",
-            "text": "#2D241B",
-            "muted": "#6D5E4C",
-            "accent": "#6B5335",
-            "accent-strong": "#513E26",
-            "accent-soft": "#EFE6D5",
-            "warn": "#A14834",
-            "warn-soft": "#F9E7E1",
-            "callout-warn-bg": "#FCF6F1",
-            "amber": "#8B5E1A",
-            "amber-soft": "#F8EDD7",
-            "pill-subtle-bg": "#F4EDE0",
-            "solution-summary": "#554028",
-            "cloze-bg": "#EFE6D5",
-            "cloze-border": "#B39672",
-            "shadow": "0 2px 10px rgba(45, 36, 27, 0.06)",
-            "shadow-active": "0 14px 36px rgba(107, 83, 53, 0.15)",
-        },
-        "dark": {
-            "bg": "#191511",
-            "surface": "#231E18",
-            "surface-soft": "#2E271F",
-            "surface-card": "#262019",
-            "surface-elevated": "#2C251D",
-            "surface-inset": "#1E1914",
-            "board-bg": "#1D1813",
-            "board-dot": "rgba(209, 167, 116, 0.13)",
-            "border": "#3E352A",
-            "text": "#F2E9DD",
-            "muted": "#B5A591",
-            "accent": "#D1A774",
-            "accent-strong": "#E2BE92",
-            "accent-soft": "rgba(209, 167, 116, 0.18)",
-            "warn": "#E68A70",
-            "warn-soft": "rgba(230, 138, 112, 0.16)",
-            "callout-warn-bg": "#2B201B",
-            "amber": "#E6BA62",
-            "amber-soft": "rgba(230, 186, 98, 0.16)",
-            "pill-subtle-bg": "#322A21",
-            "solution-summary": "#E2BE92",
-            "cloze-bg": "rgba(209, 167, 116, 0.18)",
-            "cloze-border": "rgba(209, 167, 116, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
-        },
-    },
-    {
-        "id": "mist",
-        "label": "清冷雾霭蓝",
-        "light_swatch": "#2F5577",
-        "dark_swatch": "#78AED9",
-        "light": {
-            "bg": "#F4F7FA",
-            "surface": "#FFFFFF",
-            "surface-soft": "#E9EFF5",
-            "surface-card": "#F9FBFD",
-            "surface-elevated": "#FFFFFF",
-            "surface-inset": "#F1F5F9",
-            "board-bg": "#F8FBFD",
-            "board-dot": "rgba(47, 85, 119, 0.11)",
-            "border": "#D4DEE7",
-            "text": "#1D2833",
-            "muted": "#536475",
-            "accent": "#2F5577",
-            "accent-strong": "#223F5A",
-            "accent-soft": "#E2ECF5",
-            "warn": "#A64B42",
-            "warn-soft": "#F9E7E5",
-            "callout-warn-bg": "#FCF6F5",
-            "amber": "#8A5E22",
-            "amber-soft": "#F9EFE0",
-            "pill-subtle-bg": "#EEF3F8",
-            "solution-summary": "#24435E",
-            "cloze-bg": "#E2ECF5",
-            "cloze-border": "#87A8C4",
-            "shadow": "0 2px 10px rgba(29, 40, 51, 0.05)",
-            "shadow-active": "0 14px 36px rgba(47, 85, 119, 0.14)",
-        },
-        "dark": {
-            "bg": "#131820",
-            "surface": "#1B222D",
-            "surface-soft": "#242D3B",
-            "surface-card": "#1E2632",
-            "surface-elevated": "#232C39",
-            "surface-inset": "#171D26",
-            "board-bg": "#161C25",
-            "board-dot": "rgba(120, 174, 217, 0.13)",
-            "border": "#303C4D",
-            "text": "#E6EDF5",
-            "muted": "#9AAAB9",
-            "accent": "#78AED9",
-            "accent-strong": "#9AC4E5",
-            "accent-soft": "rgba(120, 174, 217, 0.18)",
-            "warn": "#E58B80",
-            "warn-soft": "rgba(229, 139, 128, 0.16)",
-            "callout-warn-bg": "#272022",
-            "amber": "#E6B665",
-            "amber-soft": "rgba(230, 182, 101, 0.16)",
-            "pill-subtle-bg": "#26303F",
-            "solution-summary": "#9AC4E5",
-            "cloze-bg": "rgba(120, 174, 217, 0.18)",
-            "cloze-border": "rgba(120, 174, 217, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
-        },
-    },
-    {
-        "id": "plum",
-        "label": "淡雅暮紫",
-        "light_swatch": "#624368",
-        "dark_swatch": "#B991C7",
-        "light": {
-            "bg": "#F8F5F8",
-            "surface": "#FFFFFF",
-            "surface-soft": "#EFEAF0",
-            "surface-card": "#FCF9FC",
-            "surface-elevated": "#FFFFFF",
-            "surface-inset": "#F5F0F6",
-            "board-bg": "#FBF8FB",
-            "board-dot": "rgba(98, 67, 104, 0.11)",
-            "border": "#DFD5E2",
-            "text": "#2A212D",
-            "muted": "#66576B",
-            "accent": "#624368",
-            "accent-strong": "#4A3150",
-            "accent-soft": "#ECE3EF",
-            "warn": "#A64952",
-            "warn-soft": "#F9E6E8",
-            "callout-warn-bg": "#FCF6F7",
-            "amber": "#8A5B26",
-            "amber-soft": "#F9EFE1",
-            "pill-subtle-bg": "#F3EEF4",
-            "solution-summary": "#4D3353",
-            "cloze-bg": "#ECE3EF",
-            "cloze-border": "#A88CAD",
-            "shadow": "0 2px 10px rgba(42, 33, 45, 0.05)",
-            "shadow-active": "0 14px 36px rgba(98, 67, 104, 0.14)",
-        },
-        "dark": {
-            "bg": "#19151C",
-            "surface": "#221D27",
-            "surface-soft": "#2C2532",
-            "surface-card": "#25202B",
-            "surface-elevated": "#2B2431",
-            "surface-inset": "#1D1821",
-            "board-bg": "#1C1720",
-            "board-dot": "rgba(185, 145, 199, 0.13)",
-            "border": "#3B3242",
-            "text": "#EFEAF2",
-            "muted": "#AEA2B5",
-            "accent": "#B991C7",
-            "accent-strong": "#CEAEDA",
-            "accent-soft": "rgba(185, 145, 199, 0.18)",
-            "warn": "#E68993",
-            "warn-soft": "rgba(230, 137, 147, 0.16)",
-            "callout-warn-bg": "#2A1F24",
-            "amber": "#E6B668",
-            "amber-soft": "rgba(230, 182, 104, 0.16)",
-            "pill-subtle-bg": "#2F2836",
-            "solution-summary": "#CEAEDA",
-            "cloze-bg": "rgba(185, 145, 199, 0.18)",
-            "cloze-border": "rgba(185, 145, 199, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
-        },
-    },
-    {
-        "id": "crisp",
-        "label": "纯白高对比",
-        "light_swatch": "#1D4D3D",
-        "dark_swatch": "#6CC9A1",
-        "light": {
-            "bg": "#F6F7F8",
-            "surface": "#FFFFFF",
-            "surface-soft": "#ECEDF0",
-            "surface-card": "#FFFFFF",
-            "surface-elevated": "#FFFFFF",
-            "surface-inset": "#F3F4F6",
-            "board-bg": "#FFFFFF",
-            "board-dot": "rgba(24, 28, 32, 0.10)",
-            "border": "#D2D6DC",
-            "text": "#181C20",
-            "muted": "#525A62",
-            "accent": "#1D4D3D",
-            "accent-strong": "#12382B",
-            "accent-soft": "#E3EFEA",
-            "warn": "#9E3B2B",
-            "warn-soft": "#FAE5E1",
-            "callout-warn-bg": "#FDF7F6",
-            "amber": "#85520E",
-            "amber-soft": "#FAF0DC",
-            "pill-subtle-bg": "#F1F2F4",
-            "solution-summary": "#143A2D",
-            "cloze-bg": "#E3EFEA",
-            "cloze-border": "#6D9D8B",
-            "shadow": "0 2px 10px rgba(24, 28, 32, 0.06)",
-            "shadow-active": "0 14px 36px rgba(24, 28, 32, 0.14)",
-        },
-        "dark": {
-            "bg": "#101214",
-            "surface": "#181B1E",
-            "surface-soft": "#22262A",
-            "surface-card": "#1B1F23",
-            "surface-elevated": "#202429",
-            "surface-inset": "#14171A",
-            "board-bg": "#131619",
-            "board-dot": "rgba(242, 244, 246, 0.10)",
-            "border": "#32383F",
-            "text": "#F2F4F6",
-            "muted": "#A3ABB3",
-            "accent": "#6CC9A1",
-            "accent-strong": "#8ADAB7",
-            "accent-soft": "rgba(108, 201, 161, 0.18)",
-            "warn": "#F08B78",
-            "warn-soft": "rgba(240, 139, 120, 0.16)",
-            "callout-warn-bg": "#271E1D",
-            "amber": "#F0BE62",
-            "amber-soft": "rgba(240, 190, 98, 0.16)",
-            "pill-subtle-bg": "#252A2F",
-            "solution-summary": "#8ADAB7",
-            "cloze-bg": "rgba(108, 201, 161, 0.18)",
-            "cloze-border": "rgba(108, 201, 161, 0.58)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.40)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.62)",
-        },
-    },
-]
+CSS = _build_palette_css() + "\n" + load_asset("study_base.css")
 
-PALETTE_IDS: list[str] = [p["id"] for p in PALETTES]
-
-SOUND_PRESET_OPTIONS: dict[str, tuple[str, ...]] = {
-    "nav": ("default", "paper", "marimba", "bubble"),
-    "success": ("default", "chime", "arcade", "bell"),
-    "tap": ("default", "mech", "wood", "drop"),
-    "idle": ("default", "chime", "soft", "radar"),
+_KATEX_FONT_MIME = {
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
 }
-IDLE_REMIND_OPTIONS: tuple[int, ...] = (0, 3, 5, 10)
-IDLE_REMIND_MIN_SEC = 10
-IDLE_REMIND_MAX_SEC = 3600
-DEFAULT_PREFERENCES: dict[str, Any] = {
-    "theme": None,
-    "palette": "forest",
-    "sound": True,
-    "sound_volume": 100,
-    "idle_remind_min": 0,
-    "idle_remind_sec": 0,
-    "idle_remind_continuous": False,
-    "sound_presets": {cat: "default" for cat in SOUND_PRESET_OPTIONS},
-    "math_input_mode": "typst",
-    "show_timer": True,
-    "cloze_default": "hidden",
-}
+_CSS_URL_RE = re.compile(r"""url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"'\s]+))\s*\)""")
 
 
-def _parse_pref_bool(raw: Any, fallback: bool) -> bool:
-    if isinstance(raw, bool):
-        return raw
-    if isinstance(raw, str):
-        norm = raw.strip().lower()
-        if norm in ("on", "true", "1", "yes"):
-            return True
-        if norm in ("off", "false", "0", "no"):
-            return False
-    return fallback
-
-
-def _normalize_preferences(raw: Any) -> dict[str, Any]:
-    out: dict[str, Any] = {
-        **DEFAULT_PREFERENCES,
-        "sound_presets": dict(DEFAULT_PREFERENCES["sound_presets"]),
-    }
-    if not isinstance(raw, dict):
-        return out
-
-    theme = raw.get("theme")
-    if isinstance(theme, str) and theme in ("light", "dark"):
-        out["theme"] = theme
-
-    palette = raw.get("palette")
-    if isinstance(palette, str) and palette in PALETTE_IDS:
-        out["palette"] = palette
-
-    if "sound" in raw:
-        out["sound"] = _parse_pref_bool(raw.get("sound"), out["sound"])
-
-    if "sound_volume" in raw and not isinstance(raw.get("sound_volume"), bool):
+def _inline_katex_css_fonts(css_text: str, katex_dir: Path) -> str:
+    def repl_url(m: re.Match[str]) -> str:
+        raw_url = m.group(1) or m.group(2) or m.group(3) or ""
+        if not raw_url or raw_url.startswith(("data:", "http:", "https:", "//")):
+            return m.group(0)
+        clean_rel = raw_url.split("?", 1)[0].split("#", 1)[0]
+        font_file = (katex_dir / clean_rel).resolve()
         try:
-            vol = float(raw["sound_volume"])
-        except (TypeError, ValueError):
-            vol = float(out["sound_volume"])
-        if vol != vol or vol in (float("inf"), float("-inf")):
-            vol = float(out["sound_volume"])
-        clamped = int(round(max(0.0, min(200.0, vol))))
-        out["sound_volume"] = clamped
-        if clamped == 0:
-            out["sound"] = False
+            font_file.relative_to(katex_dir.resolve())
+        except ValueError:
+            return m.group(0)
+        if not font_file.is_file():
+            return m.group(0)
+        mime = _KATEX_FONT_MIME.get(font_file.suffix.lower(), "application/octet-stream")
+        b64 = base64.b64encode(font_file.read_bytes()).decode("ascii")
+        return f"url(data:{mime};base64,{b64})"
 
-    if "idle_remind_sec" in raw and not isinstance(raw.get("idle_remind_sec"), bool):
-        try:
-            sec_raw = float(raw["idle_remind_sec"])
-        except (TypeError, ValueError):
-            sec_raw = -1.0
-        if sec_raw == sec_raw and sec_raw not in (float("inf"), float("-inf")):
-            if sec_raw <= 0:
-                out["idle_remind_sec"] = 0
-                out["idle_remind_min"] = 0
+    return _CSS_URL_RE.sub(repl_url, css_text)
+
+
+def _escape_inline_script(js_text: str) -> str:
+    return re.sub(r"</(script)", r"<\/\1", js_text, flags=re.IGNORECASE)
+
+
+def _build_math_assets_html(
+    inline_katex_dir: Path | None,
+    *,
+    include_tex2typst: bool,
+) -> str:
+    parts: list[str] = []
+    if inline_katex_dir is not None:
+        k_dir = Path(inline_katex_dir)
+        css_file = k_dir / "katex.min.css"
+        js_file = k_dir / "katex.min.js"
+        auto_file = k_dir / "contrib" / "auto-render.min.js"
+        if not auto_file.is_file():
+            auto_file = k_dir / "auto-render.min.js"
+        for req in (css_file, js_file, auto_file):
+            if not req.is_file():
+                raise FileNotFoundError(f"Missing KaTeX file for --inline-katex: {req}")
+        inlined_css = _inline_katex_css_fonts(css_file.read_text(encoding="utf-8"), k_dir)
+        inlined_css = re.sub(r"</(style)", r"<\/\1", inlined_css, flags=re.IGNORECASE)
+        inlined_js = _escape_inline_script(js_file.read_text(encoding="utf-8"))
+        inlined_auto = _escape_inline_script(auto_file.read_text(encoding="utf-8"))
+        parts.append(f'  <style data-katex-inlined="true">{inlined_css}</style>')
+        parts.append(f'  <script data-katex-inlined="true">{inlined_js}</script>')
+        parts.append(f'  <script data-katex-inlined="true">{inlined_auto}</script>')
+        if include_tex2typst:
+            local_t2t = k_dir / "tex2typst.min.js"
+            if local_t2t.is_file():
+                inlined_t2t = _escape_inline_script(local_t2t.read_text(encoding="utf-8"))
+                parts.append(f'  <script data-tex2typst-inlined="true">{inlined_t2t}</script>')
             else:
-                sec = int(round(max(float(IDLE_REMIND_MIN_SEC), min(float(IDLE_REMIND_MAX_SEC), sec_raw))))
-                out["idle_remind_sec"] = sec
-                out["idle_remind_min"] = (sec // 60) if sec % 60 == 0 else round(sec / 60.0, 4)
-    elif "idle_remind_min" in raw and not isinstance(raw.get("idle_remind_min"), bool):
-        try:
-            min_raw = float(raw["idle_remind_min"])
-        except (TypeError, ValueError):
-            min_raw = -1.0
-        if min_raw == min_raw and min_raw not in (float("inf"), float("-inf")):
-            if min_raw <= 0:
-                out["idle_remind_sec"] = 0
-                out["idle_remind_min"] = 0
-            elif min_raw <= 60.0:
-                sec = int(round(max(float(IDLE_REMIND_MIN_SEC), min(float(IDLE_REMIND_MAX_SEC), min_raw * 60.0))))
-                out["idle_remind_sec"] = sec
-                out["idle_remind_min"] = (sec // 60) if sec % 60 == 0 else round(sec / 60.0, 4)
+                parts.append(
+                    '  <script defer src="https://cdn.jsdelivr.net/npm/tex2typst@0.6.2/dist/tex2typst.min.js" '
+                    'crossorigin="anonymous" data-tex2typst-js '
+                    'data-tex2typst-fallback="https://unpkg.com/tex2typst@0.6.2/dist/tex2typst.min.js"></script>'
+                )
+        return "\n".join(parts)
 
-    if "idle_remind_continuous" in raw:
-        out["idle_remind_continuous"] = _parse_pref_bool(raw.get("idle_remind_continuous"), out["idle_remind_continuous"])
-
-    raw_presets = raw.get("sound_presets")
-    if isinstance(raw_presets, dict):
-        presets_out = dict(out["sound_presets"])
-        for cat, opts in SOUND_PRESET_OPTIONS.items():
-            val = raw_presets.get(cat)
-            if isinstance(val, str) and val in opts:
-                presets_out[cat] = val
-        out["sound_presets"] = presets_out
-
-    math_mode = raw.get("math_input_mode")
-    if isinstance(math_mode, str) and math_mode in ("typst", "latex"):
-        out["math_input_mode"] = math_mode
-
-    if "show_timer" in raw:
-        out["show_timer"] = _parse_pref_bool(raw.get("show_timer"), out["show_timer"])
-
-    cloze_def = raw.get("cloze_default")
-    if isinstance(cloze_def, str) and cloze_def in ("hidden", "revealed"):
-        out["cloze_default"] = cloze_def
-
-    return out
-
-
-def _palette_js_meta() -> list[dict[str, str]]:
-    return [
-        {
-            "id": p["id"],
-            "label": p["label"],
-            "lightSwatch": p["light_swatch"],
-            "darkSwatch": p["dark_swatch"],
-        }
-        for p in PALETTES
-    ]
-
-
-def _build_palette_css() -> str:
-    blocks: list[str] = []
-    for idx, p in enumerate(PALETTES):
-        pid = p["id"]
-        light_lines = [f"  --{k}: {v};" for k, v in p["light"].items()]
-        dark_lines = [f"  --{k}: {v};" for k, v in p["dark"].items()]
-        if idx == 0:
-            light_lines.append("  --radius: 14px;")
-            light_sel = f':root,\n:root[data-palette="{pid}"]'
-            dark_sel = f':root[data-theme="dark"],\n:root[data-theme="dark"][data-palette="{pid}"]'
-        else:
-            light_sel = f':root[data-palette="{pid}"]'
-            dark_sel = f':root[data-theme="dark"][data-palette="{pid}"]'
-        blocks.append(f"{light_sel} {{\n" + "\n".join(light_lines) + "\n}")
-        blocks.append(f"{dark_sel} {{\n" + "\n".join(dark_lines) + "\n}")
-        blocks.append(
-            f'.palette-swatch[data-swatch-id="{pid}"] {{\n'
-            f'  background: linear-gradient(135deg, {p["light"]["bg"]} 50%, {p["light_swatch"]} 50%);\n'
-            f'}}'
-        )
-        blocks.append(
-            f':root[data-theme="dark"] .palette-swatch[data-swatch-id="{pid}"] {{\n'
-            f'  background: linear-gradient(135deg, {p["dark"]["bg"]} 50%, {p["dark_swatch"]} 50%);\n'
-            f'}}'
-        )
-    return "\n".join(blocks)
-
-
-def render_palette_picker() -> str:
-    opts = []
-    for p in PALETTES:
-        pid = esc_attr(p["id"])
-        label = html.escape(p["label"])
-        opts.append(
-            f'<button type="button" class="palette-option" data-palette-option="{pid}" aria-pressed="false">'
-            f'<span class="palette-swatch" data-swatch-id="{pid}" aria-hidden="true"></span>'
-            f'<span class="palette-label">{label}</span>'
-            f'<span class="palette-check" aria-hidden="true">✓</span>'
-            f"</button>"
-        )
-    return (
-        '<div class="palette-control" data-palette-control>'
-        '<button type="button" class="btn-ghost theme-toggle-btn palette-toggle-btn" '
-        'data-palette-toggle aria-haspopup="true" aria-expanded="false" '
-        'aria-label="选择配色方案" title="选择配色方案">🎨</button>'
-        '<div class="palette-popover" data-palette-popover role="group" aria-label="配色方案" hidden>'
-        '<div class="palette-popover-title">护眼配色</div>'
-        f'<div class="palette-option-list">{"".join(opts)}</div>'
-        "</div></div>"
+    parts.append(
+        '  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" '
+        'crossorigin="anonymous" data-katex-css '
+        'data-katex-fallback="https://unpkg.com/katex@0.16.11/dist/katex.min.css|https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css">'
     )
-
-
-def render_brand_icon(size: int = 18, variant: str = "compact") -> str:
-    cls = "sr-brand-icon sr-brand-icon-badge" if variant == "badge" else "sr-brand-icon"
-    if variant == "badge":
-        return (
-            f'<svg class="{cls}" width="{size}" height="{size}" viewBox="0 0 64 64" '
-            'fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
-            '<rect x="4" y="13" width="12" height="38" rx="6" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="2"/>'
-            '<line x1="7" y1="24" x2="11" y2="24" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
-            '<line x1="7" y1="30" x2="11" y2="30" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
-            '<rect x="48" y="13" width="12" height="38" rx="6" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="2"/>'
-            '<line x1="53" y1="24" x2="57" y2="24" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
-            '<line x1="53" y1="30" x2="57" y2="30" stroke="var(--border)" stroke-width="2" stroke-linecap="round"/>'
-            '<rect x="11" y="7" width="42" height="50" rx="10" fill="var(--surface-elevated)" stroke="var(--accent)" stroke-width="2.6"/>'
-            '<line x1="18" y1="14" x2="25" y2="14" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>'
-            '<line x1="28.5" y1="14" x2="35.5" y2="14" stroke="var(--accent-soft)" stroke-width="2.4" stroke-linecap="round"/>'
-            '<line x1="39" y1="14" x2="46" y2="14" stroke="var(--accent-soft)" stroke-width="2.4" stroke-linecap="round"/>'
-            '<rect x="16" y="20" width="15" height="31" rx="4" fill="var(--board-bg)"/>'
-            '<circle cx="19.5" cy="24" r="0.9" fill="var(--border)"/>'
-            '<circle cx="23.5" cy="24" r="0.9" fill="var(--border)"/>'
-            '<circle cx="27.5" cy="24" r="0.9" fill="var(--border)"/>'
-            '<line x1="19" y1="30" x2="28" y2="30" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>'
-            '<line x1="19" y1="35" x2="26" y2="35" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round" opacity="0.65"/>'
-            '<rect x="19" y="39" width="9" height="6" rx="2.5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3" stroke-dasharray="2 1.6"/>'
-            '<line x1="33.5" y1="20" x2="33.5" y2="51" stroke="var(--border)" stroke-width="1.3"/>'
-            '<circle cx="38" cy="26" r="2.2" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.1"/>'
-            '<rect x="41.5" y="23" width="7.5" height="7" rx="2.5" fill="var(--accent-soft)"/>'
-            '<line x1="43.5" y1="26.5" x2="47" y2="26.5" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>'
-            '<circle cx="38" cy="37.5" r="2.2" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.1"/>'
-            '<rect x="41.5" y="34.5" width="7.5" height="7.5" rx="2.5" fill="var(--warn-soft)"/>'
-            '<line x1="43.5" y1="38.2" x2="47" y2="38.2" stroke="var(--warn)" stroke-width="1.5" stroke-linecap="round"/>'
-            '<rect x="41.5" y="45.5" width="7.5" height="3.2" rx="1.6" fill="var(--accent)"/>'
-            "</svg>"
+    parts.append(
+        '  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" '
+        'crossorigin="anonymous" data-katex-js '
+        'data-katex-fallback="https://unpkg.com/katex@0.16.11/dist/katex.min.js|https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>'
+    )
+    parts.append(
+        '  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" '
+        'crossorigin="anonymous" data-katex-auto '
+        'data-katex-fallback="https://unpkg.com/katex@0.16.11/dist/contrib/auto-render.min.js|https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/contrib/auto-render.min.js"></script>'
+    )
+    if include_tex2typst:
+        parts.append(
+            '  <script defer src="https://cdn.jsdelivr.net/npm/tex2typst@0.6.2/dist/tex2typst.min.js" '
+            'crossorigin="anonymous" data-tex2typst-js '
+            'data-tex2typst-fallback="https://unpkg.com/tex2typst@0.6.2/dist/tex2typst.min.js"></script>'
         )
-    return (
-        f'<svg class="{cls}" width="{size}" height="{size}" viewBox="0 0 24 24" '
-        'fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
-        '<rect x="1.5" y="5.5" width="4" height="13" rx="1.5" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="1.3"/>'
-        '<rect x="18.5" y="5.5" width="4" height="13" rx="1.5" fill="var(--surface-soft)" stroke="var(--border)" stroke-width="1.3"/>'
-        '<rect x="4.5" y="3" width="15" height="18" rx="3.4" fill="var(--surface-elevated)" stroke="var(--accent)" stroke-width="1.8"/>'
-        '<line x1="11.6" y1="6.8" x2="11.6" y2="17.2" stroke="var(--border)" stroke-width="1.1"/>'
-        '<line x1="7.4" y1="8.8" x2="9.9" y2="8.8" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>'
-        '<rect x="7.2" y="11.6" width="3" height="3.2" rx="1" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="0.9" stroke-dasharray="1.3 1"/>'
-        '<rect x="13.4" y="7.5" width="3.8" height="3.2" rx="1.1" fill="var(--accent-soft)"/>'
-        '<rect x="13.4" y="12.2" width="3.8" height="3.2" rx="1.1" fill="var(--warn-soft)"/>'
-        "</svg>"
-    )
-
-
-def render_about_button() -> str:
-    return (
-        '<button type="button" class="btn-ghost theme-toggle-btn about-toggle-btn" '
-        'data-about-open aria-haspopup="dialog" aria-controls="about-modal" '
-        'aria-label="关于 Swipe-Review" title="关于 Swipe-Review">'
-        f"{render_brand_icon(17, 'compact')}"
-        "</button>"
-    )
-
-
-def render_about_modal(doc_kind: str = "day") -> str:
-    kind_label = DOC_KIND_LABELS.get(doc_kind, doc_kind)
-    ver_esc = html.escape(SKILL_VERSION)
-    repo_esc = esc_attr(SKILL_REPO_URL)
-    issues_esc = esc_attr(SKILL_ISSUES_URL)
-    author_url_esc = esc_attr(SKILL_AUTHOR_URL)
-    upstream_url_esc = esc_attr(SKILL_UPSTREAM_URL)
-    return (
-        '<div class="about-modal-backdrop" id="about-modal-backdrop" hidden></div>'
-        f'<section class="about-modal" id="about-modal" role="dialog" aria-modal="true" '
-        f'aria-labelledby="about-modal-title" data-skill-version="{esc_attr(SKILL_VERSION)}" '
-        f'data-doc-kind="{esc_attr(doc_kind)}" data-repo-url="{repo_esc}" '
-        f'data-issues-url="{issues_esc}" hidden>'
-        '<div class="about-modal-head">'
-        '<div class="about-modal-brand">'
-        f"{render_brand_icon(46, 'badge')}"
-        '<div class="about-modal-title-wrap">'
-        '<h3 class="about-modal-title" id="about-modal-title">关于 Swipe-Review</h3>'
-        '<div class="about-modal-subtitle">交互式卡片流课程 Skill · 单文件自包含 HTML</div>'
-        "</div>"
-        "</div>"
-        '<button type="button" class="about-modal-close" data-about-close aria-label="关闭关于面板">关闭 Esc</button>'
-        "</div>"
-        '<p class="about-modal-desc">把教材、考纲、真题或长讲义拆解为左右露边的双栏卡片流课程，支持公式内挖空、3 秒快检、分步板书、练习实时预览与双层「没听懂」救援。</p>'
-        '<dl class="about-meta-list">'
-        f'<div class="about-meta-row"><dt>Skill 版本</dt><dd><span class="about-version-badge">v{ver_esc}</span></dd></div>'
-        f'<div class="about-meta-row"><dt>当前页面</dt><dd>{html.escape(kind_label)}</dd></div>'
-        f'<div class="about-meta-row"><dt>GitHub 仓库</dt><dd><a class="about-meta-link" href="{repo_esc}" target="_blank" rel="noopener noreferrer">MinzeKoi/Swipe-Review</a></dd></div>'
-        f'<div class="about-meta-row"><dt>作者维护</dt><dd><a class="about-meta-link" href="{author_url_esc}" target="_blank" rel="noopener noreferrer">{html.escape(SKILL_AUTHOR)}</a></dd></div>'
-        f'<div class="about-meta-row"><dt>演进来源</dt><dd><a class="about-meta-link" href="{upstream_url_esc}" target="_blank" rel="noopener noreferrer">{html.escape(SKILL_UPSTREAM_NAME)}</a></dd></div>'
-        f'<div class="about-meta-row"><dt>开源协议</dt><dd>{html.escape(SKILL_LICENSE)} License</dd></div>'
-        "</dl>"
-        '<p class="about-privacy-note">复制的排查信息与提 Issue 提示词仅包含版本号、页面类型、当前卡片标题、主题配色与窗口/浏览器摘要，不含任何本地文件路径或私密学习内容。</p>'
-        '<div class="about-modal-actions">'
-        '<button type="button" class="about-action-btn" id="about-copy-env-btn">复制版本与环境信息</button>'
-        f'<a class="about-action-btn" href="{repo_esc}" target="_blank" rel="noopener noreferrer">前往仓库</a>'
-        '<button type="button" class="about-action-btn about-action-primary" id="about-copy-issue-prompt-btn">复制报告 Bug 或功能建议的提示词</button>'
-        "</div>"
-        '<div class="about-issue-preview" id="about-issue-preview" hidden>'
-        '<div class="about-issue-preview-head">'
-        '<span class="about-issue-preview-title">Agent 提 Issue 提示词预览（可确认或手动修改）</span>'
-        '<button type="button" class="about-issue-recopy-btn" id="about-recopy-issue-prompt-btn">重新复制</button>'
-        "</div>"
-        '<textarea class="about-issue-textarea" id="about-issue-prompt-textarea" rows="9" aria-label="报告 Bug 或功能建议的 Agent 提示词预览"></textarea>'
-        "</div>"
-        "</section>"
-    )
-
-
-CSS = _build_palette_css() + """
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html { scroll-behavior: smooth; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
-  line-height: 1.7;
-  font-size: 16px;
-}
-.shell { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
-h1 { margin: 8px 0 14px; font-size: 1.85rem; line-height: 1.3; }
-h2 { margin: 0 0 12px; font-size: 1.3rem; line-height: 1.35; }
-h3 { margin: 0; font-size: 1.08rem; line-height: 1.4; }
-h4 { margin: 14px 0 8px; font-size: 0.98rem; }
-p { margin: 0 0 10px; }
-p:last-child { margin-bottom: 0; }
-ul, ol { margin: 6px 0; padding-left: 1.4em; }
-li + li { margin-top: 4px; }
-code {
-  background: var(--surface-soft);
-  padding: 2px 6px;
-  border-radius: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9em;
-}
-a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
-a:hover { border-bottom-color: var(--accent); }
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 20px 22px;
-  box-shadow: var(--shadow);
-}
-.stack { display: flex; flex-direction: column; gap: 16px; }
-.stack-tight { display: flex; flex-direction: column; gap: 12px; }
-.page-header { margin-bottom: 18px; }
-.header-pills, .filter-row, .tag-row, .nav-links {
-  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-}
-.pill {
-  display: inline-flex; align-items: center;
-  padding: 3px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
-  background: var(--surface-soft); color: var(--text);
-}
-.pill-accent { background: var(--accent-soft); color: var(--accent); }
-.pill-warn { background: var(--amber-soft); color: var(--amber); }
-.pill-sim { background: var(--warn-soft); color: var(--warn); }
-.pill-subtle { background: var(--pill-subtle-bg); color: var(--muted); font-weight: 500; }
-.prio-高 { background: var(--warn-soft); color: var(--warn); }
-.prio-中 { background: var(--amber-soft); color: var(--amber); }
-.prio-低 { background: var(--accent-soft); color: var(--accent); }
-.badge-id {
-  display: inline-block; font-family: ui-monospace, monospace; font-size: 0.82rem;
-  font-weight: 700; padding: 2px 8px; border-radius: 6px;
-  background: var(--accent); color: #fff;
-}
-.callout {
-  background: var(--surface); border-left: 4px solid var(--accent);
-  border-radius: 10px; padding: 12px 16px; margin: 12px 0;
-  border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
-}
-.callout.warn { border-left-color: var(--warn); background: var(--callout-warn-bg); }
-.warn-text { color: var(--warn); }
-.muted { color: var(--muted); font-size: 0.92rem; }
-.progress-wrap { margin-top: 12px; }
-.progress-meta { display: flex; justify-content: space-between; font-size: 0.88rem; color: var(--muted); margin-bottom: 6px; }
-.progress-bar { height: 9px; background: var(--border); border-radius: 999px; overflow: hidden; }
-.progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.2s ease; }
-.toolbar { margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
-.toolbar.compact-bar { flex-direction: row; flex-wrap: wrap; align-items: center; }
-.search-input, .select-input, .scratch-input {
-  border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px;
-  font-size: 0.94rem; background: var(--surface-elevated); color: var(--text); font-family: inherit;
-}
-.search-input { flex: 1; min-width: 220px; }
-.scratch-input { width: 100%; resize: vertical; margin-top: 8px; background: var(--surface-card); }
-.scratch-preview {
-  margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--border);
-  border-radius: 9px; background: var(--surface-elevated);
-}
-.scratch-preview-label { font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-.scratch-preview-body { font-size: 0.96rem; line-height: 1.7; overflow-x: auto; }
-.scratch-preview-body .typst-block { margin: 8px 0; text-align: center; overflow-x: auto; }
-.scratch-preview-body .typst-empty { color: var(--muted); font-size: 0.86rem; }
-.scratch-preview-body .typst-fallback { background: var(--warn-soft); color: var(--warn); }
-.scratch-wrap { margin-top: 10px; }
-.answer-mode-bar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px;
-}
-.answer-mode-label { font-size: 0.84rem; color: var(--muted); font-weight: 600; }
-.mode-btn {
-  border: 1px solid var(--border); background: var(--surface-elevated); color: var(--text);
-  border-radius: 999px; padding: 4px 11px; font-size: 0.82rem; cursor: pointer;
-  font-family: inherit; transition: all 0.15s ease;
-}
-.mode-btn:hover { border-color: var(--accent); }
-.mode-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
-.mode-btn[data-mode="image"].active { background: var(--amber); border-color: var(--amber); }
-.image-answer-placeholder {
-  margin-top: 8px; padding: 22px 16px; min-height: 92px;
-  border: 2px dashed var(--amber); border-radius: 10px;
-  background: var(--amber-soft); color: var(--amber);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  text-align: center; gap: 6px;
-}
-.image-placeholder-badge { font-weight: 700; font-size: 0.96rem; }
-.image-placeholder-hint { font-size: 0.85rem; color: var(--muted); }
-.chip, .state-btn, .eval-btn, .redo-opt, .btn-primary, .btn-ghost, .ref-link, .nav-pill {
-  border: 1px solid var(--border); background: var(--surface-elevated); color: var(--text);
-  border-radius: 999px; padding: 5px 12px; font-size: 0.85rem; cursor: pointer;
-  font-family: inherit; transition: all 0.15s ease;
-}
-.chip:hover, .state-btn:hover, .eval-btn:hover, .redo-opt:hover, .btn-ghost:hover { border-color: var(--accent); }
-.chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active {
-  background: var(--accent); color: #fff; border-color: var(--accent);
-}
-.eval-btn[data-eval="独立做对"].active {
-  background: var(--accent); border-color: var(--accent); color: #fff;
-}
-.eval-btn[data-eval="看提示做对"].active {
-  background: var(--amber); border-color: var(--amber); color: #fff;
-}
-.eval-btn[data-eval="提示后无思路"].active {
-  background: color-mix(in srgb, var(--warn) 58%, var(--amber));
-  border-color: color-mix(in srgb, var(--warn) 58%, var(--amber));
-  color: #fff;
-}
-.eval-btn[data-eval="做错"].active, .redo-opt[data-res="未做对"].active, .state-btn[data-mastery="未掌握"].active {
-  background: var(--warn); border-color: var(--warn); color: #fff;
-}
-:root[data-theme="dark"] .eval-btn[data-eval="独立做对"].active {
-  color: #102018;
-}
-:root[data-theme="dark"] .eval-btn[data-eval="看提示做对"].active {
-  color: #241907;
-}
-:root[data-theme="dark"] .eval-btn[data-eval="提示后无思路"].active {
-  color: #231109;
-}
-:root[data-theme="dark"] .eval-btn[data-eval="做错"].active {
-  color: #270e0c;
-}
-.btn-primary {
-  background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
-}
-.btn-primary:hover { opacity: 0.92; }
-.toggle-chip {
-  display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem;
-  padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer;
-}
-.kp-top, .ex-head, .section-head {
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px;
-}
-.kp-title-wrap, .ex-title-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.state-group, .eval-group, .step-controls { display: flex; flex-wrap: wrap; gap: 6px; }
-.kp-body { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-.kv { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: baseline; }
-.k { font-size: 0.86rem; font-weight: 600; color: var(--muted); }
-.mini-tag {
-  display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.82rem;
-  background: var(--surface-soft); color: var(--text); margin-right: 4px;
-}
-.map-grid, .phase-grid, .path-grid, .meta-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px;
-}
-.map-node, .phase-card {
-  text-align: left; border: 1px solid var(--border); background: var(--surface-card);
-  border-radius: 12px; padding: 12px 14px; cursor: pointer; font-family: inherit; color: var(--text);
-}
-.map-node.active, .phase-card.active { border-color: var(--accent); background: var(--accent-soft); }
-.map-node-head, .phase-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
-.map-id { font-weight: 700; color: var(--accent); font-size: 0.86rem; }
-.map-title { font-weight: 700; }
-.map-summary, .map-meta, .phase-gate { font-size: 0.88rem; color: var(--muted); margin-top: 4px; }
-.map-tags { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
-.meta-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-.meta-box span { display: block; font-size: 0.8rem; color: var(--muted); }
-.checklist { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
-.check-item { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-.check-item input { margin-top: 5px; accent-color: var(--accent); }
-.day-status-pill { padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: var(--surface-soft); }
-.day-status-pill.done { background: var(--accent-soft); color: var(--accent); }
-.day-status-pill.doing { background: var(--amber-soft); color: var(--amber); }
-.day-meta { font-size: 0.9rem; color: var(--muted); margin-top: 4px; }
-.sticky-nav {
-  position: sticky; top: 10px; z-index: 20; margin-bottom: 16px;
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
-  padding: 12px 16px;
-}
-.path-node { background: var(--surface-card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
-.path-num { font-size: 0.8rem; font-weight: 700; color: var(--accent); }
-.path-title { font-weight: 700; margin: 2px 0 4px; }
-.path-detail { font-size: 0.88rem; color: var(--muted); }
-.example-box {
-  background: var(--surface-inset); border: 1px solid var(--border); border-radius: 12px;
-  padding: 16px; margin-top: 14px;
-}
-.steps-container { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
-.steps-hint { font-size: 0.88rem; color: var(--muted); background: var(--surface-elevated); border: 1px dashed var(--border); border-radius: 10px; padding: 9px 12px; }
-.step-row { display: flex; gap: 12px; align-items: flex-start; background: var(--surface-elevated); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-.step-badge { flex: 0 0 auto; font-size: 0.8rem; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 6px; }
-.step-reason { margin-top: 4px; font-size: 0.92rem; color: var(--muted); }
-.ex-note { font-size: 0.92rem; margin-top: 8px; }
-.subsection-title { margin: 18px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
-.exercise-card {
-  background: var(--surface-card); border: 1px solid var(--border); border-radius: 12px; padding: 15px 16px;
-}
-.ex-prompt { margin-top: 10px; }
-.ex-compare { margin-top: 8px; font-size: 0.9rem; color: var(--muted); }
-.ex-folds { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.fold-sub, .fold-card {
-  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-elevated);
-}
-.fold-sub summary, .fold-card summary {
-  padding: 9px 12px; cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--accent);
-}
-.solution-fold summary { color: var(--solution-summary); }
-.fold-body { padding: 0 14px 12px; border-top: 1px solid var(--surface-soft); margin-top: 2px; padding-top: 10px; }
-.custom-widget {
-  margin: 14px 0; border: 1px solid var(--border); border-radius: 12px;
-  padding: 14px 16px; background: var(--surface-card);
-}
-:root[data-theme="dark"] .custom-widget svg {
-  background: #F7F6F2 !important;
-  color: #222B26;
-}
-:root[data-theme="dark"] .custom-widget [id*="readout"] {
-  background: var(--surface-inset) !important;
-  color: var(--text) !important;
-  border-color: var(--border) !important;
-}
-.diagram-fold {
-  margin: 12px 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-card);
-  overflow: hidden;
-}
-.diagram-fold summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 0.9rem;
-  color: var(--accent);
-  list-style: none;
-  user-select: none;
-}
-.diagram-fold summary::-webkit-details-marker { display: none; }
-.diagram-fold summary::marker { content: ""; }
-.diagram-fold summary:hover { background: var(--surface-soft); }
-.diagram-summary-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.diagram-fold-hint {
-  flex-shrink: 0;
-  font-size: 0.76rem;
-  font-weight: 500;
-  color: var(--muted);
-}
-.diagram-fold-body {
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--surface-soft);
-}
-.diagram-static { margin: 12px 0; }
-.diagram-static-title {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--accent);
-  margin-bottom: 6px;
-}
-.card-diagram {
-  margin: 0;
-  padding: 10px;
-  border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.card-diagram svg {
-  max-width: 100%;
-  height: auto;
-  display: block;
-  margin: 0 auto;
-}
-.diagram-caption {
-  margin-top: 8px;
-  font-size: 0.84rem;
-  line-height: 1.5;
-  color: var(--muted);
-  text-align: center;
-}
-.cloze-chip {
-  display: inline-flex; align-items: center; padding: 1px 8px; margin: 0 2px;
-  border-radius: 7px; border: 1.5px dashed var(--cloze-border);
-  background: var(--cloze-bg); cursor: pointer; vertical-align: baseline;
-  transition: background 0.18s ease, border-color 0.18s ease;
-  position: relative;
-}
-.cloze-chip .cloze-inner {
-  transition: filter 0.18s ease, opacity 0.18s ease;
-}
-.cloze-chip[data-revealed="false"] .cloze-inner {
-  filter: blur(6px); opacity: 0.22; user-select: none;
-}
-.cloze-chip[data-revealed="false"]::after {
-  content: "点我"; position: absolute; inset: 0; display: flex; align-items: center;
-  justify-content: center; font-size: 0.72rem; font-weight: 700; color: var(--accent);
-  letter-spacing: 0.04em; pointer-events: none;
-}
-.cloze-chip[data-revealed="false"]:hover {
-  border-color: var(--accent);
-}
-.cloze-chip[data-revealed="true"] {
-  border-style: solid; border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  background: var(--accent-soft);
-}
-.cloze-chip[data-revealed="true"] .cloze-inner {
-  filter: none; opacity: 1;
-}
-.katex-html {
-  isolation: isolate;
-}
-.katex .vlist-t2 > .vlist-r:nth-child(2),
-.katex .vlist-t2 > .vlist-r:nth-child(2) .vlist,
-.katex .vlist-s,
-.katex .strut,
-.katex .pstrut {
-  pointer-events: none;
-}
-.katex .cloze-chip.cloze-math {
-  display: inline-block;
-  vertical-align: baseline;
-  padding: 0.06em 0.36em;
-  margin: 0 0.14em;
-  border-radius: 6px;
-  line-height: 1.15;
-  text-align: center;
-  pointer-events: auto;
-  z-index: 1;
-}
-.katex .cloze-chip.cloze-math[data-revealed="false"] {
-  min-width: 2.8em;
-}
-.katex .cloze-chip.cloze-math .cloze-inner {
-  display: inline-block;
-}
-.katex .cloze-chip.cloze-math[data-revealed="false"]::after {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-style: normal;
-  font-size: 0.72rem;
-  line-height: 1;
-  white-space: nowrap;
-}
-.theme-toggle-btn { padding: 4px 10px; font-size: 0.9rem; line-height: 1.2; }
-.toolbar-controls, .nav-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.palette-control {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-.palette-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 60;
-  min-width: 176px;
-  max-width: min(230px, calc(100vw - 24px));
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-active);
-}
-.palette-popover.align-left {
-  left: 0;
-  right: auto;
-}
-.palette-popover-title {
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: var(--muted);
-  padding: 2px 6px 6px;
-  letter-spacing: 0.04em;
-}
-.palette-option-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.palette-option {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font-family: inherit;
-  font-size: 0.85rem;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
-}
-.palette-option:hover {
-  background: var(--surface-soft);
-  border-color: var(--border);
-}
-.palette-option.active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--accent);
-  font-weight: 600;
-}
-.palette-swatch {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  flex-shrink: 0;
-}
-.palette-label {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-}
-.palette-check {
-  font-size: 0.8rem;
-  font-weight: 700;
-  opacity: 0;
-  color: var(--accent);
-}
-.palette-option.active .palette-check {
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .palette-toggle-btn, .palette-popover, .palette-option,
-  .about-toggle-btn, .about-modal-backdrop, .about-modal, .about-modal-close, .about-action-btn, .about-issue-recopy-btn {
-    transition: none !important;
-    animation: none !important;
-  }
-}
-.sr-brand-icon {
-  display: inline-block;
-  vertical-align: middle;
-  flex-shrink: 0;
-}
-.about-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  padding: 4px 8px;
-}
-.about-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  background: rgba(16, 22, 18, 0.42);
-  backdrop-filter: blur(2px);
-}
-.about-modal {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 95;
-  width: min(500px, calc(100vw - 24px));
-  max-height: min(86dvh, 660px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 20px 16px;
-  border-radius: 18px;
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-active);
-  color: var(--text);
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
-}
-.about-modal-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--surface-elevated);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 0 12px;
-  border-bottom: 1px solid var(--border);
-}
-.about-modal-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.sr-brand-icon-badge {
-  border-radius: 12px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  padding: 3px;
-}
-.about-modal-title-wrap { min-width: 0; }
-.about-modal-title {
-  margin: 0;
-  font-size: 1.04rem;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--text);
-}
-.about-modal-subtitle {
-  margin-top: 2px;
-  font-size: 0.78rem;
-  color: var(--muted);
-  line-height: 1.35;
-}
-.about-modal-close {
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-  color: var(--muted);
-  border-radius: 999px;
-  padding: 3px 10px;
-  font-size: 0.74rem;
-  font-weight: 600;
-  font-family: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-.about-modal-close:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.about-modal-desc {
-  margin: 12px 0;
-  font-size: 0.86rem;
-  line-height: 1.6;
-  color: var(--text);
-}
-.about-meta-list {
-  margin: 0;
-  padding: 4px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-}
-.about-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.83rem;
-}
-.about-meta-row:last-child { border-bottom: none; }
-.about-meta-row dt {
-  color: var(--muted);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.about-meta-row dd {
-  margin: 0;
-  text-align: right;
-  color: var(--text);
-  word-break: break-all;
-}
-.about-version-badge {
-  display: inline-block;
-  padding: 1px 9px;
-  border-radius: 999px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.about-meta-link {
-  color: var(--accent);
-  text-decoration: none;
-  font-weight: 600;
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.about-meta-link:hover { border-bottom-color: var(--accent); }
-.about-privacy-note {
-  margin: 10px 0 0;
-  font-size: 0.74rem;
-  line-height: 1.45;
-  color: var(--muted);
-}
-.about-modal-actions {
-  margin-top: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.about-action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-  color: var(--text);
-  border-radius: 999px;
-  padding: 6px 13px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  font-family: inherit;
-  text-decoration: none;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-.about-action-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.about-action-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-.about-action-primary:hover {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
-  color: #fff;
-}
-:root[data-theme="dark"] .about-action-primary,
-:root[data-theme="dark"] .about-action-primary:hover {
-  color: #102018;
-}
-.about-issue-preview {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.about-issue-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.about-issue-preview-title {
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: var(--muted);
-}
-.about-issue-recopy-btn {
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-  color: var(--text);
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color 0.15s ease, color 0.15s ease;
-}
-.about-issue-recopy-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.about-issue-textarea {
-  width: 100%;
-  min-height: 148px;
-  max-height: 220px;
-  padding: 10px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
-  font-size: 0.78rem;
-  line-height: 1.52;
-  resize: vertical;
-}
-.about-issue-textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-.badge-id, .btn-primary, .chip.active, .state-btn.active, .eval-btn.active, .redo-opt.active, .mode-btn.active {
-  color: #fff;
-}
-:root[data-theme="dark"] .badge-id,
-:root[data-theme="dark"] .btn-primary,
-:root[data-theme="dark"] .chip.active,
-:root[data-theme="dark"] .state-btn.active,
-:root[data-theme="dark"] .eval-btn.active,
-:root[data-theme="dark"] .redo-opt.active,
-:root[data-theme="dark"] .mode-btn.active {
-  color: #102018;
-}
-.widget-head { margin-bottom: 10px; }
-.widget-title { font-weight: 700; }
-.widget-caption { font-size: 0.88rem; color: var(--muted); }
-.redo-grid { display: flex; flex-direction: column; gap: 8px; }
-.redo-date-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.redo-date-label { font-family: ui-monospace, monospace; font-size: 0.86rem; min-width: 96px; }
-.redo-opts { display: flex; flex-wrap: wrap; gap: 6px; }
-.table-wrap { overflow-x: auto; margin: 10px 0; }
-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-th { background: var(--surface-soft); font-weight: 600; }
-.math-block { overflow-x: auto; margin: 10px 0; text-align: center; }
-.flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-@media (max-width: 640px) {
-  .kv { grid-template-columns: 1fr; gap: 2px; }
-  .sticky-nav { position: static; }
-}
-"""
+    return "\n".join(parts)
 
 
 def build_html(
@@ -3307,6 +2386,7 @@ def build_html(
     body_class: str = "",
     raw_shell: bool = False,
     about_kind: str | None = None,
+    inline_katex_dir: Path | None = None,
 ) -> str:
     if body_html_override is not None and page_script_override is not None:
         body_html, page_script = body_html_override, page_script_override
@@ -3321,7 +2401,7 @@ def build_html(
             raise ValueError(f"Unsupported kind: {kind}")
         body_html, page_script = renderers[kind](data)
 
-    title = html.escape(str(data.get("title", "Swipe-Review")))
+    title = html.escape(str(data.get("title") or "Swipe-Review"))
     storage_key = json.dumps(make_doc_key(kind, data))
     palette_ids_json = json.dumps(PALETTE_IDS, ensure_ascii=False)
     palette_meta_json = json.dumps(_palette_js_meta(), ensure_ascii=False)
@@ -3341,9 +2421,27 @@ def build_html(
         },
         ensure_ascii=False,
     )
+    has_exercises = (
+        ("scratch-input" in body_html)
+        or ("exercise-card" in body_html)
+        or (kind in ("day", "errors"))
+    )
+    formula_js = load_asset("study_formula.js").rstrip("\n") if has_exercises else ""
+    math_assets_html = _build_math_assets_html(inline_katex_dir, include_tex2typst=has_exercises)
     combined_css = f"{CSS}\n{extra_css}" if extra_css else CSS
     body_attr = f' class="{esc_attr(body_class)}"' if body_class else ""
     wrapped_body = body_html if raw_shell else f'<div class="shell">\n    {body_html}\n  </div>'
+    core_script = render_template(
+        load_asset("study_core.js"),
+        {
+            "__STORAGE_KEY__": storage_key,
+            "__SWIPE_META_JSON__": swipe_meta_json,
+            "__PAGE_DEFAULTS_JSON__": page_defaults_json,
+            "__PALETTE_META_JSON__": palette_meta_json,
+            "__STUDY_FORMULA_JS__": formula_js,
+            "__PAGE_SCRIPT__": page_script.rstrip("\n"),
+        },
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -3373,722 +2471,20 @@ def build_html(
       }} catch (_e) {{}}
     }})();
   </script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/tex2typst@0.6.2/dist/tex2typst.min.js"></script>
+{math_assets_html}
   <style>{combined_css}</style>
 </head>
 <body{body_attr}>
   {wrapped_body}
   {about_modal_html}
   <script>
-    const STORAGE_KEY = {storage_key};
-    window.SWIPE_META = {swipe_meta_json};
-    window.SWIPE_PAGE_DEFAULTS = {page_defaults_json};
-    function applySwipeTheme(theme) {{
-      const next = theme === 'dark' ? 'dark' : 'light';
-      document.documentElement.dataset.theme = next;
-      try {{ localStorage.setItem('swipe-review:theme', next); }} catch (_e) {{}}
-      document.querySelectorAll('[data-theme-toggle]').forEach(btn => {{
-        btn.textContent = next === 'dark' ? '☀️' : '🌓';
-        btn.setAttribute('aria-label', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
-        btn.setAttribute('title', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
-      }});
-      document.querySelectorAll('[data-theme-option]').forEach(btn => {{
-        const active = btn.dataset.themeOption === next;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }});
-    }}
-    window.toggleSwipeTheme = function() {{
-      const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-      applySwipeTheme(cur === 'dark' ? 'light' : 'dark');
-    }};
-    const PALETTE_STORAGE_KEY = 'swipe-review:palette';
-    const SWIPE_PALETTES = {palette_meta_json};
-    const SWIPE_PALETTE_IDS = SWIPE_PALETTES.map(p => p.id);
-    window.SWIPE_PALETTES = SWIPE_PALETTES;
-    function normalizeSwipePalette(palette) {{
-      return typeof palette === 'string' && SWIPE_PALETTE_IDS.includes(palette) ? palette : 'forest';
-    }}
-    function syncSwipePaletteButtons(activeId) {{
-      document.querySelectorAll('[data-palette-option]').forEach(btn => {{
-        const active = btn.dataset.paletteOption === activeId;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }});
-    }}
-    function getDefaultSwipePalette() {{
-      const d = window.SWIPE_PAGE_DEFAULTS;
-      return normalizeSwipePalette(d && d.palette);
-    }}
-    window.getSwipePalette = function() {{
-      try {{
-        const fromDom = document.documentElement && document.documentElement.dataset ? document.documentElement.dataset.palette : '';
-        if (typeof fromDom === 'string' && SWIPE_PALETTE_IDS.includes(fromDom)) return fromDom;
-        const saved = localStorage.getItem(PALETTE_STORAGE_KEY);
-        if (typeof saved === 'string' && SWIPE_PALETTE_IDS.includes(saved)) return saved;
-        return getDefaultSwipePalette();
-      }} catch (_e) {{
-        return getDefaultSwipePalette();
-      }}
-    }};
-    window.applySwipePalette = function(palette) {{
-      const next = normalizeSwipePalette(palette);
-      if (document.documentElement && document.documentElement.dataset) {{
-        document.documentElement.dataset.palette = next;
-      }}
-      try {{ localStorage.setItem(PALETTE_STORAGE_KEY, next); }} catch (_e) {{}}
-      syncSwipePaletteButtons(next);
-      return next;
-    }};
-    function loadState(fallback) {{
-      try {{
-        const raw = localStorage.getItem(STORAGE_KEY);
-        return raw ? Object.assign({{}}, fallback, JSON.parse(raw)) : fallback;
-      }} catch (_e) {{
-        return fallback;
-      }}
-    }}
-    function saveState(obj) {{
-      try {{ localStorage.setItem(STORAGE_KEY, JSON.stringify(obj)); }} catch (_e) {{}}
-    }}
-    function copyText(text, btn) {{
-      const orig = btn.textContent;
-      const done = () => {{
-        btn.textContent = '已复制到剪贴板';
-        setTimeout(() => {{ btn.textContent = orig; }}, 1500);
-      }};
-      if (navigator.clipboard && navigator.clipboard.writeText) {{
-        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-      }} else {{
-        fallbackCopy(text, done);
-      }}
-    }}
-    function fallbackCopy(text, done) {{
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {{ document.execCommand('copy'); }} catch (_e) {{}}
-      document.body.removeChild(ta);
-      done();
-    }}
-    function escapeHtml(str) {{
-      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }}
-    const MATH_INPUT_MODE_KEY = 'swipe-review:math-input-mode';
-    function getDefaultMathMode() {{
-      const d = window.SWIPE_PAGE_DEFAULTS;
-      return (d && d.math_input_mode === 'latex') ? 'latex' : 'typst';
-    }}
-    function getPreferredMathMode() {{
-      try {{
-        const saved = localStorage.getItem(MATH_INPUT_MODE_KEY);
-        if (saved === 'latex' || saved === 'typst') return saved;
-        return getDefaultMathMode();
-      }} catch (_e) {{
-        return getDefaultMathMode();
-      }}
-    }}
-    function setPreferredMathMode(mode) {{
-      const next = mode === 'latex' ? 'latex' : 'typst';
-      try {{ localStorage.setItem(MATH_INPUT_MODE_KEY, next); }} catch (_e) {{}}
-    }}
-    const SFX_CAT_LABELS = {{ nav: '翻页', success: '做对', tap: '按键', idle: '提醒' }};
-    const SFX_STYLE_LABELS = {{
-      nav: {{ default: '柔和', paper: '纸张', marimba: '木琴', bubble: '水滴' }},
-      success: {{ default: '三和弦', chime: '风铃', arcade: '游戏', bell: '钢琴' }},
-      tap: {{ default: '轻点', mech: '机械轴', wood: '木鱼', drop: '露珠' }},
-      idle: {{ default: '滴滴', chime: '钟声', soft: '轻唤', radar: '三连滴' }},
-    }};
-    const SFX_VALID_STYLES = {{
-      nav: ['default', 'paper', 'marimba', 'bubble'],
-      success: ['default', 'chime', 'arcade', 'bell'],
-      tap: ['default', 'mech', 'wood', 'drop'],
-      idle: ['default', 'chime', 'soft', 'radar'],
-    }};
-    window.buildSwipePreferenceDiff = function(currentPrefs, options) {{
-      const cur = currentPrefs && typeof currentPrefs === 'object' ? currentPrefs : {{}};
-      const opts = options && typeof options === 'object' ? options : {{}};
-      const base = (opts.baseDefaults && typeof opts.baseDefaults === 'object') ? opts.baseDefaults : (window.SWIPE_PAGE_DEFAULTS || {{}});
-      const allowedKeys = Array.isArray(opts.keys) ? new Set(opts.keys) : null;
-      const hasKey = k => !allowedKeys || allowedKeys.has(k);
-      const lines = [];
-      const patch = {{}};
-
-      if (hasKey('theme') && (cur.theme === 'dark' || cur.theme === 'light')) {{
-        const initTheme = opts.initialTheme || window.__SWIPE_INITIAL_THEME;
-        const baseTheme = (base.theme === 'dark' || base.theme === 'light') ? base.theme : (initTheme === 'dark' ? 'dark' : 'light');
-        if (cur.theme !== baseTheme) {{
-          lines.push(`- 明暗主题：${{cur.theme === 'dark' ? '深色' : '浅色'}}（theme: "${{cur.theme}}"）`);
-          patch.theme = cur.theme;
-        }}
-      }}
-
-      if (hasKey('palette') && typeof cur.palette === 'string') {{
-        const curPalette = normalizeSwipePalette(cur.palette);
-        const basePalette = normalizeSwipePalette(base.palette);
-        if (curPalette !== basePalette) {{
-          const palMeta = (Array.isArray(window.SWIPE_PALETTES) ? window.SWIPE_PALETTES : []).find(p => p.id === curPalette);
-          const palLabel = palMeta && palMeta.label ? palMeta.label : curPalette;
-          lines.push(`- 护眼配色：${{palLabel}}（palette: "${{curPalette}}"）`);
-          patch.palette = curPalette;
-        }}
-      }}
-
-      if (hasKey('sound') || hasKey('sound_volume')) {{
-        const rawBaseVol = (typeof base.sound_volume === 'number' && Number.isFinite(base.sound_volume)) ? Math.round(Math.min(200, Math.max(0, base.sound_volume))) : 100;
-        const baseSound = rawBaseVol === 0 ? false : (base.sound !== false);
-        const hasCurVol = typeof cur.sound_volume === 'number' && Number.isFinite(cur.sound_volume);
-        const curVol = hasCurVol ? Math.round(Math.min(200, Math.max(0, cur.sound_volume))) : rawBaseVol;
-        const curSound = (hasKey('sound_volume') && curVol === 0) ? false : (typeof cur.sound === 'boolean' ? cur.sound : baseSound);
-        if (hasKey('sound_volume') && curVol === 0 && (rawBaseVol !== 0 || baseSound !== false)) {{
-          lines.push('- 音效音量：0% / 静音（sound: false, sound_volume: 0）');
-          patch.sound = false;
-          patch.sound_volume = 0;
-        }} else {{
-          if (hasKey('sound') && curSound !== baseSound) {{
-            lines.push(`- 音效开关：${{curSound ? '开启' : '静音'}}（sound: ${{curSound}}）`);
-            patch.sound = curSound;
-          }}
-          if (hasKey('sound_volume') && curVol !== rawBaseVol) {{
-            const boost = curVol > 100 ? '（增益）' : '';
-            lines.push(`- 音效音量：${{curVol}}%${{boost}}（sound_volume: ${{curVol}}）`);
-            patch.sound_volume = curVol;
-          }}
-        }}
-      }}
-
-      if ((hasKey('idle_remind_min') || hasKey('idle_remind_sec')) && (
-        (typeof cur.idle_remind_sec === 'number' && Number.isFinite(cur.idle_remind_sec)) ||
-        (typeof cur.idle_remind_min === 'number' && Number.isFinite(cur.idle_remind_min))
-      )) {{
-        const toIdleSec = (secVal, minVal) => {{
-          if (typeof secVal === 'number' && Number.isFinite(secVal)) {{
-            return secVal <= 0 ? 0 : Math.round(Math.min(3600, Math.max(10, secVal)));
-          }}
-          if (typeof minVal === 'number' && Number.isFinite(minVal)) {{
-            return minVal <= 0 ? 0 : Math.round(Math.min(3600, Math.max(10, minVal * 60)));
-          }}
-          return 0;
-        }};
-        const formatIdlePrefLabel = sec => {{
-          if (sec <= 0) return '关';
-          if (sec % 60 === 0) return `${{sec / 60}} 分钟`;
-          if (sec < 60) return `${{sec}} 秒`;
-          return `${{Math.floor(sec / 60)}} 分 ${{sec % 60}} 秒`;
-        }};
-        const baseSec = toIdleSec(base.idle_remind_sec, base.idle_remind_min);
-        const curSec = toIdleSec(cur.idle_remind_sec, cur.idle_remind_min);
-        if (curSec !== baseSec) {{
-          const label = formatIdlePrefLabel(curSec);
-          if (curSec % 60 === 0) {{
-            const mins = curSec / 60;
-            lines.push(`- 久未操作提醒：${{label}}（idle_remind_min: ${{mins}}）`);
-            patch.idle_remind_min = mins;
-          }} else {{
-            lines.push(`- 久未操作提醒：${{label}}（idle_remind_sec: ${{curSec}}）`);
-            patch.idle_remind_sec = curSec;
-          }}
-        }}
-      }}
-
-      if (hasKey('idle_remind_continuous') && typeof cur.idle_remind_continuous === 'boolean') {{
-        const baseCont = Boolean(base.idle_remind_continuous);
-        if (cur.idle_remind_continuous !== baseCont) {{
-          lines.push(`- 走神提醒持续响铃：${{cur.idle_remind_continuous ? '开启' : '关闭'}}（idle_remind_continuous: ${{cur.idle_remind_continuous}}）`);
-          patch.idle_remind_continuous = cur.idle_remind_continuous;
-        }}
-      }}
-
-      if (hasKey('sound_presets') && cur.sound_presets && typeof cur.sound_presets === 'object') {{
-        const basePresets = base.sound_presets && typeof base.sound_presets === 'object' ? base.sound_presets : {{}};
-        const changedPresets = {{}};
-        const descParts = [];
-        Object.keys(SFX_VALID_STYLES).forEach(cat => {{
-          const optsList = SFX_VALID_STYLES[cat];
-          const baseVal = optsList.includes(basePresets[cat]) ? basePresets[cat] : 'default';
-          const curVal = optsList.includes(cur.sound_presets[cat]) ? cur.sound_presets[cat] : 'default';
-          if (curVal !== baseVal) {{
-            changedPresets[cat] = curVal;
-            const catLabel = SFX_CAT_LABELS[cat] || cat;
-            const styleLabel = (SFX_STYLE_LABELS[cat] && SFX_STYLE_LABELS[cat][curVal]) || curVal;
-            descParts.push(`${{catLabel}}=${{styleLabel}}`);
-          }}
-        }});
-        if (descParts.length) {{
-          lines.push(`- 自定义音效：${{descParts.join('、')}}（sound_presets: ${{JSON.stringify(changedPresets)}}）`);
-          patch.sound_presets = changedPresets;
-        }}
-      }}
-
-      if (hasKey('math_input_mode') && (cur.math_input_mode === 'typst' || cur.math_input_mode === 'latex')) {{
-        const baseMath = base.math_input_mode === 'latex' ? 'latex' : 'typst';
-        if (cur.math_input_mode !== baseMath) {{
-          lines.push(`- 默认公式输入：${{cur.math_input_mode === 'latex' ? 'LaTeX' : 'Typst'}}（math_input_mode: "${{cur.math_input_mode}}"）`);
-          patch.math_input_mode = cur.math_input_mode;
-        }}
-      }}
-
-      if (hasKey('show_timer') && typeof cur.show_timer === 'boolean') {{
-        const baseShow = base.show_timer !== false;
-        if (cur.show_timer !== baseShow) {{
-          lines.push(`- 顶栏计时器：${{cur.show_timer ? '显示' : '隐藏'}}（show_timer: ${{cur.show_timer}}）`);
-          patch.show_timer = cur.show_timer;
-        }}
-      }}
-
-      if (hasKey('cloze_default') && (cur.cloze_default === 'hidden' || cur.cloze_default === 'revealed')) {{
-        const baseCloze = base.cloze_default === 'revealed' ? 'revealed' : 'hidden';
-        if (cur.cloze_default !== baseCloze) {{
-          lines.push(`- 默认挖空显示：${{cur.cloze_default === 'revealed' ? '默认展开' : '默认遮挡'}}（cloze_default: "${{cur.cloze_default}}"）`);
-          patch.cloze_default = cur.cloze_default;
-        }}
-      }}
-
-      if (!lines.length) {{
-        return {{ lines: [], patch: {{}}, sectionLines: [] }};
-      }}
-      return {{
-        lines,
-        patch,
-        sectionLines: [
-          '【偏好设置变更（供下次生成默认沿用）】',
-          ...lines,
-          `下次 JSON 建议 preferences：${{JSON.stringify(patch)}}`,
-        ],
-      }};
-    }};
-    function normalizeAnswerMode(mode, fallback) {{
-      if (mode === 'image' || mode === 'latex' || mode === 'typst') return mode;
-      return fallback === 'latex' ? 'latex' : 'typst';
-    }}
-    function getMathInputPlaceholder(mode) {{
-      if (mode === 'latex') {{
-        return '在这里写下作答与步骤（自动本地保存；支持 $$...$$、$...$、\\\\[...\\\\]、\\\\(...\\\\) 或直接输入纯 LaTeX 数学表达式）…';
-      }}
-      return '在这里写下作答与步骤（自动本地保存；输入 $$...$$ 或 $...$ 可直接写 Typst 公式并在下方实时预览）…';
-    }}
-    function getExerciseFeedbackSyntaxNote(modesUsed) {{
-      const hasTypst = Array.isArray(modesUsed) && modesUsed.includes('typst');
-      const hasLatex = Array.isArray(modesUsed) && modesUsed.includes('latex');
-      if (hasTypst && hasLatex) return '（公式含 Typst 与 LaTeX，详见各题标注）';
-      if (hasLatex) return '（公式采用 LaTeX 语法）';
-      return '（公式采用 Typst 语法）';
-    }}
-    function renderTypstSegment(code, displayMode) {{
-      const trimmed = code.trim();
-      if (!trimmed) {{
-        return '<span class="typst-empty">（在 $$...$$ 内输入 Typst 公式，此处将实时渲染）</span>';
-      }}
-      if (typeof window.typst2tex === 'function' && typeof window.katex === 'object' && typeof window.katex.renderToString === 'function') {{
-        try {{
-          const tex = window.typst2tex(trimmed);
-          const rendered = window.katex.renderToString(tex, {{ displayMode, throwOnError: false }});
-          return displayMode ? `<div class="typst-block">${{rendered}}</div>` : `<span class="typst-inline">${{rendered}}</span>`;
-        }} catch (_e) {{
-          return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
-        }}
-      }}
-      return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
-    }}
-    function renderLatexSegment(code, displayMode) {{
-      const trimmed = code.trim();
-      if (!trimmed) {{
-        return '<span class="typst-empty">（在 $$...$$ / $...$ / \\\\[...\\\\] / \\\\(...\\\\) 内输入 LaTeX 公式，此处将实时渲染）</span>';
-      }}
-      if (typeof window.katex === 'object' && typeof window.katex.renderToString === 'function') {{
-        try {{
-          const rendered = window.katex.renderToString(trimmed, {{ displayMode, throwOnError: false }});
-          return displayMode ? `<div class="typst-block">${{rendered}}</div>` : `<span class="typst-inline">${{rendered}}</span>`;
-        }} catch (_e) {{
-          return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
-        }}
-      }}
-      return `<code class="typst-fallback">${{escapeHtml(trimmed)}}</code>`;
-    }}
-    function looksLikePureLatexMath(text) {{
-      const trimmed = (text || '').trim();
-      if (!trimmed) return false;
-      if (trimmed.includes('\\\\begin{{')) return true;
-      const stripped = trimmed.replace(/\\\\(?:text|mathrm|operatorname)\\s*\\{{[^{{}}]*\\}}/g, '');
-      if (/[\\u4e00-\\u9fff]/.test(stripped)) return false;
-      if (/\\\\[a-zA-Z]+/.test(trimmed)) return true;
-      return /[_^]/.test(stripped) || (/[=<>]/.test(stripped) && /[A-Za-z0-9]/.test(stripped));
-    }}
-    function renderFormulaPreview(ta, modeOverride) {{
-      const wrap = ta.closest('.scratch-wrap');
-      if (!wrap) return;
-      const preview = wrap.querySelector('.scratch-preview');
-      const body = wrap.querySelector('.scratch-preview-body');
-      const label = wrap.querySelector('.scratch-preview-label');
-      if (!preview || !body) return;
-      const card = ta.closest('.exercise-card');
-      const rawMode = modeOverride || (card && card.dataset ? card.dataset.answerMode : '');
-      const activeMode = rawMode === 'latex' ? 'latex' : (rawMode === 'typst' ? 'typst' : getPreferredMathMode());
-      if (label) label.textContent = activeMode === 'latex' ? 'LaTeX 公式预览' : 'Typst 公式预览';
-
-      const val = (ta.value || '').replace(/\\r\\n/g, '\\n');
-      if (activeMode === 'latex') {{
-        if (!val.trim()) {{
-          preview.hidden = true;
-          body.innerHTML = '';
-          return;
-        }}
-        const hasDelim = val.includes('$') || val.includes('\\\\[') || val.includes('\\\\(');
-        if (hasDelim) {{
-          preview.hidden = false;
-          const tokenRe = /([$][$][\\s\\S]*?[$][$]|\\\\\\[[\\s\\S]*?\\\\\\]|[$][^$\\n]+?[$]|\\\\\\([\\s\\S]*?\\\\\\))/g;
-          let lastIndex = 0;
-          let hasFormula = false;
-          const chunks = [];
-          let m;
-          while ((m = tokenRe.exec(val)) !== null) {{
-            if (m.index > lastIndex) {{
-              chunks.push(escapeHtml(val.slice(lastIndex, m.index)).replace(/\\n/g, '<br>'));
-            }}
-            const tok = m[0];
-            hasFormula = true;
-            if (tok.startsWith('$$') || tok.startsWith('\\\\[')) {{
-              chunks.push(renderLatexSegment(tok.slice(2, -2), true));
-            }} else if (tok.startsWith('\\\\(')) {{
-              chunks.push(renderLatexSegment(tok.slice(2, -2), false));
-            }} else {{
-              chunks.push(renderLatexSegment(tok.slice(1, -1), false));
-            }}
-            lastIndex = tokenRe.lastIndex;
-          }}
-          if (lastIndex < val.length) {{
-            chunks.push(escapeHtml(val.slice(lastIndex)).replace(/\\n/g, '<br>'));
-          }}
-          if (!hasFormula) {{
-            chunks.push('<div class="typst-empty">（请补全配对的 $$...$$、$...$、\\\\[...\\\\] 或 \\\\(...\\\\) 以渲染 LaTeX 公式）</div>');
-          }}
-          body.innerHTML = chunks.join('');
-          return;
-        }}
-        if (val.includes('\\\\begin{{')) {{
-          preview.hidden = false;
-          body.innerHTML = renderLatexSegment(val.trim(), true);
-          return;
-        }}
-        const lines = val.split('\\n');
-        const hasMathLine = lines.some(ln => looksLikePureLatexMath(ln));
-        if (!hasMathLine) {{
-          preview.hidden = true;
-          body.innerHTML = '';
-          return;
-        }}
-        preview.hidden = false;
-        body.innerHTML = lines.map(ln => {{
-          const trimmed = ln.trim();
-          if (!trimmed) return '<br>';
-          return looksLikePureLatexMath(trimmed)
-            ? renderLatexSegment(trimmed, true)
-            : `<div>${{escapeHtml(ln)}}</div>`;
-        }}).join('');
-        return;
-      }}
-
-      if (!val.includes('$')) {{
-        preview.hidden = true;
-        body.innerHTML = '';
-        return;
-      }}
-      preview.hidden = false;
-      const tokenRe = /([$][$][\\s\\S]*?[$][$]|[$][^$\\n]+?[$])/g;
-      let lastIndex = 0;
-      let hasFormula = false;
-      const chunks = [];
-      let m;
-      while ((m = tokenRe.exec(val)) !== null) {{
-        if (m.index > lastIndex) {{
-          chunks.push(escapeHtml(val.slice(lastIndex, m.index)).replace(/\\n/g, '<br>'));
-        }}
-        const tok = m[0];
-        hasFormula = true;
-        if (tok.startsWith('$$')) {{
-          chunks.push(renderTypstSegment(tok.slice(2, -2), true));
-        }} else {{
-          chunks.push(renderTypstSegment(tok.slice(1, -1), false));
-        }}
-        lastIndex = tokenRe.lastIndex;
-      }}
-      if (lastIndex < val.length) {{
-        chunks.push(escapeHtml(val.slice(lastIndex)).replace(/\\n/g, '<br>'));
-      }}
-      if (!hasFormula) {{
-        chunks.push('<div class="typst-empty">（请补全配对的 $$...$$ 或 $...$ 以渲染 Typst 公式）</div>');
-      }}
-      body.innerHTML = chunks.join('');
-    }}
-    function renderTypstPreview(ta) {{
-      renderFormulaPreview(ta);
-    }}
-    function refreshAllTypstPreviews() {{
-      document.querySelectorAll('.scratch-input').forEach(ta => renderFormulaPreview(ta));
-    }}
-    const SWIPE_KATEX_OPTIONS = {{
-      delimiters: [
-        {{ left: '$$', right: '$$', display: true }},
-        {{ left: '$', right: '$', display: false }}
-      ],
-      throwOnError: false,
-      strict: errorCode => (errorCode === 'htmlExtension' ? 'ignore' : 'warn'),
-      trust: ctx => Boolean(
-        ctx &&
-        ctx.command === '\\\\htmlClass' &&
-        (ctx.class === 'cloze-chip cloze-math' || ctx.class === 'cloze-inner')
-      ),
-      macros: {{
-        '\\\\swipeCloze': '\\\\htmlClass{{cloze-chip cloze-math}}{{\\\\htmlClass{{cloze-inner}}{{#1}}}}'
-      }}
-    }};
-    function hydrateMathClozes(root) {{
-      const scope = root && root.querySelectorAll ? root : document;
-      scope.querySelectorAll('.katex-html .cloze-chip.cloze-math').forEach(chip => {{
-        if (!chip.hasAttribute('data-revealed')) chip.dataset.revealed = 'false';
-        chip.setAttribute('role', 'button');
-        chip.setAttribute('tabindex', '0');
-        chip.setAttribute('aria-label', '点击揭晓挖空内容');
-        chip.setAttribute('title', '点击揭晓（或按空格）');
-      }});
-    }}
-    window.renderSwipeMath = function(el) {{
-      const target = el || document.body;
-      if (typeof renderMathInElement === 'function') {{
-        renderMathInElement(target, SWIPE_KATEX_OPTIONS);
-      }}
-      hydrateMathClozes(target);
-    }};
-    document.addEventListener('DOMContentLoaded', () => {{
-      applySwipeTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-      document.querySelectorAll('[data-theme-toggle]').forEach(btn => {{
-        btn.addEventListener('click', () => window.toggleSwipeTheme());
-      }});
-      const activePalette = window.getSwipePalette();
-      if (document.documentElement && document.documentElement.dataset) {{
-        document.documentElement.dataset.palette = activePalette;
-      }}
-      syncSwipePaletteButtons(activePalette);
-      const paletteControls = [...document.querySelectorAll('[data-palette-control]')];
-      function closePalettePopovers(returnFocusFrom) {{
-        paletteControls.forEach(ctrl => {{
-          const pop = ctrl.querySelector('[data-palette-popover]');
-          const toggle = ctrl.querySelector('[data-palette-toggle]');
-          if (pop && !pop.hidden) {{
-            pop.hidden = true;
-            pop.classList.remove('align-left');
-            if (toggle) {{
-              toggle.setAttribute('aria-expanded', 'false');
-              if (returnFocusFrom && ctrl === returnFocusFrom) toggle.focus();
-            }}
-          }}
-        }});
-      }}
-      paletteControls.forEach(ctrl => {{
-        const toggle = ctrl.querySelector('[data-palette-toggle]');
-        const pop = ctrl.querySelector('[data-palette-popover]');
-        if (!toggle || !pop) return;
-        toggle.addEventListener('click', ev => {{
-          ev.stopPropagation();
-          const willOpen = pop.hidden;
-          closePalettePopovers(null);
-          if (willOpen) {{
-            pop.hidden = false;
-            toggle.setAttribute('aria-expanded', 'true');
-            const rect = pop.getBoundingClientRect();
-            if (rect && rect.left < 8) pop.classList.add('align-left');
-          }}
-        }});
-        ctrl.querySelectorAll('[data-palette-option]').forEach(opt => {{
-          opt.addEventListener('click', ev => {{
-            ev.stopPropagation();
-            window.applySwipePalette(opt.dataset.paletteOption);
-            closePalettePopovers(ctrl);
-          }});
-        }});
-      }});
-      document.addEventListener('click', ev => {{
-        if (!paletteControls.length) return;
-        const target = ev.target && ev.target.closest ? ev.target.closest('[data-palette-control]') : null;
-        if (!target) closePalettePopovers(null);
-      }});
-      document.addEventListener('keydown', ev => {{
-        if (ev.key !== 'Escape' || !paletteControls.length) return;
-        const openCtrl = paletteControls.find(ctrl => {{
-          const pop = ctrl.querySelector('[data-palette-popover]');
-          return pop && !pop.hidden;
-        }});
-        if (openCtrl) closePalettePopovers(openCtrl);
-      }});
-      const aboutModal = document.getElementById('about-modal');
-      const aboutBackdrop = document.getElementById('about-modal-backdrop');
-      const aboutCopyEnvBtn = document.getElementById('about-copy-env-btn');
-      const aboutCopyIssueBtn = document.getElementById('about-copy-issue-prompt-btn');
-      const aboutIssuePreview = document.getElementById('about-issue-preview');
-      const aboutIssueTextarea = document.getElementById('about-issue-prompt-textarea');
-      const aboutRecopyIssueBtn = document.getElementById('about-recopy-issue-prompt-btn');
-      let aboutLastTrigger = null;
-      function buildAboutEnvReport() {{
-        const meta = window.SWIPE_META || {{}};
-        const rootEl = document.documentElement;
-        const theme = rootEl && rootEl.dataset && rootEl.dataset.theme === 'dark' ? 'dark' : 'light';
-        const palette = typeof window.getSwipePalette === 'function' ? window.getSwipePalette() : 'forest';
-        const vw = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
-        const vh = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
-        const lang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language : 'unknown';
-        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent.slice(0, 180) : 'unknown';
-        const proto = (typeof location !== 'undefined' && location.protocol) ? location.protocol : 'unknown';
-        return [
-          `Swipe-Review: v${{meta.version || ''}}`,
-          `页面类型: ${{meta.docKindLabel || meta.docKind || 'unknown'}}`,
-          `主题与配色: ${{theme}} / ${{palette}}`,
-          `窗口尺寸: ${{vw}}×${{vh}}`,
-          `打开方式: ${{proto}}`,
-          `语言: ${{lang}}`,
-          `浏览器: ${{ua}}`,
-        ].join('\\n');
-      }}
-      window.buildSwipeIssuePrompt = function() {{
-        const meta = window.SWIPE_META || {{}};
-        const repoUrl = meta.repoUrl || 'https://github.com/MinzeKoi/Swipe-Review';
-        const cardCtx = (typeof window.getSwipeCurrentCardContext === 'function')
-          ? window.getSwipeCurrentCardContext()
-          : null;
-        const ctxLines = [
-          `- 仓库地址：${{repoUrl}}`,
-          `- Skill 版本：v${{meta.version || ''}}`,
-          `- 页面类型：${{meta.docKindLabel || meta.docKind || 'unknown'}}`,
-        ];
-        if (cardCtx && (cardCtx.title || cardCtx.index)) {{
-          const pos = cardCtx.total ? `第 ${{cardCtx.index}}/${{cardCtx.total}} 张` : `第 ${{cardCtx.index}} 张`;
-          const kindPart = cardCtx.kind ? `（${{cardCtx.kind}}）` : '';
-          ctxLines.push(`- 当前卡片：${{pos}}${{cardCtx.title ? '｜' + cardCtx.title : ''}}${{kindPart}}`);
-        }}
-        const envLines = buildAboutEnvReport().split('\\n').filter(ln => !ln.startsWith('Swipe-Review:') && !ln.startsWith('页面类型:'));
-        envLines.forEach(ln => ctxLines.push(`- ${{ln}}`));
-        return [
-          '【请在此处补充你的 Bug 现象或功能建议（可直接附上报错截图或页面截图）】',
-          '',
-          '',
-          '---',
-          '请根据我上方填写的描述与附图，帮我向 Swipe-Review 仓库创建 GitHub Issue：',
-          `1. 目标仓库：${{repoUrl}}`,
-          '2. 自动判断标签：Bug 选 `bug`，功能建议/优化选 `enhancement`（功能建议标题建议以 `【功能建议】` 开头）。',
-          '3. 整理结构化内容：',
-          '   - 若是 Bug：写明问题描述、复现步骤、预期行为、实际现象与排查上下文；',
-          '   - 若是功能建议：写明背景与动机、建议方案与预期效果。',
-          '4. 核对脱敏：不要包含本地文件路径、个人私有笔记或试卷原文。',
-          `5. 直接使用 GitHub 工具在 ${{repoUrl}} 创建 Issue，并把创建的 Issue 链接发给我。`,
-          '',
-          '【自动附带的上下文信息】',
-          ...ctxLines,
-        ].join('\\n');
-      }};
-      window.isSwipeAboutOpen = function() {{
-        return Boolean(aboutModal && !aboutModal.hidden);
-      }};
-      window.openSwipeAbout = function(triggerEl) {{
-        if (!aboutModal || !aboutBackdrop) return;
-        closePalettePopovers(null);
-        aboutLastTrigger = triggerEl || document.activeElement || null;
-        aboutBackdrop.hidden = false;
-        aboutModal.hidden = false;
-        const closeBtn = aboutModal.querySelector('[data-about-close]');
-        if (closeBtn && typeof closeBtn.focus === 'function') closeBtn.focus();
-      }};
-      window.closeSwipeAbout = function() {{
-        if (!aboutModal || !aboutBackdrop || aboutModal.hidden) return;
-        aboutModal.hidden = true;
-        aboutBackdrop.hidden = true;
-        if (aboutIssuePreview) aboutIssuePreview.hidden = true;
-        const target = aboutLastTrigger;
-        aboutLastTrigger = null;
-        if (target && typeof target.focus === 'function') {{
-          try {{ target.focus(); }} catch (_e) {{}}
-        }}
-      }};
-      document.querySelectorAll('[data-about-open]').forEach(btn => {{
-        if (btn.dataset && btn.dataset.aboutManaged === 'true') return;
-        btn.addEventListener('click', ev => {{
-          ev.stopPropagation();
-          window.openSwipeAbout(btn);
-        }});
-      }});
-      document.querySelectorAll('[data-about-close]').forEach(btn => {{
-        btn.addEventListener('click', ev => {{
-          ev.stopPropagation();
-          window.closeSwipeAbout();
-        }});
-      }});
-      if (aboutBackdrop) {{
-        aboutBackdrop.addEventListener('click', () => window.closeSwipeAbout());
-      }}
-      if (aboutCopyEnvBtn) {{
-        aboutCopyEnvBtn.addEventListener('click', ev => {{
-          ev.stopPropagation();
-          copyText(buildAboutEnvReport(), aboutCopyEnvBtn);
-        }});
-      }}
-      if (aboutCopyIssueBtn) {{
-        aboutCopyIssueBtn.addEventListener('click', ev => {{
-          ev.stopPropagation();
-          const prompt = window.buildSwipeIssuePrompt();
-          if (aboutIssueTextarea) aboutIssueTextarea.value = prompt;
-          if (aboutIssuePreview) {{
-            aboutIssuePreview.hidden = false;
-            if (typeof aboutIssuePreview.scrollIntoView === 'function') {{
-              aboutIssuePreview.scrollIntoView({{ block: 'nearest' }});
-            }}
-          }}
-          copyText(prompt, aboutCopyIssueBtn);
-        }});
-      }}
-      if (aboutRecopyIssueBtn) {{
-        aboutRecopyIssueBtn.addEventListener('click', ev => {{
-          ev.stopPropagation();
-          const text = aboutIssueTextarea ? aboutIssueTextarea.value : window.buildSwipeIssuePrompt();
-          copyText(text, aboutRecopyIssueBtn);
-        }});
-      }}
-      document.addEventListener('keydown', ev => {{
-        if (ev.key === 'Escape' && !ev.defaultPrevented && window.isSwipeAboutOpen()) {{
-          ev.preventDefault();
-          window.closeSwipeAbout();
-        }}
-      }});
-      document.addEventListener('click', ev => {{
-        const chip = ev.target && ev.target.closest ? ev.target.closest('.cloze-chip') : null;
-        if (!chip) return;
-        const card = chip.closest('.swipe-card');
-        if (card && card.classList.contains('is-inactive')) return;
-        const next = chip.dataset.revealed === 'true' ? 'false' : 'true';
-        chip.dataset.revealed = next;
-        chip.dispatchEvent(new CustomEvent('clozechange', {{ bubbles: true }}));
-      }});
-      document.addEventListener('keydown', ev => {{
-        if (ev.key !== 'Enter' && ev.key !== ' ') return;
-        const chip = ev.target && ev.target.closest ? ev.target.closest('.cloze-chip') : null;
-        if (!chip || document.activeElement !== chip) return;
-        ev.preventDefault();
-        chip.click();
-      }});
-      window.renderSwipeMath(document.body);
-      refreshAllTypstPreviews();
-    }});
-    {page_script}
-  </script>
+{core_script}  </script>
 </body>
 </html>
 """
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Render Swipe-Review JSON to interactive HTML")
     parser.add_argument("source", nargs="?", type=Path, help="Input JSON file")
     parser.add_argument("output", nargs="?", type=Path, help="Output HTML file")
@@ -4102,7 +2498,16 @@ def main() -> None:
     parser.add_argument("--schema", choices=["knowledge", "plan", "day", "errors"], help="Print sample JSON schema and exit")
     parser.add_argument("--no-lint", action="store_true", help="Skip post-render static lint checks")
     parser.add_argument("--auto-fix", action="store_true", help="Auto-fix safe cloze/math issues before rendering")
-    args = parser.parse_args()
+    parser.add_argument("--write-fix", action="store_true", help="Write auto-fixed JSON back to source file")
+    parser.add_argument("--strict", action="store_true", help="Treat lint warnings as errors (exit code 1)")
+    parser.add_argument("--no-katex", action="store_true", help="Skip optional Node/KaTeX dry-run lint check")
+    parser.add_argument(
+        "--inline-katex",
+        type=Path,
+        default=None,
+        help="Path to local KaTeX dist directory to inline CSS/JS/fonts for 100%% offline HTML",
+    )
+    args = parser.parse_args(argv)
 
     if args.schema:
         print(json.dumps(SCHEMAS[args.schema], ensure_ascii=False, indent=2))
@@ -4111,41 +2516,33 @@ def main() -> None:
     if not args.source or not args.output:
         parser.error("source and output are required unless --schema is used")
 
-    data = json.loads(args.source.read_text(encoding="utf-8"))
-    kind = args.kind or data.get("kind")
-    if not kind:
-        raise SystemExit("Document kind missing: supply --kind or top-level 'kind' field in JSON")
+    def _render(
+        data: dict[str, Any],
+        effective_kind: str,
+        inline_katex_dir: Path | None = None,
+    ) -> tuple[str, str]:
+        katex_dir = inline_katex_dir if inline_katex_dir is not None else args.inline_katex
+        if effective_kind == "day" and args.layout == "swipe":
+            import render_swipe_day  # noqa: E402
 
-    script_dir = str(Path(__file__).resolve().parent)
-    if script_dir not in sys.path:
-        sys.path.insert(0, script_dir)
-    import lint_study  # noqa: E402
+            sig = inspect.signature(render_swipe_day.render_day_swipe_html)
+            if katex_dir is not None and "inline_katex_dir" in sig.parameters:
+                return render_swipe_day.render_day_swipe_html(data, inline_katex_dir=katex_dir), "day · swipe-review deck"
+            return render_swipe_day.render_day_swipe_html(data), "day · swipe-review deck"
+        return build_html(effective_kind, data, inline_katex_dir=katex_dir), effective_kind
 
-    if args.auto_fix:
-        data, fixes = lint_study.fix_json_data(data)
-        for fx in fixes:
-            print(f"[auto-fix] {fx}", file=sys.stderr)
-
-    json_issues = [] if args.no_lint else lint_study.lint_json_data(data, kind=kind)
-    if kind == "day" and args.layout == "swipe":
-        import render_swipe_day  # noqa: E402
-
-        rendered = render_swipe_day.render_day_swipe_html(data)
-        label = "day · swipe-review deck"
-    else:
-        rendered = build_html(kind, data)
-        label = kind
-
-    html_issues = [] if args.no_lint else lint_study.lint_html(rendered)
-    all_issues = json_issues + html_issues
-    if all_issues:
-        print(lint_study.format_issues(all_issues, str(args.source)), file=sys.stderr)
-        if any(i.severity == "error" for i in all_issues):
-            raise SystemExit(1)
-
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(rendered, encoding="utf-8")
-    print(f"Rendered {args.output} ({label})")
+    run_render_pipeline(
+        args.source,
+        args.output,
+        render_fn=_render,
+        kind=args.kind,
+        no_lint=args.no_lint,
+        auto_fix=args.auto_fix,
+        write_fix=args.write_fix,
+        strict=args.strict,
+        no_katex=args.no_katex,
+        inline_katex_dir=args.inline_katex,
+    )
 
 
 if __name__ == "__main__":
