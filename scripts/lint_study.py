@@ -1326,7 +1326,7 @@ def _check_svg_text_bounds(
 
             _walk_svg(root, _IDENTITY_MAT, 12.0, "start", "auto")
         else:
-            # Graceful regex fallback for non-XML SVG fragments
+            # Graceful regex fallback for non-XML SVG fragments (still tracks <g transform="..."> stack)
             for tag_m in re.finditer(r"<[A-Za-z][A-Za-z0-9:_-]*\b([^>]*)>", svg_raw):
                 t_attrs = {
                     m.group(1).lower(): (m.group(2) if m.group(2) is not None else m.group(3))
@@ -1336,38 +1336,76 @@ def _check_svg_text_bounds(
 
             if vb_tuple is not None:
                 vx, vy, vw, vh = vb_tuple
-                for txt_match in SVG_TEXT_TAG_RE.finditer(body):
-                    t_attrs = {
-                        m.group(1).lower(): (m.group(2) if m.group(2) is not None else m.group(3))
-                        for m in ATTR_RE.finditer(txt_match.group(1))
-                    }
-                    tx = _parse_svg_number(t_attrs.get("x"))
-                    ty = _parse_svg_number(t_attrs.get("y"))
-                    if tx is None or ty is None:
-                        continue
-                    style_map = _parse_style_map(t_attrs.get("style"))
-                    fs = _parse_font_size(style_map.get("font-size") or t_attrs.get("font-size"), 12.0)
-                    anchor = (style_map.get("text-anchor") or t_attrs.get("text-anchor") or "start").strip().lower()
-                    baseline = (style_map.get("dominant-baseline") or t_attrs.get("dominant-baseline") or "auto").strip().lower()
-                    mat = _parse_svg_transform(t_attrs.get("transform"))
-                    txt_content = html.unescape(re.sub(r"<[^>]+>", "", txt_match.group(2))).strip()
-                    _emit_svg_text_bounds_issue(
-                        txt_content=txt_content,
-                        snippet_fallback=txt_match.group(0),
-                        tx=tx,
-                        ty=ty,
-                        font_size=fs,
-                        text_anchor=anchor,
-                        dominant_baseline=baseline,
-                        mat=mat,
-                        vb_x=vx,
-                        vb_y=vy,
-                        vb_w=vw,
-                        vb_h=vh,
-                        location=location,
-                        issues=issues,
-                        overflow_severity=overflow_severity,
-                    )
+                root_attrs = {
+                    m.group(1).lower(): (m.group(2) if m.group(2) is not None else m.group(3))
+                    for m in ATTR_RE.finditer(attrs_raw)
+                }
+                root_mat = _parse_svg_transform(root_attrs.get("transform"))
+                g_stack: list[tuple[tuple[float, float, float, float, float, float], float, str, str]] = [
+                    (root_mat, 12.0, "start", "auto")
+                ]
+                token_re = re.compile(
+                    r"<text\b([^>]*)>([\s\S]*?)</text>|"
+                    r"<g\b([^>]*?)(/?)>|"
+                    r"</g\s*>",
+                    re.IGNORECASE,
+                )
+                for tok in token_re.finditer(body):
+                    if tok.group(1) is not None:
+                        cur_mat, cur_fs, cur_anchor, cur_base = g_stack[-1]
+                        t_attrs = {
+                            m.group(1).lower(): (m.group(2) if m.group(2) is not None else m.group(3))
+                            for m in ATTR_RE.finditer(tok.group(1))
+                        }
+                        tx = _parse_svg_number(t_attrs.get("x"))
+                        ty = _parse_svg_number(t_attrs.get("y"))
+                        if tx is None and ty is None:
+                            continue
+                        style_map = _parse_style_map(t_attrs.get("style"))
+                        fs = _parse_font_size(style_map.get("font-size") or t_attrs.get("font-size"), cur_fs)
+                        anchor = (style_map.get("text-anchor") or t_attrs.get("text-anchor") or cur_anchor).strip().lower()
+                        baseline = (
+                            style_map.get("dominant-baseline") or t_attrs.get("dominant-baseline") or cur_base
+                        ).strip().lower()
+                        mat = _mat_mul(cur_mat, _parse_svg_transform(t_attrs.get("transform")))
+                        txt_content = html.unescape(re.sub(r"<[^>]+>", "", tok.group(2))).strip()
+                        _emit_svg_text_bounds_issue(
+                            txt_content=txt_content,
+                            snippet_fallback=tok.group(0),
+                            tx=tx if tx is not None else 0.0,
+                            ty=ty if ty is not None else 0.0,
+                            font_size=fs,
+                            text_anchor=anchor,
+                            dominant_baseline=baseline,
+                            mat=mat,
+                            vb_x=vx,
+                            vb_y=vy,
+                            vb_w=vw,
+                            vb_h=vh,
+                            location=location,
+                            issues=issues,
+                            overflow_severity=overflow_severity,
+                        )
+                    elif tok.group(3) is not None:
+                        if tok.group(4) == "/":
+                            continue
+                        parent_mat, parent_fs, parent_anchor, parent_base = g_stack[-1]
+                        g_attrs = {
+                            m.group(1).lower(): (m.group(2) if m.group(2) is not None else m.group(3))
+                            for m in ATTR_RE.finditer(tok.group(3))
+                        }
+                        g_style = _parse_style_map(g_attrs.get("style"))
+                        g_mat = _mat_mul(parent_mat, _parse_svg_transform(g_attrs.get("transform")))
+                        g_fs = _parse_font_size(g_style.get("font-size") or g_attrs.get("font-size"), parent_fs)
+                        g_anchor = (
+                            g_style.get("text-anchor") or g_attrs.get("text-anchor") or parent_anchor
+                        ).strip().lower()
+                        g_base = (
+                            g_style.get("dominant-baseline") or g_attrs.get("dominant-baseline") or parent_base
+                        ).strip().lower()
+                        g_stack.append((g_mat, g_fs, g_anchor, g_base))
+                    elif len(g_stack) > 1:
+                        g_stack.pop()
 
         if hardcoded_colors:
             issues.append(
@@ -1384,13 +1422,232 @@ def _check_svg_text_bounds(
             )
 
 
+_JS_REGEX_PREFIX_KEYWORDS = frozenset({
+    "return", "throw", "case", "delete", "void", "typeof", "yield",
+    "await", "in", "instanceof", "new", "of", "else", "do",
+})
+_JS_BRACKET_PAIRS = {"(": ")", "{": "}", "[": "]"}
+_JS_CLOSE_TO_OPEN = {v: k for k, v in _JS_BRACKET_PAIRS.items()}
+
+
+def _is_js_ident_or_cjk(ch: str) -> bool:
+    return ch.isalnum() or ch in ("_", "$") or _is_cjk_or_fullwidth(ch)
+
+
+def _check_js_syntax_lightweight(code: str) -> list[str]:
+    """Pure-Python lightweight JS precheck for fallback when `node` is unavailable."""
+    errors: list[str] = []
+    n = len(code)
+    i = 0
+    line = 1
+    # Stack items: (open_char_or_backtick, open_line)
+    # Use "`" for template literal body, "${" for template expression braces
+    stack: list[tuple[str, int]] = []
+    mode = "code"  # "code" | "template"
+    last_sig = ""  # "", "ident", "number", "string", "regex", "close", "keyword", "op"
+
+    while i < n:
+        ch = code[i]
+        if mode == "template":
+            if ch == "\\":
+                if i + 1 < n and code[i + 1] == "\n":
+                    line += 1
+                i += 2
+                continue
+            if ch == "\n":
+                line += 1
+                i += 1
+                continue
+            if ch == "`":
+                if stack and stack[-1][0] == "`":
+                    stack.pop()
+                mode = "code"
+                last_sig = "string"
+                i += 1
+                continue
+            if ch == "$" and i + 1 < n and code[i + 1] == "{":
+                stack.append(("${", line))
+                mode = "code"
+                last_sig = "op"
+                i += 2
+                continue
+            i += 1
+            continue
+
+        # mode == "code"
+        if ch == "\n":
+            line += 1
+            i += 1
+            continue
+        if ch in " \t\r\f\v":
+            i += 1
+            continue
+
+        # Comments
+        if ch == "/" and i + 1 < n and code[i + 1] == "/":
+            i += 2
+            while i < n and code[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and code[i + 1] == "*":
+            start_line = line
+            i += 2
+            closed = False
+            while i < n:
+                if code[i] == "\n":
+                    line += 1
+                if code[i] == "*" and i + 1 < n and code[i + 1] == "/":
+                    i += 2
+                    closed = True
+                    break
+                i += 1
+            if not closed:
+                errors.append(f"第 {start_line} 行存在未闭合的多行注释 `/* ... */`")
+                break
+            continue
+
+        # Single / double quoted strings
+        if ch in ("'", '"'):
+            quote = ch
+            start_line = line
+            i += 1
+            closed = False
+            while i < n:
+                sc = code[i]
+                if sc == "\\":
+                    if i + 1 < n and code[i + 1] == "\n":
+                        line += 1
+                    i += 2
+                    continue
+                if sc == "\n":
+                    errors.append(f"第 {start_line} 行存在未闭合的引号 {quote}")
+                    line += 1
+                    i += 1
+                    closed = True
+                    break
+                if sc == quote:
+                    closed = True
+                    i += 1
+                    # Detect accidental same-quote nesting like 'S'系静止' or 'it's'
+                    if i < n and _is_js_ident_or_cjk(code[i]):
+                        errors.append(
+                            f"第 {start_line} 行疑为同种引号误嵌套（`{quote}` 后紧跟字符 `{code[i]}`），"
+                            "含撇号或中文文案建议改用模板字符串 `` `...` `` 或转义引号"
+                        )
+                    break
+                i += 1
+            if not closed:
+                errors.append(f"第 {start_line} 行存在未闭合的引号 {quote}")
+                break
+            last_sig = "string"
+            continue
+
+        # Template literal start
+        if ch == "`":
+            stack.append(("`", line))
+            mode = "template"
+            i += 1
+            continue
+
+        # Regex literal heuristic (prevents `/['"()]/g` false positives)
+        if ch == "/" and last_sig in ("", "op", "keyword"):
+            start_line = line
+            i += 1
+            in_class = False
+            closed = False
+            while i < n:
+                rc = code[i]
+                if rc == "\\":
+                    if i + 1 < n and code[i + 1] == "\n":
+                        line += 1
+                    i += 2
+                    continue
+                if rc == "\n":
+                    break
+                if rc == "[":
+                    in_class = True
+                elif rc == "]":
+                    in_class = False
+                elif rc == "/" and not in_class:
+                    closed = True
+                    i += 1
+                    while i < n and code[i].isalpha():
+                        i += 1
+                    break
+                i += 1
+            if closed:
+                last_sig = "regex"
+                continue
+            errors.append(f"第 {start_line} 行存在未闭合的正则字面量 `/`")
+            continue
+
+        # Brackets
+        if ch in _JS_BRACKET_PAIRS:
+            stack.append((ch, line))
+            last_sig = "op"
+            i += 1
+            continue
+        if ch in _JS_CLOSE_TO_OPEN:
+            expected_open = _JS_CLOSE_TO_OPEN[ch]
+            if not stack:
+                errors.append(f"第 {line} 行出现多余的闭合括号 `{ch}`")
+            elif ch == "}" and stack[-1][0] == "${":
+                stack.pop()
+                mode = "template"
+                i += 1
+                continue
+            elif stack[-1][0] == expected_open:
+                stack.pop()
+            else:
+                top_ch, top_line = stack.pop()
+                errors.append(f"第 {line} 行括号不匹配：预期闭合第 {top_line} 行的 `{top_ch}`，实际遇到 `{ch}`")
+            last_sig = "close"
+            i += 1
+            continue
+
+        # Identifiers / keywords
+        if ch.isalpha() or ch in ("_", "$"):
+            start = i
+            i += 1
+            while i < n and (code[i].isalnum() or code[i] in ("_", "$")):
+                i += 1
+            word = code[start:i]
+            last_sig = "keyword" if word in _JS_REGEX_PREFIX_KEYWORDS else "ident"
+            continue
+
+        # Numbers
+        if ch.isdigit():
+            i += 1
+            while i < n and (code[i].isalnum() or code[i] == "."):
+                i += 1
+            last_sig = "number"
+            continue
+
+        last_sig = "op"
+        i += 1
+
+    while stack:
+        open_ch, open_line = stack.pop()
+        if open_ch == "`":
+            errors.append(f"第 {open_line} 行存在未闭合的模板字符串 `` ` ``")
+        elif open_ch == "${":
+            errors.append(f"第 {open_line} 行存在未闭合的模板插值 `${{`")
+        else:
+            errors.append(f"第 {open_line} 行存在未闭合的括号 `{open_ch}`")
+
+    return errors[:8]
+
+
 def _check_widget_scripts(widget_html: str, location: str, issues: list[LintIssue]) -> None:
     node = shutil.which("node")
     for idx, m in enumerate(SCRIPT_TAG_RE.finditer(widget_html)):
         code = m.group(1)
         scr_loc = f"{location}.script[{idx}]"
         _check_control_escapes(code, scr_loc, issues, rule="widget-script-escape")
-        if node and code.strip():
+        if not code.strip():
+            continue
+        checked_with_node = False
+        if node:
             with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
                 tf.write(code)
                 tf_path = tf.name
@@ -1401,6 +1658,7 @@ def _check_widget_scripts(widget_html: str, location: str, issues: list[LintIssu
                     text=True,
                     timeout=SUBPROCESS_TIMEOUT_SEC,
                 )
+                checked_with_node = True
                 if proc.returncode != 0:
                     err_line = (proc.stderr or proc.stdout).strip().splitlines()[:2]
                     issues.append(
@@ -1413,6 +1671,7 @@ def _check_widget_scripts(widget_html: str, location: str, issues: list[LintIssu
                         )
                     )
             except subprocess.TimeoutExpired:
+                checked_with_node = True
                 issues.append(
                     LintIssue(
                         severity="warning",
@@ -1423,12 +1682,23 @@ def _check_widget_scripts(widget_html: str, location: str, issues: list[LintIssu
                     )
                 )
             except OSError:
-                pass
+                checked_with_node = False
             finally:
                 try:
                     os.unlink(tf_path)
                 except OSError:
                     pass
+        if not checked_with_node:
+            for msg in _check_js_syntax_lightweight(code):
+                issues.append(
+                    LintIssue(
+                        severity="error",
+                        rule="widget-script-syntax",
+                        location=scr_loc,
+                        message=f"交互组件内联 JS 轻量语法预检失败：{msg}",
+                        snippet=_clip(code),
+                    )
+                )
 
 
 def _lint_text_field(text: str, location: str, issues: list[LintIssue], formulas: list[tuple[str, bool, str]]) -> None:
@@ -2642,6 +2912,25 @@ class _StudyHtmlLintParser(HTMLParser):
     def _append_block_marker(self, token: str) -> None:
         if self._block_cloze_stack:
             self._block_cloze_stack[-1][1].append(token)
+
+    def handle_startendtag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        if tag_l == "svg" and self._svg_depth == 0:
+            attrs = {k.lower(): v for k, v in attrs_list}
+            el_id = attrs.get("id") or ""
+            loc = f"html.svg#{el_id}" if el_id else f"html.svg@{self.getpos()[0]}"
+            _check_svg_text_bounds(
+                self.get_starttag_text() or "<svg/>",
+                loc,
+                self.issues,
+                overflow_severity="warning" if "widget-body" in self._active_classes() else "error",
+            )
+            return
+        if self._svg_depth > 0 and self._svg_buf is not None:
+            # Keep self-closing SVG elements valid XML (do NOT emit bogus closing tags like </line>)
+            self._svg_buf.append(self.get_starttag_text() or f"<{tag_l}/>")
+            return
+        super().handle_startendtag(tag, attrs_list)
 
     def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         tag_l = tag.lower()
