@@ -62,7 +62,11 @@ python3 scripts/render_study_html.py path/to/今日课程.json output.html --aut
   - 公式与挖空交叉嵌套（如 `==$...==$`、`$==...$==`、`==$$...==$$`、`$$==...$$==`）与挖空标签内 `$` 撕裂（`--fix` / `--auto-fix` 可自动修复；支持 `--dry-run --diff` 预览差异）
   - 未成对闭合的 `$` / `$$`、丢失反斜杠转义的控制字符（如 `\t`+`ext`、`\f`+`rac`、`\b`+`egin`、`\r`+`ight`、`\v`+`ec`）
   - 数学公式花括号、`\\begin`/`\\end`、`\\left`/`\\right`、`\\frac` 参数完整性与残留 `==...==` / `**` / 原始 LaTeX 命令外露
-  - SVG `<text>` 坐标越界 `viewBox` 错误与安全边距（`< 8px`）警告、内联 SVG 硬编码黑白颜色警告、内联 `<script>` 语法检查、`dialogue` 末尾非空 `cta` 警告、`quick_checks`（单选/多选/填空）答案校验与 `#deck-context-data` JSON 合法性检查
+  - SVG `<text>` 坐标越界 `viewBox` 错误与安全边距（`< 8px`）警告（HTML 阶段已正确处理自闭合 SVG 标签并跟踪 `<g transform="translate(...)">` 等变换栈，避免 `--strict` 误报）、内联 SVG 硬编码黑白颜色警告、内联 `<script>` 语法检查、`dialogue` 末尾非空 `cta` 警告、`quick_checks`（单选/多选/填空）答案校验与 `#deck-context-data` JSON 合法性检查
+  - 当环境未安装 `node` 而跳过 `node --check` 时，会对 `widget` 内联 `<script>` 自动运行纯 Python 轻量语法预检（检查未闭合引号、同种引号误嵌套、模板字符串与 `()` / `{}` / `[]` 括号配对）
+- **生成与交付防踩坑提示**：
+  - 用 Python 脚本生成课程 JSON 时，含 LaTeX 的字符串应使用 `r"..."` 原始字符串并配合 `python3 -W error::SyntaxWarning` 运行，防止丢失反斜杠转义。
+  - 在可用浏览器工具的场景下，交付前对带动画交互实验的 `今日课程.html` 做一次控制台零报错与交互复核（播放/暂停、进度条拖动、切卡停帧与「展开全部」静态帧）。
 
 ## 版本标识与自动检查更新
 
