@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from _helpers import ROOT, SCRIPTS_DIR  # noqa: E402
 from _shared.cli import run_render_pipeline  # noqa: E402
@@ -549,6 +550,168 @@ class TestLintStudy(unittest.TestCase):
             self.assertTrue(out_html.exists())
             repaired_disk = json.loads(fixable_src.read_text(encoding="utf-8"))
             self.assertEqual(repaired_disk["units"][0]["explanation"][0]["board"][0]["content"], "==$x=1$==")
+
+    def test_html_svg_self_closing_tags_with_translate_group_no_false_positive(self) -> None:
+        safe_html = (
+            "<html><body><div class='card'>"
+            "<svg id='anim-safe' viewBox='0 0 400 200'>"
+            "<defs><clipPath id='clip-1'><rect x='10' y='10' width='380' height='180'/></clipPath></defs>"
+            "<line x1='20' y1='100' x2='380' y2='100' stroke='var(--border)'/>"
+            "<g transform='translate(200, 100)'>"
+            "<circle cx='0' cy='0' r='8' fill='var(--accent)'/>"
+            "<text x='0' y='0' text-anchor='middle' fill='var(--text)'>中心标注</text>"
+            "</g></svg></div></body></html>"
+        )
+        safe_issues = lint_study.lint_html(safe_html, check_katex=False)
+        self.assertFalse(
+            any(i.rule in ("svg-text-overflow", "svg-text-margin") for i in safe_issues),
+            safe_issues,
+        )
+
+        overflow_html = (
+            "<html><body><div class='card'>"
+            "<svg id='anim-ovf' viewBox='0 0 400 200'>"
+            "<line x1='20' y1='100' x2='380' y2='100' stroke='var(--border)'/>"
+            "<g transform='translate(395, 100)'>"
+            "<text x='0' y='0' fill='var(--text)'>越界文字</text>"
+            "</g></svg></div></body></html>"
+        )
+        ovf_issues = lint_study.lint_html(overflow_html, check_katex=False)
+        self.assertTrue(
+            any(i.rule == "svg-text-overflow" and i.severity == "error" for i in ovf_issues),
+            ovf_issues,
+        )
+
+        # Self-closing root <svg/> still checks hardcoded colors instead of being a no-op
+        root_self_close = (
+            "<html><body><div class='card'>"
+            "<svg id='dot' viewBox='0 0 20 20' fill='#000000'/>"
+            "</div></body></html>"
+        )
+        root_issues = lint_study.lint_html(root_self_close, check_katex=False)
+        self.assertTrue(
+            any(i.rule == "svg-hardcoded-color" for i in root_issues),
+            root_issues,
+        )
+
+    def test_svg_regex_fallback_respects_g_translate(self) -> None:
+        # Unescaped '&' forces ET.fromstring ParseError -> regex fallback path
+        safe_non_xml = (
+            "<svg viewBox='0 0 400 200'>"
+            "<g transform='translate(200, 100)'>"
+            "<text x='0' y='0' text-anchor='middle' fill='var(--text)'>A & B</text>"
+            "</g></svg>"
+        )
+        safe_issues = lint_study.lint_json_data({"diagram": safe_non_xml}, check_katex=False)
+        self.assertFalse(
+            any(i.rule in ("svg-text-overflow", "svg-text-margin") for i in safe_issues),
+            safe_issues,
+        )
+
+        # Commented <g> and self-closing <g/> must not corrupt transform stack; '>' inside quotes is safe
+        stack_safe_non_xml = (
+            "<svg viewBox='0 0 400 200'>"
+            "<!-- <g transform='translate(500, 0)'> -->"
+            "<g transform='translate(395, 0)'/>"
+            "<g data-expr='1>0' transform='translate(200, 100)'>"
+            "<text x='0' y='0' text-anchor='middle' fill='var(--text)'>A & B</text>"
+            "</g></svg>"
+        )
+        stack_issues = lint_study.lint_json_data({"diagram": stack_safe_non_xml}, check_katex=False)
+        self.assertFalse(
+            any(i.rule in ("svg-text-overflow", "svg-text-margin") for i in stack_issues),
+            stack_issues,
+        )
+
+        ovf_non_xml = (
+            "<svg viewBox='0 0 400 200'>"
+            "<g transform='translate(395, 100)'>"
+            "<text x='0' y='0' fill='var(--text)'>A & B</text>"
+            "</g></svg>"
+        )
+        ovf_issues = lint_study.lint_json_data({"diagram": ovf_non_xml}, check_katex=False)
+        self.assertTrue(
+            any(i.rule == "svg-text-overflow" and i.severity == "error" for i in ovf_issues),
+            ovf_issues,
+        )
+
+        # Text with no x/y attributes inside translated <g> must still be checked (parity with XML path)
+        no_xy_non_xml = (
+            "<svg viewBox='0 0 400 200'>"
+            "<g transform='translate(395, 100)'>"
+            "<text fill='var(--text)'>A & B</text>"
+            "</g></svg>"
+        )
+        no_xy_issues = lint_study.lint_json_data({"diagram": no_xy_non_xml}, check_katex=False)
+        self.assertTrue(
+            any(i.rule == "svg-text-overflow" and i.severity == "error" for i in no_xy_issues),
+            no_xy_issues,
+        )
+
+    def test_widget_script_lightweight_python_precheck_without_node(self) -> None:
+        with mock.patch.object(lint_study.shutil, "which", return_value=None):
+            bad_cases = [
+                ("unclosed quote", "<script>const msg = 'hello\n;</script>"),
+                ("same-quote nesting", "<script>const msg = 'S'系静止';</script>"),
+                ("bracket mismatch", "<script>function f() { return (1 + 2; }</script>"),
+                ("unclosed block comment", "<script>/* oops\nconst x = 1;</script>"),
+                ("unclosed template", "<script>const s = `hello ${1 + 2}</script>"),
+                ("unclosed template expr", "<script>const s = `hello ${1 + 2`;</script>"),
+            ]
+            for label, html_snippet in bad_cases:
+                with self.subTest(case=label):
+                    issues: list[lint_study.LintIssue] = []
+                    lint_study._check_widget_scripts(html_snippet, "$.widgets[0]", issues)
+                    self.assertTrue(
+                        any(i.rule == "widget-script-syntax" and i.severity == "error" for i in issues),
+                        f"{label}: expected widget-script-syntax error, got {issues}",
+                    )
+
+            valid_widget = (
+                "<script>(() => {\n"
+                "  // it's fine in comments\n"
+                "  /* block comment with 'quotes' and (unclosed paren */\n"
+                "  const re = /['\"()]/g;\n"
+                "  let n = 4; const post = n++ / 2; const dec = n-- / 2;\n"
+                "  const obj = { return: 10, in: 20 }; const prop = obj.return / obj.in;\n"
+                "  const hasKey = 'return'in obj && 'x'instanceof String;\n"
+                "  const ratio = (post + dec + prop) / 2;\n"
+                "  const label = `S' 系位置: ${(({ k: 'v' }).k)} ${(ratio * 1.5).toFixed(2)}`;\n"
+                "  if (hasKey) /['\"]/.test(label);\n"
+                "  return re.test(label) ? label : '';\n"
+                "})();</script>"
+            )
+            ok_issues: list[lint_study.LintIssue] = []
+            lint_study._check_widget_scripts(valid_widget, "$.widgets[0]", ok_issues)
+            self.assertFalse(
+                any(i.severity == "error" for i in ok_issues),
+                f"Expected zero errors on valid JS, got {ok_issues}",
+            )
+
+    def test_widget_script_timeout_falls_back_to_lightweight_precheck(self) -> None:
+        with (
+            mock.patch.object(lint_study.shutil, "which", return_value="node"),
+            mock.patch.object(
+                lint_study.subprocess,
+                "run",
+                side_effect=lint_study.subprocess.TimeoutExpired(cmd=["node", "--check"], timeout=15),
+            ),
+        ):
+            issues: list[lint_study.LintIssue] = []
+            lint_study._check_widget_scripts("<script>const msg = 'S'系静止';</script>", "$.widgets[0]", issues)
+            rules = {i.rule for i in issues}
+            self.assertIn("widget-script-timeout", rules)
+            self.assertIn("widget-script-syntax", rules)
+
+    def test_widget_script_node_syntax_error_uses_unified_rule_name(self) -> None:
+        if not lint_study.shutil.which("node"):
+            self.skipTest("node not installed")
+        issues: list[lint_study.LintIssue] = []
+        lint_study._check_widget_scripts("<script>const broken = (1 + 2;</script>", "$.widgets[0]", issues)
+        self.assertTrue(
+            any(i.rule == "widget-script-syntax" and i.severity == "error" for i in issues),
+            issues,
+        )
 
 
 if __name__ == "__main__":
