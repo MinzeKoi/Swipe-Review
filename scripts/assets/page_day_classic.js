@@ -13,7 +13,7 @@
     const progFill = document.getElementById('day-progress-fill');
     if (progText) {
       progText.textContent =
-        `已自评 ${done} / ${total} 题（独立做对 ${c.ok}｜看提示做对 ${c.hint}｜提示后无思路 ${c.stuck}｜做错 ${c.wrong}）`;
+        `已自评 ${done} / ${total} 题（独立做对 ${c.ok}｜看提示做对 ${c.hint}｜提示后无思路 ${c.stuck}｜做错 ${c.wrong}｜另解待核对 ${c.alt}）`;
     }
     if (progFill) progFill.style.width = `${pct}%`;
   }

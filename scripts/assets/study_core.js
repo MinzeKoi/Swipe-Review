@@ -587,6 +587,15 @@
         }
       }
 
+      if (hasKey('idle_remind_exercise_mode') && (cur.idle_remind_exercise_mode === 'same' || cur.idle_remind_exercise_mode === 'extend' || cur.idle_remind_exercise_mode === 'pause')) {
+        const baseExMode = (base.idle_remind_exercise_mode === 'extend' || base.idle_remind_exercise_mode === 'pause') ? base.idle_remind_exercise_mode : 'same';
+        if (cur.idle_remind_exercise_mode !== baseExMode) {
+          const exModeLabels = { same: '同平时', extend: '延长 2 倍', pause: '暂停' };
+          lines.push(`- 做题时走神提醒：${exModeLabels[cur.idle_remind_exercise_mode]}（idle_remind_exercise_mode: "${cur.idle_remind_exercise_mode}"）`);
+          patch.idle_remind_exercise_mode = cur.idle_remind_exercise_mode;
+        }
+      }
+
       if (hasKey('sound_presets') && cur.sound_presets && typeof cur.sound_presets === 'object') {
         const basePresets = base.sound_presets && typeof base.sound_presets === 'object' ? base.sound_presets : {};
         const changedPresets = {};
@@ -775,6 +784,52 @@ __STUDY_FORMULA_JS__
         syncClozeChipAria(chip);
       });
     }
+    const MIN_DISPLAY_MATH_SCALE = 0.68;
+    window.fitDisplayFormulas = function(root) {
+      const scope = root && root.querySelectorAll ? root : document;
+      if (!scope || !scope.querySelectorAll) return;
+      const displays = scope.querySelectorAll('.katex-display');
+      displays.forEach(displayEl => {
+        const katexEl = displayEl.querySelector(':scope > .katex') || displayEl.querySelector('.katex');
+        if (!katexEl) return;
+        const availWidth = displayEl.clientWidth - 4;
+        if (availWidth <= 40) return;
+        katexEl.style.fontSize = '';
+        displayEl.classList.remove('is-math-overflow');
+        delete displayEl.dataset.mathScale;
+        const naturalWidth = katexEl.scrollWidth;
+        if (naturalWidth > availWidth + 1) {
+          const rawRatio = availWidth / naturalWidth;
+          if (rawRatio >= MIN_DISPLAY_MATH_SCALE) {
+            const scale = Math.max(MIN_DISPLAY_MATH_SCALE, Math.min(1, rawRatio * 0.985));
+            katexEl.style.fontSize = `${(scale * 100).toFixed(1)}%`;
+            displayEl.dataset.mathScale = scale.toFixed(2);
+          } else {
+            katexEl.style.fontSize = `${(MIN_DISPLAY_MATH_SCALE * 100).toFixed(1)}%`;
+            displayEl.dataset.mathScale = MIN_DISPLAY_MATH_SCALE.toFixed(2);
+            displayEl.classList.add('is-math-overflow');
+          }
+        }
+      });
+    };
+    let _mathResizeTimer = null;
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', () => {
+        if (_mathResizeTimer !== null) clearTimeout(_mathResizeTimer);
+        _mathResizeTimer = setTimeout(() => {
+          _mathResizeTimer = null;
+          window.fitDisplayFormulas(document);
+        }, 120);
+      });
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('toggle', ev => {
+        const det = ev && ev.target;
+        if (det && det.tagName === 'DETAILS' && det.open) {
+          window.fitDisplayFormulas(det);
+        }
+      }, true);
+    }
     window.renderSwipeMath = function(el) {
       const target = el || document.body;
       if (typeof renderMathInElement === 'function') {
@@ -785,6 +840,10 @@ __STUDY_FORMULA_JS__
         hydrateOfflineSwipeClozes(target);
       }
       hydrateMathClozes(target);
+      window.fitDisplayFormulas(target);
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => window.fitDisplayFormulas(target));
+      }
       try {
         if (typeof CustomEvent === 'function' && typeof document.dispatchEvent === 'function') {
           document.dispatchEvent(new CustomEvent('swipe:mathhydrated', { detail: { target } }));

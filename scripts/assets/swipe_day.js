@@ -138,6 +138,7 @@
   const idleDurationInput = document.getElementById('idle-duration-input');
   const idleDurationValue = document.getElementById('idle-duration-value');
   const idleContinuousSwitch = document.getElementById('idle-continuous-switch');
+  const idleExerciseBtns = settingsPopover ? [...settingsPopover.querySelectorAll('[data-idle-exercise]')] : [];
   const idleReminderToast = document.getElementById('idle-reminder-toast');
   const idleReminderMsg = document.getElementById('idle-reminder-msg');
   const idleResumeBtn = document.getElementById('idle-resume-btn');
@@ -187,6 +188,7 @@
   const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';
   const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';
   const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';
+  const IDLE_REMIND_EXERCISE_MODE_KEY = 'swipe-review:idle-remind-exercise-mode';
   const IDLE_MIN_SEC = 10;
   const IDLE_MAX_SEC = 3600;
   const IDLE_DEFAULT_ACTIVE_SEC = 180;
@@ -209,6 +211,21 @@
     if (sec < 60) return `${sec} 秒`;
     return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
   }
+  function normalizeIdleExerciseMode(raw) {
+    return (raw === 'extend' || raw === 'pause') ? raw : 'same';
+  }
+  function getEffectiveIdleSeconds(ctx) {
+    if (!ctx) return 0;
+    const rawSec = (typeof ctx.idleSeconds === 'number' && Number.isFinite(ctx.idleSeconds))
+      ? ctx.idleSeconds
+      : ((Number(ctx.idleMinutes) || 0) * 60);
+    const baseSec = normalizeIdleSeconds(rawSec);
+    if (baseSec <= 0) return 0;
+    if (!ctx.isOverview && ctx.cardKind === 'exercise' && normalizeIdleExerciseMode(ctx.exerciseMode) === 'extend') {
+      return Math.min(IDLE_MAX_SEC, baseSec * 2);
+    }
+    return baseSec;
+  }
   function shouldPauseIdleReminder(ctx) {
     if (!ctx || ctx.hidden || ctx.timerRunning) return true;
     const sec = (typeof ctx.idleSeconds === 'number' && Number.isFinite(ctx.idleSeconds))
@@ -216,7 +233,8 @@
       : ((Number(ctx.idleMinutes) || 0) * 60);
     if (sec <= 0) return true;
     if (ctx.isOverview) return false;
-    if (ctx.cardKind === 'review' || ctx.cardKind === 'exercise') return true;
+    if (ctx.cardKind === 'review') return true;
+    if (ctx.cardKind === 'exercise' && normalizeIdleExerciseMode(ctx.exerciseMode) === 'pause') return true;
     if (ctx.cardKind === 'quick_check' && !ctx.quizAnswered) return true;
     return false;
   }
@@ -1575,6 +1593,7 @@
     }
     let lastActiveSeconds = idleSeconds > 0 ? idleSeconds : IDLE_DEFAULT_ACTIVE_SEC;
     let continuousRing = Boolean(idleDefaults.idle_remind_continuous);
+    let exerciseMode = normalizeIdleExerciseMode(idleDefaults.idle_remind_exercise_mode);
     try {
       const savedSec = localStorage.getItem(IDLE_REMIND_SEC_KEY);
       if (savedSec !== null && savedSec !== '') {
@@ -1593,6 +1612,8 @@
       const savedCont = localStorage.getItem(IDLE_REMIND_CONTINUOUS_KEY);
       if (savedCont === 'true' || savedCont === '1') continuousRing = true;
       else if (savedCont === 'false' || savedCont === '0') continuousRing = false;
+      const savedExMode = localStorage.getItem(IDLE_REMIND_EXERCISE_MODE_KEY);
+      if (savedExMode === 'same' || savedExMode === 'extend' || savedExMode === 'pause') exerciseMode = savedExMode;
     } catch (_e) {}
     let durationUnit = (lastActiveSeconds > 0 && lastActiveSeconds < 60) || (lastActiveSeconds > 0 && lastActiveSeconds % 60 !== 0) ? 'sec' : 'min';
     let timerId = null;
@@ -1614,6 +1635,7 @@
         timerRunning: Boolean(timerState && timerState.status === 'running'),
         isOverview: Boolean(isOverview),
         cardKind,
+        exerciseMode,
         quizAnswered: Boolean(cardId && (cardId in state.quizAnswers)),
       };
     }
@@ -1650,7 +1672,8 @@
 
     function showToast(ringing = false) {
       if (!idleReminderToast) return;
-      const label = formatIdleDuration(idleSeconds);
+      const effectiveSec = getEffectiveIdleSeconds(getCurrentContext()) || idleSeconds;
+      const label = formatIdleDuration(effectiveSec);
       if (idleReminderMsg) {
         const muteNote = SwipeAudio.isEnabled() ? '' : '（当前已静音）';
         idleReminderMsg.textContent = ringing
@@ -1719,6 +1742,13 @@
         idleContinuousSwitch.setAttribute('aria-checked', continuousRing ? 'true' : 'false');
         if (idleContinuousSwitch.classList) idleContinuousSwitch.classList.toggle('active', continuousRing);
       }
+      if (idleExerciseBtns && idleExerciseBtns.length) {
+        idleExerciseBtns.forEach(btn => {
+          const active = btn.dataset.idleExercise === exerciseMode;
+          if (btn.classList) btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
       syncUnitControls();
       if (statusBtn) {
         const modeNote = continuousRing ? ' · 持续响铃' : '';
@@ -1737,7 +1767,9 @@
     function scheduleTimer() {
       clearTimer();
       if (isPaused()) return;
-      timerId = setTimeout(triggerReminder, idleSeconds * 1000);
+      const waitSec = getEffectiveIdleSeconds(getCurrentContext());
+      if (waitSec <= 0) return;
+      timerId = setTimeout(triggerReminder, waitSec * 1000);
     }
 
     function ringLoopTick() {
@@ -1764,7 +1796,8 @@
       }
       showToast(false);
       if (beepCount < MAX_IDLE_BEEPS) {
-        timerId = setTimeout(triggerReminder, idleSeconds * 1000);
+        const waitSec = getEffectiveIdleSeconds(getCurrentContext());
+        if (waitSec > 0) timerId = setTimeout(triggerReminder, waitSec * 1000);
       }
     }
 
@@ -1836,6 +1869,19 @@
       if (announce) SwipeAudio.play('tap');
     }
 
+    function setExerciseMode(nextVal, announce = false) {
+      exerciseMode = normalizeIdleExerciseMode(nextVal);
+      try {
+        localStorage.setItem(IDLE_REMIND_EXERCISE_MODE_KEY, exerciseMode);
+      } catch (_e) {}
+      clearTimer();
+      hideToast();
+      beepCount = 0;
+      syncUi();
+      syncCardContext();
+      if (announce) SwipeAudio.play('tap');
+    }
+
     function setUnit(nextUnit) {
       durationUnit = nextUnit === 'sec' ? 'sec' : 'min';
       syncUnitControls();
@@ -1897,6 +1943,7 @@
       setMinutes,
       setEnabled,
       setContinuous,
+      setExerciseMode,
       setUnit,
       applyUnitValue,
       dismiss,
@@ -1906,6 +1953,7 @@
       getSeconds: () => idleSeconds,
       getMinutes: () => (idleSeconds % 60 === 0 ? idleSeconds / 60 : Math.round((idleSeconds / 60) * 10000) / 10000),
       isContinuous: () => continuousRing,
+      getExerciseMode: () => exerciseMode,
       isRinging: () => isRinging,
       getUnit: () => durationUnit,
     };
@@ -1956,6 +2004,13 @@
       IdleFocusReminder.setContinuous(!IdleFocusReminder.isContinuous(), true);
     });
   }
+  idleExerciseBtns.forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      lastSfxEvent = ev;
+      IdleFocusReminder.setExerciseMode(btn.dataset.idleExercise, true);
+    });
+  });
   if (idleResumeBtn) {
     idleResumeBtn.addEventListener('click', ev => {
       ev.stopPropagation();
@@ -2256,10 +2311,12 @@
     const cHintEl = document.getElementById('eval-count-hint');
     const cStuckEl = document.getElementById('eval-count-stuck');
     const cWrongEl = document.getElementById('eval-count-wrong');
+    const cAltEl = document.getElementById('eval-count-alt');
     if (cOkEl) cOkEl.textContent = String(evalCounts.ok);
     if (cHintEl) cHintEl.textContent = String(evalCounts.hint);
     if (cStuckEl) cStuckEl.textContent = String(evalCounts.stuck);
     if (cWrongEl) cWrongEl.textContent = String(evalCounts.wrong);
+    if (cAltEl) cAltEl.textContent = String(evalCounts.alt);
 
     cardMeta.forEach(meta => {
       if (!meta.exId || !meta.evalBadge) return;
@@ -2383,6 +2440,9 @@
     } else {
       centerCard(currentIdx, animate);
     }
+    if (typeof window !== 'undefined' && typeof window.fitDisplayFormulas === 'function' && cards[currentIdx]) {
+      window.fitDisplayFormulas(cards[currentIdx]);
+    }
     if (nextIdx !== prevIdx && typeof onIdleUserAction === 'function') onIdleUserAction();
     if (typeof onIdleContextChange === 'function') onIdleContextChange();
   }
@@ -2410,7 +2470,8 @@
       }
     });
     dialogueControllers.forEach(ctrl => { if (ctrl.syncView) ctrl.syncView(); });
-    if (!isOverview) requestAnimationFrame(() => centerCard(currentIdx, false));
+    if (!isOverview) requestAnimationFrame(() => { centerCard(currentIdx, false); if (typeof window !== 'undefined' && typeof window.fitDisplayFormulas === 'function' && cards[currentIdx]) window.fitDisplayFormulas(cards[currentIdx]); });
+    else if (typeof window !== 'undefined' && typeof window.fitDisplayFormulas === 'function') requestAnimationFrame(() => window.fitDisplayFormulas(document));
     if (typeof IdleFocusReminder !== 'undefined' && IdleFocusReminder.syncCardContext) {
       IdleFocusReminder.syncCardContext();
     }
@@ -3395,7 +3456,7 @@
   initSwipeExerciseCards(exCards, state, {
     onEvalChange: (next, ev) => {
       if (next === '独立做对') playSfx('success', ev);
-      else if (next === '看提示做对') playSfx('mid', ev);
+      else if (next === '看提示做对' || next === '与答案解法不一样/不确定对错') playSfx('mid', ev);
       else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);
       else playSfx('tap', ev);
       refreshIndicators();
@@ -3753,6 +3814,7 @@
         idle_remind_sec: IdleFocusReminder.getSeconds(),
         idle_remind_min: IdleFocusReminder.getMinutes(),
         idle_remind_continuous: IdleFocusReminder.isContinuous(),
+        idle_remind_exercise_mode: IdleFocusReminder.getExerciseMode(),
         sound_presets: audioState.presets,
         math_input_mode: preferredMath,
         show_timer: showTimerPref,

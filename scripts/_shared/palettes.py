@@ -414,6 +414,7 @@ SOUND_PRESET_OPTIONS: dict[str, tuple[str, ...]] = {
 IDLE_REMIND_OPTIONS: tuple[int, ...] = (0, 3, 5, 10)
 IDLE_REMIND_MIN_SEC = 10
 IDLE_REMIND_MAX_SEC = 3600
+IDLE_REMIND_EXERCISE_MODES: tuple[str, ...] = ("same", "extend", "pause")
 DEFAULT_PREFERENCES: dict[str, Any] = {
     "theme": None,
     "palette": "forest",
@@ -422,6 +423,7 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
     "idle_remind_min": 0,
     "idle_remind_sec": 0,
     "idle_remind_continuous": False,
+    "idle_remind_exercise_mode": "same",
     "sound_presets": {cat: "default" for cat in SOUND_PRESET_OPTIONS},
     "math_input_mode": "typst",
     "show_timer": True,
@@ -501,6 +503,10 @@ def _normalize_preferences(raw: Any) -> dict[str, Any]:
 
     if "idle_remind_continuous" in raw:
         out["idle_remind_continuous"] = _parse_pref_bool(raw.get("idle_remind_continuous"), out["idle_remind_continuous"])
+
+    ex_mode = raw.get("idle_remind_exercise_mode")
+    if isinstance(ex_mode, str) and ex_mode in IDLE_REMIND_EXERCISE_MODES:
+        out["idle_remind_exercise_mode"] = ex_mode
 
     raw_presets = raw.get("sound_presets")
     if isinstance(raw_presets, dict):

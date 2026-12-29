@@ -692,7 +692,7 @@ console.log('SwipeAudio issue #12 checks passed');
             for part in out.split("@media (prefers-reduced-motion: reduce)")[1:]
         ]
         rm_all = "\n".join(rm_chunks)
-        for sel in (".idle-custom-controls", ".idle-unit-btn", ".sfx-preset-btn", ".sound-style-summary", ".idle-toast-btn", ".idle-reminder-toast.is-ringing"):
+        for sel in (".idle-custom-controls", ".idle-unit-btn", ".idle-exercise-btn", ".sfx-preset-btn", ".sound-style-summary", ".idle-toast-btn", ".idle-reminder-toast.is-ringing"):
             self.assertIn(sel, rm_all, f"Missing reduced-motion transition reset for {sel}")
 
         # Node runtime behavior checks for pure helpers when node is available
@@ -700,10 +700,14 @@ console.log('SwipeAudio issue #12 checks passed');
             fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
             fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
             fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
+            fn_ex_mode = re.search(r"function normalizeIdleExerciseMode\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_eff_sec = re.search(r"function getEffectiveIdleSeconds\(ctx\) \{[\s\S]*?\n  \}", out)
             fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
             self.assertIsNotNone(fn_sec)
             self.assertIsNotNone(fn_min)
             self.assertIsNotNone(fn_fmt)
+            self.assertIsNotNone(fn_ex_mode)
+            self.assertIsNotNone(fn_eff_sec)
             self.assertIsNotNone(fn_pause)
             harness = f"""
 const assert = require('assert');
@@ -712,6 +716,8 @@ const IDLE_MAX_SEC = 3600;
 {fn_sec.group(0)}
 {fn_min.group(0)}
 {fn_fmt.group(0)}
+{fn_ex_mode.group(0)}
+{fn_eff_sec.group(0)}
 {fn_pause.group(0)}
 
 assert.strictEqual(normalizeIdleSeconds('45'), 45);
@@ -733,7 +739,13 @@ assert.strictEqual(shouldPauseIdleReminder({{ idleMinutes: 0, hidden: false, tim
 assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: true, timerRunning: false, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
 assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: true, isOverview: false, cardKind: 'concept', quizAnswered: false }}), true);
 assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'review', quizAnswered: false }}), true);
-assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'exercise', quizAnswered: false }}), true);
+// Exercise card follows explicit exerciseMode: default 'same' is active, 'extend' doubles duration, 'pause' pauses
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'exercise', exerciseMode: 'same', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'exercise', exerciseMode: 'extend', quizAnswered: false }}), false);
+assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'exercise', exerciseMode: 'pause', quizAnswered: false }}), true);
+assert.strictEqual(getEffectiveIdleSeconds({{ idleSeconds: 45, isOverview: false, cardKind: 'exercise', exerciseMode: 'same' }}), 45);
+assert.strictEqual(getEffectiveIdleSeconds({{ idleSeconds: 45, isOverview: false, cardKind: 'exercise', exerciseMode: 'extend' }}), 90);
+assert.strictEqual(getEffectiveIdleSeconds({{ idleSeconds: 2400, isOverview: false, cardKind: 'exercise', exerciseMode: 'extend' }}), 3600);
 assert.strictEqual(shouldPauseIdleReminder({{ idleSeconds: 45, hidden: false, timerRunning: false, isOverview: false, cardKind: 'quick_check', quizAnswered: false }}), true);
 
 // Overview mode ignores single-card kind/quizAnswered, still pauses for off/hidden/timerRunning
@@ -766,6 +778,8 @@ console.log('OK');
         fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
         fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
         fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
+        fn_ex_mode = re.search(r"function normalizeIdleExerciseMode\(raw\) \{[\s\S]*?\n  \}", out)
+        fn_eff_sec = re.search(r"function getEffectiveIdleSeconds\(ctx\) \{[\s\S]*?\n  \}", out)
         fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
         iife_idle = re.search(r"const IdleFocusReminder = \(\(\) => \{[\s\S]*?\n  \}\)\(\);", out)
         fn_overview = re.search(r"function setOverviewMode\(enabled\) \{[\s\S]*?\n  \}", out)
@@ -773,6 +787,8 @@ console.log('OK');
         self.assertIsNotNone(fn_sec)
         self.assertIsNotNone(fn_min)
         self.assertIsNotNone(fn_fmt)
+        self.assertIsNotNone(fn_ex_mode)
+        self.assertIsNotNone(fn_eff_sec)
         self.assertIsNotNone(fn_pause)
         self.assertIsNotNone(iife_idle)
         self.assertIsNotNone(fn_overview)
@@ -788,6 +804,7 @@ const IDLE_REMIND_KEY = 'swipe-review:idle-remind-min';
 const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';
 const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';
 const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';
+const IDLE_REMIND_EXERCISE_MODE_KEY = 'swipe-review:idle-remind-exercise-mode';
 const IDLE_MIN_SEC = 10;
 const IDLE_MAX_SEC = 3600;
 const IDLE_DEFAULT_ACTIVE_SEC = 180;
@@ -857,6 +874,7 @@ const idleDurationSlider = { min: '1', max: '60', step: '1', value: '3' };
 const idleDurationInput = { min: '1', max: '60', step: '1', value: '3' };
 const idleDurationValue = { textContent: '' };
 const idleContinuousSwitch = makeBtn(); idleContinuousSwitch.classList._s = idleContinuousSwitch.classes;
+const idleExerciseBtns = [];
 const idleReminderToast = { hidden: true, classes: new Set(), classList: { toggle(n, f) { if (f) this._s.add(n); else this._s.delete(n); }, remove(n) { this._s.delete(n); } }, contains: () => false };
 idleReminderToast.classList._s = idleReminderToast.classes;
 const idleReminderMsg = { textContent: '' };
@@ -895,6 +913,10 @@ let lastTimerRunningForIdle = false;
             + fn_min.group(0)
             + "\n"
             + fn_fmt.group(0)
+            + "\n"
+            + fn_ex_mode.group(0)
+            + "\n"
+            + fn_eff_sec.group(0)
             + "\n"
             + fn_pause.group(0)
             + "\n"
@@ -952,16 +974,25 @@ dispatch('wheel');
 const newTimerId = scheduled.keys().next().value;
 assert.notStrictEqual(newTimerId, oldTimerId);
 
-// 4. Card transitions (exercise / review / quick_check unanswered vs answered / overview)
+// 4. Card transitions (exercise modes / review / quick_check unanswered vs answered / overview)
 currentIdx = 1; // exercise
 onIdleContextChange();
-assert.strictEqual(scheduled.size, 0, 'exercise card should pause idle reminder');
+assert.strictEqual(scheduled.size, 1, 'exercise card defaults to same idle interval');
+assert.strictEqual(scheduled.values().next().value.ms, 180000);
+
+IdleFocusReminder.setExerciseMode('extend', false);
+assert.strictEqual(scheduled.size, 1, 'extend mode schedules 2x duration on exercise card');
+assert.strictEqual(scheduled.values().next().value.ms, 360000);
+
+IdleFocusReminder.setExerciseMode('pause', false);
+assert.strictEqual(scheduled.size, 0, 'pause mode pauses idle reminder on exercise card');
 
 setOverviewMode(true);
-assert.strictEqual(scheduled.size, 1, 'overview mode should unpause even on exercise card');
+assert.strictEqual(scheduled.size, 1, 'overview mode should unpause even when exercise mode is pause');
 
 setOverviewMode(false);
-assert.strictEqual(scheduled.size, 0, 'leaving overview back to exercise should pause');
+assert.strictEqual(scheduled.size, 0, 'leaving overview back to exercise in pause mode should pause');
+IdleFocusReminder.setExerciseMode('same', false);
 
 currentIdx = 2; // review
 onIdleContextChange();
@@ -1328,7 +1359,7 @@ console.log('OK');
         swipe_out = swipe.render_day_swipe_html(data)
         classic_out = study.build_html("day", data)
 
-        expected = ("独立做对", "看提示做对", "提示后无思路", "做错")
+        expected = ("独立做对", "看提示做对", "提示后无思路", "做错", "与答案解法不一样/不确定对错")
         for label, html_text in (("swipe", swipe_out), ("classic", classic_out)):
             for state_lbl in expected:
                 self.assertIn(f'data-eval="{state_lbl}"', html_text, f"Missing {state_lbl} in {label}")
@@ -1345,6 +1376,7 @@ console.log('OK');
             'id="eval-count-hint"',
             'id="eval-count-stuck"',
             'id="eval-count-wrong"',
+            'id="eval-count-alt"',
             "body.overview-mode .ex-eval-badge[data-state]",
             "else if (next === '提示后无思路' || next === '做错') playSfx('warn', ev);",
             "val === '提示后无思路' || val === '做错' || val === '卡壳/做错'",
@@ -1357,20 +1389,20 @@ console.log('OK');
         node = shutil.which("node")
         if not node:
             self.skipTest("node not installed")
-        fn_wrong = re.search(r"(function isEvalWrong\(val\) \{[\s\S]*?\n  \})", swipe_out)
-        fn_count = re.search(r"(function countEvalStates\(cardsList, evalsMap\) \{[\s\S]*?\n  \})", swipe_out)
-        self.assertIsNotNone(fn_wrong)
-        self.assertIsNotNone(fn_count)
+        fn_eval_block = re.search(r"(const EVAL_ALT_VALUE =[\s\S]*?function countEvalStates\(cardsList, evalsMap\) \{[\s\S]*?\n  \})", swipe_out)
+        self.assertIsNotNone(fn_eval_block)
         harness = f"""
 const assert = require('assert');
-{fn_wrong.group(1)}
-{fn_count.group(1)}
+{fn_eval_block.group(1)}
 
 assert.strictEqual(isEvalWrong('独立做对'), false);
 assert.strictEqual(isEvalWrong('看提示做对'), false);
 assert.strictEqual(isEvalWrong('提示后无思路'), true);
 assert.strictEqual(isEvalWrong('做错'), true);
 assert.strictEqual(isEvalWrong('卡壳/做错'), true); // legacy localStorage compat
+assert.strictEqual(isEvalWrong('与答案解法不一样/不确定对错'), false);
+assert.strictEqual(isEvalAlt('与答案解法不一样/不确定对错'), true);
+assert.strictEqual(formatEvalFeedbackLabel('与答案解法不一样/不确定对错'), '与答案解法不一样 / 不确定对错（待核对）');
 assert.strictEqual(isEvalWrong(''), false);
 
 const cards = [
@@ -1379,14 +1411,16 @@ const cards = [
   {{ dataset: {{ exId: 'Q3' }} }},
   {{ dataset: {{ exId: 'Q4' }} }},
   {{ dataset: {{ exId: 'Q5' }} }},
+  {{ dataset: {{ exId: 'Q6' }} }},
 ];
 const counts = countEvalStates(cards, {{
   Q1: '独立做对',
   Q2: '看提示做对',
   Q3: '提示后无思路',
   Q4: '做错',
+  Q5: '与答案解法不一样/不确定对错',
 }});
-assert.deepStrictEqual(counts, {{ ok: 1, hint: 1, stuck: 1, wrong: 1, pending: 1 }});
+assert.deepStrictEqual(counts, {{ ok: 1, hint: 1, stuck: 1, wrong: 1, alt: 1, pending: 1 }});
 console.log('OK');
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -2463,9 +2497,11 @@ console.log('OK');
             fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
             fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
             fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
+            fn_ex_mode = re.search(r"function normalizeIdleExerciseMode\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_eff_sec = re.search(r"function getEffectiveIdleSeconds\(ctx\) \{[\s\S]*?\n  \}", out)
             fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
             iife_idle = re.search(r"const IdleFocusReminder = \(\(\) => \{[\s\S]*?\n  \}\)\(\);", out)
-            self.assertTrue(all([fn_norm_pal, fn_diff, fn_sec, fn_min, fn_fmt, fn_pause, iife_idle]))
+            self.assertTrue(all([fn_norm_pal, fn_diff, fn_sec, fn_min, fn_fmt, fn_ex_mode, fn_eff_sec, fn_pause, iife_idle]))
 
             harness = "\n".join([
                 "const assert = require('assert');",
@@ -2484,6 +2520,7 @@ console.log('OK');
                 "const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';",
                 "const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';",
                 "const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';",
+                "const IDLE_REMIND_EXERCISE_MODE_KEY = 'swipe-review:idle-remind-exercise-mode';",
                 "const IDLE_MIN_SEC = 10; const IDLE_MAX_SEC = 3600; const IDLE_DEFAULT_ACTIVE_SEC = 180;",
                 "const IDLE_CONTINUOUS_INTERVAL_MS = 2400; const MAX_IDLE_BEEPS = 2;",
                 "let nextTimerId = 1; const scheduled = new Map();",
@@ -2501,6 +2538,7 @@ console.log('OK');
                 "const idleUnitBtns = [];",
                 "const idleDurationSlider = {}; const idleDurationInput = {}; const idleDurationValue = { textContent: '' };",
                 "const idleContinuousSwitch = { attrs: {}, classList: makeCls(), setAttribute(k, v) { this.attrs[k] = v; } };",
+                "const idleExerciseBtns = [];",
                 "const idleReminderToast = { hidden: true, classList: makeCls(), contains: () => false };",
                 "const idleReminderMsg = { textContent: '' };",
                 "const idleResumeBtn = { textContent: '继续学习' };",
@@ -2513,6 +2551,8 @@ console.log('OK');
                 fn_sec.group(0),
                 fn_min.group(0),
                 fn_fmt.group(0),
+                fn_ex_mode.group(0),
+                fn_eff_sec.group(0),
                 fn_pause.group(0),
                 iife_idle.group(0),
                 "IdleFocusReminder.setSeconds(45, false);",
@@ -3225,9 +3265,11 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
             fn_sec = re.search(r"function normalizeIdleSeconds\(raw\) \{[\s\S]*?\n  \}", out)
             fn_min = re.search(r"function normalizeIdleMinutes\(raw\) \{[\s\S]*?\n  \}", out)
             fn_fmt = re.search(r"function formatIdleDuration\(secRaw\) \{[\s\S]*?\n  \}", out)
+            fn_ex_mode = re.search(r"function normalizeIdleExerciseMode\(raw\) \{[\s\S]*?\n  \}", out)
+            fn_eff_sec = re.search(r"function getEffectiveIdleSeconds\(ctx\) \{[\s\S]*?\n  \}", out)
             fn_pause = re.search(r"function shouldPauseIdleReminder\(ctx\) \{[\s\S]*?\n  \}", out)
             iife_idle = re.search(r"const IdleFocusReminder = \(\(\) => \{[\s\S]*?\n  \}\)\(\);", out)
-            self.assertTrue(all([fn_sec, fn_min, fn_fmt, fn_pause, iife_idle]))
+            self.assertTrue(all([fn_sec, fn_min, fn_fmt, fn_ex_mode, fn_eff_sec, fn_pause, iife_idle]))
 
             harness = "\n".join([
                 "const assert = require('assert');",
@@ -3235,6 +3277,7 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
                 "const IDLE_REMIND_SEC_KEY = 'swipe-review:idle-remind-sec';",
                 "const IDLE_REMIND_LAST_SEC_KEY = 'swipe-review:idle-remind-last-sec';",
                 "const IDLE_REMIND_CONTINUOUS_KEY = 'swipe-review:idle-remind-continuous';",
+                "const IDLE_REMIND_EXERCISE_MODE_KEY = 'swipe-review:idle-remind-exercise-mode';",
                 "const IDLE_MIN_SEC = 10; const IDLE_MAX_SEC = 3600; const IDLE_DEFAULT_ACTIVE_SEC = 180;",
                 "const IDLE_CONTINUOUS_INTERVAL_MS = 2400; const MAX_IDLE_BEEPS = 2;",
                 "let nextTimerId = 1; const scheduled = new Map();",
@@ -3249,6 +3292,7 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
                 "const idleUnitBtns = [];",
                 "const idleDurationSlider = {}; const idleDurationInput = {}; const idleDurationValue = { textContent: '' };",
                 "const idleContinuousSwitch = { attrs: {}, classList: makeCls(), setAttribute(k, v) { this.attrs[k] = v; } };",
+                "const idleExerciseBtns = [];",
                 "const idleReminderToast = { hidden: true, classList: makeCls(), contains: () => false };",
                 "const idleReminderMsg = { textContent: '' }; const idleResumeBtn = { textContent: '' };",
                 "const soundToggleBtn = null; const settingsToggleBtn = null;",
@@ -3259,6 +3303,8 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
                 fn_sec.group(0),
                 fn_min.group(0),
                 fn_fmt.group(0),
+                fn_ex_mode.group(0),
+                fn_eff_sec.group(0),
                 fn_pause.group(0),
                 iife_idle.group(0),
                 # Starts OFF (0 seconds)
@@ -3280,6 +3326,105 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
             self.assertIsNotNone(proc)
             self.assertEqual(proc.returncode, 0, f"Idle slider while OFF test failed:\n{proc.stdout}\n{proc.stderr}")
 
+
+    def test_issues_34_35_37_39_enhancements(self) -> None:
+        data = json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        data["preferences"] = {
+            "idle_remind_sec": 60,
+            "idle_remind_exercise_mode": "extend",
+        }
+        swipe_out = swipe.render_day_swipe_html(data)
+        classic_out = study.build_html("day", data)
+        check_inline_js(swipe_out)
+        check_inline_js(classic_out)
+
+        # Issue #34: 5th eval option in UI, CSS, review chips, feedback label
+        alt_label = "与答案解法不一样/不确定对错"
+        for out_html in (swipe_out, classic_out):
+            self.assertIn(f'data-eval="{alt_label}"', out_html)
+            self.assertIn(f'.eval-btn[data-eval="{alt_label}"].active', out_html)
+            self.assertIn("与答案解法不一样 / 不确定对错（待核对）", out_html)
+        self.assertIn('id="eval-count-alt"', swipe_out)
+        self.assertIn(f'.ex-eval-badge[data-state="{alt_label}"]', swipe_out)
+
+        # Issue #35: explicit exercise idle reminder option & preference normalization/linting
+        self.assertIn('id="idle-exercise-group"', swipe_out)
+        self.assertIn('data-idle-exercise="same"', swipe_out)
+        self.assertIn('data-idle-exercise="extend"', swipe_out)
+        self.assertIn('data-idle-exercise="pause"', swipe_out)
+        self.assertEqual(study._normalize_preferences({"idle_remind_exercise_mode": "extend"})["idle_remind_exercise_mode"], "extend")
+        self.assertEqual(study._normalize_preferences({"idle_remind_exercise_mode": "pause"})["idle_remind_exercise_mode"], "pause")
+        self.assertEqual(study._normalize_preferences({"idle_remind_exercise_mode": "invalid"})["idle_remind_exercise_mode"], "same")
+
+        import lint_study as linter
+        ok_issues = linter.lint_json_data(data, kind="day")
+        self.assertFalse(any(i.rule == "preferences-invalid-value" for i in ok_issues))
+        bad_data = json.loads(json.dumps(data))
+        bad_data["preferences"]["idle_remind_exercise_mode"] = "bogus"
+        bad_issues = linter.lint_json_data(bad_data, kind="day")
+        self.assertTrue(any(i.rule == "preferences-invalid-value" and "idle_remind_exercise_mode" in i.location for i in bad_issues))
+
+        # Issue #37: unified photo guidance in "答案在图片上" hint
+        for out_html in (swipe_out, classic_out):
+            self.assertIn("统一拍一张总的照片", out_html)
+
+        # Issue #39: long formula adaptive scaling + inline wrapping CSS + JS runtime check
+        self.assertIn("window.fitDisplayFormulas = function(root)", swipe_out)
+        self.assertIn(":not(.katex-display) > .katex", swipe_out)
+        self.assertIn(".katex-display.is-math-overflow", swipe_out)
+
+        if shutil.which("node"):
+            fn_fit = re.search(r"const MIN_DISPLAY_MATH_SCALE = 0\.68;[\s\S]*?window\.fitDisplayFormulas = function\(root\) \{[\s\S]*?\n    \};", swipe_out)
+            fn_norm_pal = re.search(r"function normalizeSwipePalette\(palette\) \{[\s\S]*?\n    \}", swipe_out)
+            fn_diff = re.search(r"const SFX_CAT_LABELS = \{[\s\S]*?window\.buildSwipePreferenceDiff = function\(currentPrefs, options\) \{[\s\S]*?\n    \};", swipe_out)
+            fn_build_fb = re.search(r"(function normalizeAnswerMode\([\s\S]*?function buildExerciseFeedbackLines\(cardsList, state, preferredMath\) \{[\s\S]*?\n  \})", swipe_out)
+            self.assertTrue(all([fn_fit, fn_norm_pal, fn_diff, fn_build_fb]))
+
+            harness = "\n".join([
+                "const assert = require('assert');",
+                f"const SWIPE_PALETTES = {json.dumps(study._palette_js_meta(), ensure_ascii=False)};",
+                "const SWIPE_PALETTE_IDS = SWIPE_PALETTES.map(p => p.id);",
+                f"const window = {{ SWIPE_PALETTES, SWIPE_PAGE_DEFAULTS: {json.dumps(study.DEFAULT_PREFERENCES, ensure_ascii=False)}, __SWIPE_INITIAL_THEME: 'light' }};",
+                "const document = { title: '测试课程' };",
+                fn_norm_pal.group(0),
+                fn_diff.group(0),
+                fn_fit.group(0),
+                fn_build_fb.group(1),
+                # Issue #34 feedback export verification
+                "const exCards = [{ dataset: { exId: 'Q1' } }, { dataset: { exId: 'Q2' } }];",
+                "const fbLines = buildExerciseFeedbackLines(exCards, { evals: { Q1: '与答案解法不一样/不确定对错', Q2: '独立做对' }, drafts: { Q1: '用分部积分' }, modes: { Q1: 'typst' } }, 'typst');",
+                "assert.ok(fbLines.some(l => l.includes('与答案解法不一样/不确定对错 1')));",
+                "assert.ok(fbLines.some(l => l.includes('- Q1：与答案解法不一样 / 不确定对错（待核对） | 作答：用分部积分')));",
+                "assert.ok(fbLines.some(l => l.includes('重点核对另解推理')));",
+                # Issue #35 preference diff verification
+                "const prefDiff = window.buildSwipePreferenceDiff({ idle_remind_exercise_mode: 'extend' });",
+                "assert.deepStrictEqual(prefDiff.patch, { idle_remind_exercise_mode: 'extend' });",
+                "assert.ok(prefDiff.sectionLines.some(l => l.includes('延长 2 倍')));",
+                # Issue #39 display math scaling & overflow fallback verification
+                "function makeDisplay(clientWidth, scrollWidth) {",
+                "  const katexEl = { scrollWidth, style: { fontSize: '' } };",
+                "  const classes = new Set();",
+                "  return {",
+                "    clientWidth, dataset: {}, katexEl, classes,",
+                "    classList: { add: c => classes.add(c), remove: c => classes.delete(c) },",
+                "    querySelector: () => katexEl,",
+                "  };",
+                "}",
+                "const dFit = makeDisplay(500, 400);",
+                "const dScale = makeDisplay(500, 620);",
+                "const dExtreme = makeDisplay(500, 1200);",
+                "window.fitDisplayFormulas({ querySelectorAll: () => [dFit, dScale, dExtreme] });",
+                "assert.strictEqual(dFit.katexEl.style.fontSize, '');",
+                "assert.strictEqual(dFit.classes.has('is-math-overflow'), false);",
+                "assert.ok(dScale.katexEl.style.fontSize.endsWith('%'));",
+                "assert.strictEqual(dScale.classes.has('is-math-overflow'), false);",
+                "assert.strictEqual(dExtreme.katexEl.style.fontSize, '68.0%');",
+                "assert.strictEqual(dExtreme.classes.has('is-math-overflow'), true);",
+                "console.log('OK');",
+            ])
+            proc = run_node_script(harness, "issues_34_35_37_39_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Issues 34/35/37/39 JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
 if __name__ == "__main__":
     unittest.main()
