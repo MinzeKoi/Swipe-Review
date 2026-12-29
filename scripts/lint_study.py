@@ -48,6 +48,7 @@ from _shared.math_cloze import (  # noqa: E402
 )
 from _shared.palettes import (  # noqa: E402
     DEFAULT_PREFERENCES,
+    IDLE_REMIND_EXERCISE_MODES,
     IDLE_REMIND_MAX_SEC,
     IDLE_REMIND_MIN_SEC,
     PALETTE_IDS,
@@ -1940,6 +1941,17 @@ def _validate_preferences(prefs: Any, path: str, issues: list[LintIssue]) -> Non
                             snippet=_clip(repr(val)),
                         )
                     )
+        elif k == "idle_remind_exercise_mode":
+            if not isinstance(val, str) or val not in IDLE_REMIND_EXERCISE_MODES:
+                issues.append(
+                    LintIssue(
+                        severity="warning",
+                        rule="preferences-invalid-value",
+                        location=k_loc,
+                        message=f"preferences.idle_remind_exercise_mode={val!r} 无效，应为 'same'、'extend' 或 'pause'",
+                        snippet=_clip(repr(val)),
+                    )
+                )
         elif k == "math_input_mode":
             if not isinstance(val, str) or val not in ("typst", "latex"):
                 issues.append(

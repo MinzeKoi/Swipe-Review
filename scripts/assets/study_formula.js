@@ -252,17 +252,26 @@
     function refreshAllTypstPreviews() {
       document.querySelectorAll('.scratch-input').forEach(ta => renderFormulaPreview(ta));
     }
+  const EVAL_ALT_VALUE = '与答案解法不一样/不确定对错';
+  const EVAL_ALT_FEEDBACK_LABEL = '与答案解法不一样 / 不确定对错（待核对）';
   function isEvalWrong(val) {
     return val === '提示后无思路' || val === '做错' || val === '卡壳/做错';
   }
+  function isEvalAlt(val) {
+    return val === EVAL_ALT_VALUE;
+  }
+  function formatEvalFeedbackLabel(val) {
+    return val === EVAL_ALT_VALUE ? EVAL_ALT_FEEDBACK_LABEL : val;
+  }
   function countEvalStates(cardsList, evalsMap) {
-    const counts = { ok: 0, hint: 0, stuck: 0, wrong: 0, pending: 0 };
+    const counts = { ok: 0, hint: 0, stuck: 0, wrong: 0, alt: 0, pending: 0 };
     cardsList.forEach(c => {
       const v = evalsMap[c.dataset.exId] || '';
       if (v === '独立做对') counts.ok += 1;
       else if (v === '看提示做对') counts.hint += 1;
       else if (v === '提示后无思路') counts.stuck += 1;
       else if (v === '做错') counts.wrong += 1;
+      else if (v === EVAL_ALT_VALUE) counts.alt += 1;
       else counts.pending += 1;
     });
     return counts;
@@ -430,10 +439,11 @@
     const syntaxNote = getExerciseFeedbackSyntaxNote(usedModes);
     const lines = [`【${document.title}】今日练习反馈${syntaxNote}：`];
     const evalCounts = countEvalStates(cardsList, state.evals);
-    lines.push(`自评统计：独立做对 ${evalCounts.ok}｜看提示做对 ${evalCounts.hint}｜提示后无思路 ${evalCounts.stuck}｜做错 ${evalCounts.wrong}｜待完成 ${evalCounts.pending}`);
+    lines.push(`自评统计：独立做对 ${evalCounts.ok}｜看提示做对 ${evalCounts.hint}｜提示后无思路 ${evalCounts.stuck}｜做错 ${evalCounts.wrong}｜与答案解法不一样/不确定对错 ${evalCounts.alt}｜待完成 ${evalCounts.pending}`);
     cardsList.forEach(card => {
       const id = card.dataset.exId;
-      const ev = state.evals[id] || '待完成';
+      const rawEv = state.evals[id] || '待完成';
+      const ev = formatEvalFeedbackLabel(rawEv);
       const mode = normalizeAnswerMode(state.modes[id], preferredMath);
       const draft = (state.drafts[id] || '').replace(/\r\n/g, '\n').trim();
       const syntaxTag = hasMixedModes ? `（${mode === 'latex' ? 'LaTeX' : 'Typst'}）` : '';
@@ -448,5 +458,8 @@
         lines.push(`- ${id}：${ev} | 作答${syntaxTag}：${draft}`);
       }
     });
+    if (evalCounts.alt > 0) {
+      lines.push('（注：标注「与答案解法不一样 / 不确定对错（待核对）」的题目请重点核对另解推理是否严谨及结果是否等价，确认后再决定标记为掌握或记入错题本。）');
+    }
     return lines;
   }

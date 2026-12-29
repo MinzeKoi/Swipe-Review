@@ -524,7 +524,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
       </div>
       <div class="image-answer-placeholder" hidden>
         <div class="image-placeholder-badge">答案在图片上 · {html.escape(ex_id)}</div>
-        <div class="image-placeholder-hint">本题已留空占位，完成后可贴入本地手写图片（仅存本页内存，不上传），随「展开全部」截图一并发送。</div>
+        <div class="image-placeholder-hint">本题已留空占位。可在下方贴入本题手写图片（仅存本页内存，不上传），也可以先在纸上标好题号，待全部练习完成后统一拍一张总的照片一并发送。</div>
         <div class="image-upload-actions">
           <button type="button" class="sc-mini-btn img-upload-btn" data-ex-id="{base.esc_attr(ex_id)}">📷 选择本地图片</button>
           <input type="file" class="img-upload-input" accept="image/*" multiple hidden>
@@ -1509,6 +1509,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         '<span class="eval-chip is-hint">看提示做对 <strong id="eval-count-hint">0</strong></span>'
         '<span class="eval-chip is-stuck">提示后无思路 <strong id="eval-count-stuck">0</strong></span>'
         '<span class="eval-chip is-wrong">做错 <strong id="eval-count-wrong">0</strong></span>'
+        '<span class="eval-chip is-alt">另解待核对 <strong id="eval-count-alt">0</strong></span>'
         '</div>'
         '<div class="review-time-box" id="review-time-box" hidden>'
         '<div class="review-time-head"><strong>⏱ 有效总用时：<span id="review-time-total">0 秒</span></strong>'
@@ -1740,6 +1741,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
               <button type="button" class="settings-switch" id="idle-continuous-switch" role="switch" aria-checked="false" aria-label="触发后持续响铃">
                 <span class="settings-switch-thumb" aria-hidden="true"></span>
               </button>
+            </div>
+            <div class="idle-exercise-row" id="idle-exercise-row">
+              <span class="idle-exercise-label">做题时提醒</span>
+              <div class="idle-exercise-group" id="idle-exercise-group" role="group" aria-label="做题时走神提醒策略">
+                <button type="button" class="idle-exercise-btn active" data-idle-exercise="same" aria-pressed="true">同平时</button>
+                <button type="button" class="idle-exercise-btn" data-idle-exercise="extend" aria-pressed="false">延长 2 倍</button>
+                <button type="button" class="idle-exercise-btn" data-idle-exercise="pause" aria-pressed="false">暂停</button>
+              </div>
             </div>
           </div>
           <details class="sound-style-details" id="sound-style-details">

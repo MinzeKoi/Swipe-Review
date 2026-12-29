@@ -1606,7 +1606,7 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
     return body, load_asset("page_plan.js")
 
 
-EXERCISE_EVAL_OPTIONS: tuple[str, ...] = ("独立做对", "看提示做对", "提示后无思路", "做错")
+EXERCISE_EVAL_OPTIONS: tuple[str, ...] = ("独立做对", "看提示做对", "提示后无思路", "做错", "与答案解法不一样/不确定对错")
 
 
 def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
@@ -1681,7 +1681,7 @@ def render_exercise_card(ex: dict[str, Any], prefix: str) -> str:
     </div>
     <div class="image-answer-placeholder" hidden>
       <div class="image-placeholder-badge">答案在图片上 · {html.escape(ex_id)}</div>
-      <div class="image-placeholder-hint">本题已留空占位，完成后请随 HTML 截图一并发送本题的手写 / 图片答案。</div>
+      <div class="image-placeholder-hint">本题已留空占位，完成后请随 HTML 截图一并发送本题的手写 / 图片答案；也可以先在纸上标好题号，待全部练习完成后统一拍一张总的照片一并发送。</div>
     </div>
   </div>
   <div class="ex-folds">
