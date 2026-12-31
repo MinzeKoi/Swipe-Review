@@ -14,7 +14,7 @@ SKILL_AUTHOR_URL = "https://github.com/MinzeKoi"
 SKILL_LICENSE = "MIT"
 SKILL_UPSTREAM_NAME = "yoli-mi/good-learning"
 SKILL_UPSTREAM_URL = "https://github.com/yoli-mi/good-learning"
-_DEFAULT_SKILL_VERSION = "1.3.0"
+_DEFAULT_SKILL_VERSION = "1.3.1"
 _VERSION_RE = re.compile(r"^[vV]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 DOC_KIND_LABELS: dict[str, str] = {
     "knowledge": "知识清单",

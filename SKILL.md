@@ -2,7 +2,7 @@
 name: swipe-review
 description: 将教材、考纲、真题或讲义拆解为可左右滑动的交互卡片流课程，并串联知识清单、备考计划、3秒快检、实战练习与错题复盘。适用于备考、竞赛、零基础自学及需要循序渐进刷卡复习的科目。
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   repository: "https://github.com/MinzeKoi/Swipe-Review"
   license: "MIT"
 ---
