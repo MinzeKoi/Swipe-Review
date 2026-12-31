@@ -2274,7 +2274,9 @@
     if (focusPrevBtn) focusPrevBtn.disabled = currentIdx === 0;
     if (focusNextBtn) focusNextBtn.disabled = currentIdx >= total - 1;
     if (nextBtn) {
-      if (currentIdx === 0 && total > 1) nextBtn.textContent = '开始刷卡 →';
+      const isIntroStart = currentIdx === 0 && total > 1;
+      nextBtn.classList.toggle('is-intro-secondary', isIntroStart);
+      if (isIntroStart) nextBtn.textContent = '开始刷卡 →';
       else if (currentIdx >= total - 1) nextBtn.textContent = '复制今日反馈';
       else nextBtn.textContent = '下一张 →';
     }

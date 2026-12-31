@@ -490,11 +490,14 @@ console.log('OK');
                     ("on-accent/accent", tok["on-accent"], tok["accent"]),
                     ("on-warn/warn", tok["on-warn"], tok["warn"]),
                     ("on-amber/amber", tok["on-amber"], tok["amber"]),
+                    ("info/surface", tok["info"], tok["surface"]),
+                    ("on-info/info", tok["on-info"], tok["info"]),
                 ]
                 for label, fg_key, bg_key in (
                     ("muted/surface-soft", "muted", "surface-soft"),
                     ("warn/warn-soft", "warn", "warn-soft"),
                     ("amber/amber-soft", "amber", "amber-soft"),
+                    ("info/info-soft", "info", "info-soft"),
                 ):
                     fg, bg = tok.get(fg_key, ""), tok.get(bg_key, "")
                     if fg.startswith("#") and len(fg) == 7 and bg.startswith("#") and len(bg) == 7:
@@ -505,6 +508,12 @@ console.log('OK');
                         ratio,
                         4.5,
                         f"WCAG AA contrast failure on {pid}/{mode} {label} ({fg} on {bg}): {ratio:.2f}:1 < 4.5:1",
+                    )
+                if pid == "mist":
+                    self.assertNotEqual(
+                        tok["info"].lower(),
+                        tok["accent"].lower(),
+                        f"mist/{mode} info token should stay distinct from blue accent",
                     )
 
     def test_impeccable_ui_polish_helpers_and_guards(self) -> None:
