@@ -84,27 +84,29 @@ PALETTES: list[dict[str, Any]] = [
             "surface-elevated": "#FFFFFF",
             "surface-inset": "#FAF9F5",
             "board-bg": "#FCFBF8",
-            "board-dot": "rgba(47, 82, 65, 0.11)",
-            "border": "#DFDDD4",
+            "board-dot": "rgba(47, 82, 65, 0.085)",
+            "border": "#DDDAD0",
             "text": "#222B26",
-            "muted": "#66726B",
+            "muted": "#56625B",
             "accent": "#2F5241",
             "accent-strong": "#234032",
             "accent-soft": "#E6EFEA",
             "on-accent": "#FFFFFF",
-            "warn": "#A95A42",
+            "warn": "#9A4E37",
             "warn-soft": "#F8EAE5",
             "on-warn": "#FFFFFF",
-            "callout-warn-bg": "#FCF8F6",
-            "amber": "#9A6B2F",
+            "callout-warn-bg": "#FCF7F5",
+            "amber": "#875B20",
             "amber-soft": "#FAF1E2",
             "on-amber": "#FFFFFF",
-            "pill-subtle-bg": "#F4F3EE",
+            "pill-subtle-bg": "#F3F1EC",
             "solution-summary": "#254334",
             "cloze-bg": "#E6EFEA",
-            "cloze-border": "#8EB09D",
-            "shadow": "0 2px 10px rgba(34, 43, 38, 0.05)",
-            "shadow-active": "0 14px 36px rgba(47, 82, 65, 0.14)",
+            "cloze-border": "#88AA97",
+            "inset-highlight": "rgba(255, 255, 255, 0.72)",
+            "shadow-sm": "0 1px 2px rgba(34, 43, 38, 0.04), 0 1px 3px rgba(34, 43, 38, 0.03)",
+            "shadow": "0 1px 2px rgba(34, 43, 38, 0.04), 0 4px 12px rgba(34, 43, 38, 0.05)",
+            "shadow-active": "0 2px 6px rgba(34, 43, 38, 0.05), 0 16px 38px -8px rgba(47, 82, 65, 0.14)",
         },
         "dark": {
             "bg": "#141816",
@@ -114,7 +116,7 @@ PALETTES: list[dict[str, Any]] = [
             "surface-elevated": "#242C28",
             "surface-inset": "#1A201D",
             "board-bg": "#171D1A",
-            "board-dot": "rgba(140, 198, 165, 0.12)",
+            "board-dot": "rgba(140, 198, 165, 0.095)",
             "border": "#333E38",
             "text": "#E9EDE9",
             "muted": "#9BA8A1",
@@ -133,8 +135,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#87C9A5",
             "cloze-bg": "rgba(107, 179, 140, 0.18)",
             "cloze-border": "rgba(107, 179, 140, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.32)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.52)",
+            "inset-highlight": "rgba(255, 255, 255, 0.055)",
+            "shadow-sm": "0 1px 2px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.16)",
+            "shadow": "0 2px 6px rgba(0, 0, 0, 0.26), 0 8px 22px -4px rgba(0, 0, 0, 0.30)",
+            "shadow-active": "0 4px 12px rgba(0, 0, 0, 0.36), 0 22px 48px -10px rgba(0, 0, 0, 0.52)",
         },
     },
     {
@@ -169,8 +173,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#554028",
             "cloze-bg": "#EFE6D5",
             "cloze-border": "#B39672",
-            "shadow": "0 2px 10px rgba(45, 36, 27, 0.06)",
-            "shadow-active": "0 14px 36px rgba(107, 83, 53, 0.15)",
+            "inset-highlight": "rgba(255, 255, 255, 0.72)",
+            "shadow-sm": "0 1px 2px rgba(45, 36, 27, 0.04), 0 1px 3px rgba(45, 36, 27, 0.03)",
+            "shadow": "0 1px 2px rgba(45, 36, 27, 0.04), 0 4px 12px rgba(45, 36, 27, 0.06)",
+            "shadow-active": "0 2px 6px rgba(45, 36, 27, 0.06), 0 16px 38px -8px rgba(107, 83, 53, 0.15)",
         },
         "dark": {
             "bg": "#191511",
@@ -199,8 +205,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#E2BE92",
             "cloze-bg": "rgba(209, 167, 116, 0.18)",
             "cloze-border": "rgba(209, 167, 116, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
+            "inset-highlight": "rgba(255, 255, 255, 0.055)",
+            "shadow-sm": "0 1px 2px rgba(0, 0, 0, 0.26), 0 2px 6px rgba(0, 0, 0, 0.18)",
+            "shadow": "0 2px 6px rgba(0, 0, 0, 0.28), 0 8px 22px -4px rgba(0, 0, 0, 0.32)",
+            "shadow-active": "0 4px 12px rgba(0, 0, 0, 0.38), 0 22px 48px -10px rgba(0, 0, 0, 0.54)",
         },
     },
     {
@@ -235,8 +243,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#24435E",
             "cloze-bg": "#E2ECF5",
             "cloze-border": "#87A8C4",
-            "shadow": "0 2px 10px rgba(29, 40, 51, 0.05)",
-            "shadow-active": "0 14px 36px rgba(47, 85, 119, 0.14)",
+            "inset-highlight": "rgba(255, 255, 255, 0.72)",
+            "shadow-sm": "0 1px 2px rgba(29, 40, 51, 0.04), 0 1px 3px rgba(29, 40, 51, 0.03)",
+            "shadow": "0 1px 2px rgba(29, 40, 51, 0.04), 0 4px 12px rgba(29, 40, 51, 0.05)",
+            "shadow-active": "0 2px 6px rgba(29, 40, 51, 0.05), 0 16px 38px -8px rgba(47, 85, 119, 0.14)",
         },
         "dark": {
             "bg": "#131820",
@@ -265,8 +275,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#9AC4E5",
             "cloze-bg": "rgba(120, 174, 217, 0.18)",
             "cloze-border": "rgba(120, 174, 217, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
+            "inset-highlight": "rgba(255, 255, 255, 0.055)",
+            "shadow-sm": "0 1px 2px rgba(0, 0, 0, 0.26), 0 2px 6px rgba(0, 0, 0, 0.18)",
+            "shadow": "0 2px 6px rgba(0, 0, 0, 0.28), 0 8px 22px -4px rgba(0, 0, 0, 0.32)",
+            "shadow-active": "0 4px 12px rgba(0, 0, 0, 0.38), 0 22px 48px -10px rgba(0, 0, 0, 0.54)",
         },
     },
     {
@@ -301,8 +313,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#4D3353",
             "cloze-bg": "#ECE3EF",
             "cloze-border": "#A88CAD",
-            "shadow": "0 2px 10px rgba(42, 33, 45, 0.05)",
-            "shadow-active": "0 14px 36px rgba(98, 67, 104, 0.14)",
+            "inset-highlight": "rgba(255, 255, 255, 0.72)",
+            "shadow-sm": "0 1px 2px rgba(42, 33, 45, 0.04), 0 1px 3px rgba(42, 33, 45, 0.03)",
+            "shadow": "0 1px 2px rgba(42, 33, 45, 0.04), 0 4px 12px rgba(42, 33, 45, 0.05)",
+            "shadow-active": "0 2px 6px rgba(42, 33, 45, 0.05), 0 16px 38px -8px rgba(98, 67, 104, 0.14)",
         },
         "dark": {
             "bg": "#19151C",
@@ -331,8 +345,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#CEAEDA",
             "cloze-bg": "rgba(185, 145, 199, 0.18)",
             "cloze-border": "rgba(185, 145, 199, 0.55)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.34)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.54)",
+            "inset-highlight": "rgba(255, 255, 255, 0.055)",
+            "shadow-sm": "0 1px 2px rgba(0, 0, 0, 0.26), 0 2px 6px rgba(0, 0, 0, 0.18)",
+            "shadow": "0 2px 6px rgba(0, 0, 0, 0.28), 0 8px 22px -4px rgba(0, 0, 0, 0.32)",
+            "shadow-active": "0 4px 12px rgba(0, 0, 0, 0.38), 0 22px 48px -10px rgba(0, 0, 0, 0.54)",
         },
     },
     {
@@ -367,8 +383,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#143A2D",
             "cloze-bg": "#E3EFEA",
             "cloze-border": "#6D9D8B",
-            "shadow": "0 2px 10px rgba(24, 28, 32, 0.06)",
-            "shadow-active": "0 14px 36px rgba(24, 28, 32, 0.14)",
+            "inset-highlight": "rgba(255, 255, 255, 0.8)",
+            "shadow-sm": "0 1px 2px rgba(24, 28, 32, 0.05), 0 1px 3px rgba(24, 28, 32, 0.03)",
+            "shadow": "0 1px 2px rgba(24, 28, 32, 0.05), 0 4px 12px rgba(24, 28, 32, 0.06)",
+            "shadow-active": "0 2px 6px rgba(24, 28, 32, 0.06), 0 16px 38px -8px rgba(24, 28, 32, 0.15)",
         },
         "dark": {
             "bg": "#101214",
@@ -397,8 +415,10 @@ PALETTES: list[dict[str, Any]] = [
             "solution-summary": "#8ADAB7",
             "cloze-bg": "rgba(108, 201, 161, 0.18)",
             "cloze-border": "rgba(108, 201, 161, 0.58)",
-            "shadow": "0 6px 24px rgba(0, 0, 0, 0.40)",
-            "shadow-active": "0 18px 46px rgba(0, 0, 0, 0.62)",
+            "inset-highlight": "rgba(255, 255, 255, 0.06)",
+            "shadow-sm": "0 1px 2px rgba(0, 0, 0, 0.30), 0 2px 6px rgba(0, 0, 0, 0.22)",
+            "shadow": "0 2px 6px rgba(0, 0, 0, 0.34), 0 8px 22px -4px rgba(0, 0, 0, 0.38)",
+            "shadow-active": "0 4px 12px rgba(0, 0, 0, 0.44), 0 24px 52px -10px rgba(0, 0, 0, 0.62)",
         },
     },
 ]
@@ -551,6 +571,8 @@ def _build_palette_css() -> str:
         dark_lines = [f"  --{k}: {v};" for k, v in p["dark"].items()]
         if idx == 0:
             light_lines.append("  --radius: 14px;")
+            light_lines.append("  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);")
+            light_lines.append("  --ease-snappy: cubic-bezier(0.2, 0, 0, 1);")
             light_sel = f':root,\n:root[data-palette="{pid}"]'
             dark_sel = f':root[data-theme="dark"],\n:root[data-theme="dark"][data-palette="{pid}"]'
         else:
@@ -571,6 +593,54 @@ def _build_palette_css() -> str:
     return "\n".join(blocks)
 
 
+_UI_ICON_PATHS: dict[str, str] = {
+    "clock": '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.8"/><path d="M9.5 2.5h5"/>',
+    "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    "palette": '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-1 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
+    "moon": '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>',
+    "help": '<circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+    "note": '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
+    "keyboard": '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+    "print": '<path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/>',
+    "volume": '<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    "volume-mute": '<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/>',
+    "music": '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    "bulb": '<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.74V16h8v-1.26A7 7 0 0 0 12 2Z"/>',
+    "book": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>',
+    "calendar": '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    "layers": '<path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>',
+    "list": '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    "camera": '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/>',
+    "spark": '<path d="M13 2 3 14h9l-1 8 10-12h-9Z"/>',
+    "alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/>',
+}
+
+
+def render_ui_icon(name: str, size: int = 15, extra_class: str = "") -> str:
+    """Render a unified stroke-based inline SVG UI icon (currentColor)."""
+    body = _UI_ICON_PATHS.get(name, _UI_ICON_PATHS["help"])
+    cls = f"ui-icon ui-icon-{esc_attr(name)}"
+    if extra_class:
+        cls = f"{cls} {esc_attr(extra_class)}"
+    return (
+        f'<svg class="{cls}" width="{int(size)}" height="{int(size)}" viewBox="0 0 24 24" '
+        'fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" '
+        f'stroke-linejoin="round" aria-hidden="true">{body}</svg>'
+    )
+
+
+def render_theme_toggle_button() -> str:
+    """Render a crisp inline-SVG theme toggle button controlled by data-theme."""
+    return (
+        '<button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle '
+        'aria-label="切换浅色/深色主题" title="切换浅色/深色主题">'
+        f'{render_ui_icon("moon", 15, "theme-icon-moon")}'
+        f'{render_ui_icon("sun", 15, "theme-icon-sun")}'
+        "</button>"
+    )
+
+
 def render_palette_picker() -> str:
     opts = []
     for p in PALETTES:
@@ -587,7 +657,7 @@ def render_palette_picker() -> str:
         '<div class="palette-control" data-palette-control>'
         '<button type="button" class="btn-ghost theme-toggle-btn palette-toggle-btn" '
         'data-palette-toggle aria-haspopup="true" aria-expanded="false" '
-        'aria-label="选择配色方案" title="选择配色方案">🎨</button>'
+        f'aria-label="选择配色方案" title="选择配色方案">{render_ui_icon("palette", 15)}</button>'
         '<div class="palette-popover" data-palette-popover role="group" aria-label="配色方案" hidden>'
         '<div class="palette-popover-title">护眼配色</div>'
         f'<div class="palette-option-list">{"".join(opts)}</div>'

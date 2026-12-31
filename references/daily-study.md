@@ -44,6 +44,12 @@
   2. 标签沿箭头/曲线法向偏移，明确设置 `text-anchor` 与 `dominant-baseline`，必要时叠加与底色相同的 `paint-order: stroke; stroke: var(--surface); stroke-width: 3px;` 文字光晕，避免如 `p_m` 与箭头或坐标轴重叠；
   3. 较长的动态说明与状态读数优先放在 SVG 外的 HTML 行内区域，不在 SVG 角落硬塞容易越界的超长文字。
 
+### 视觉与排版微调规范（Impeccable 准则）
+
+- **避免圆角框单侧粗色条**：新增内嵌卡片、提示框或自定义 `widget` 说明块时，优先用全周柔和着色边框（`1px solid color-mix(...)`）+ 轻量底色区分层次，避免堆砌 `border-left: 4px` 与多重套娃边框。
+- **对比度与字号底线**：正文与辅助文字均须满足 WCAG AA（`>= 4.5:1`，含 `surface-soft`、`warn-soft`、`amber-soft` 等着色底色），功能性按钮/标签字号不低于 `12px`（`0.75rem`）。
+- **图标与动效克制**：界面功能图标统一使用线性 SVG（`currentColor`、`stroke-width="1.85"`），emoji 仅保留给老师对话头像等有教学温度的表达；非必要装饰动效遵循 `prefers-reduced-motion: reduce`。
+
 ### 时间演化动画实验规范
 
 - **适用场景**：凡涉及**运动过程、时空变换、光/波传播、受力演化或动态规律**的 `widgets`，除原有的「示意图 + 实时联动趋势曲线图」外，优先做成**可播放的 SVG/JS 动画**。

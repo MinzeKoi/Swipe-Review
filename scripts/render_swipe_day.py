@@ -290,7 +290,7 @@ def _render_plain_fold(plain: str, analogy: str = "") -> str:
         parts.append(f'<div class="analogy-line"><strong>直觉类比：</strong>{base.render_inline(analogy)}</div>')
     return (
         '<details class="plain-fold">'
-        '<summary>💡 再看一遍大白话 / 直觉解释</summary>'
+        '<summary>' + base.render_ui_icon("bulb", 14) + '<span>再看一遍大白话 / 直觉解释</span></summary>'
         f'<div class="plain-fold-body">{"".join(parts)}</div>'
         '</details>'
     )
@@ -526,7 +526,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
         <div class="image-placeholder-badge">答案在图片上 · {html.escape(ex_id)}</div>
         <div class="image-placeholder-hint">本题已留空占位。可在下方贴入本题手写图片（仅存本页内存，不上传），也可以先在纸上标好题号，待全部练习完成后统一拍一张总的照片一并发送。</div>
         <div class="image-upload-actions">
-          <button type="button" class="sc-mini-btn img-upload-btn" data-ex-id="{base.esc_attr(ex_id)}">📷 选择本地图片</button>
+          <button type="button" class="sc-mini-btn img-upload-btn" data-ex-id="{base.esc_attr(ex_id)}">{base.render_ui_icon("camera", 14)}<span>选择本地图片</span></button>
           <input type="file" class="img-upload-input" accept="image/*" multiple hidden>
           <span class="img-paste-hint">或按 Ctrl/Cmd+V 粘贴截图</span>
         </div>
@@ -534,7 +534,7 @@ def _render_exercise_split(ex: dict[str, Any], prefix: str) -> str:
       </div>
     </div>
     <details class="scratchpad-fold">
-      <summary>✏️ 草稿板（手写演算，可存为本题图片）</summary>
+      <summary>{base.render_ui_icon("note", 14)}<span>草稿板（手写演算，可存为本题图片）</span></summary>
       <div class="scratchpad-body">
         <div class="scratchpad-toolbar" role="toolbar" aria-label="草稿板工具">
           <button type="button" class="sc-mini-btn sp-tool-btn active" data-sp-tool="pen-dark" aria-pressed="true">黑笔</button>
@@ -688,17 +688,17 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         )
         map_title = html.escape(str(map_cfg.get("title") or "今天怎么一步步学"))
         if steps_nodes:
-            map_html = f'<div style="margin-top:12px;"><h3 style="margin:0 0 6px;font-size:0.96rem;">{map_title}</h3><div class="path-grid">{steps_nodes}</div></div>'
+            map_html = f'<div class="intro-map-wrap"><h2 class="intro-map-heading">{map_title}</h2><div class="path-grid">{steps_nodes}</div></div>'
 
     intro_board = (
         (f'<div class="swipe-intro-doc-nav">{doc_nav_html}</div>' if doc_nav_html else "")
         + f'<div class="intro-meta-row">{"".join(pills)}</div>'
         + f'<h1 class="intro-title">{base.render_inline(lesson_title)}</h1>'
         + (f'<div class="tag-row" style="margin:6px 0 8px;"><span class="k">关联知识点：</span>{intro_kp_tags}</div>' if intro_kp_tags else "")
-        + (f'<div class="intro-goals"><h3>今天搞定这几件事</h3><ul>{goals_li}</ul></div>' if goals_li else "")
+        + (f'<div class="intro-goals"><h2 class="intro-goals-heading">今天搞定这几件事</h2><ul>{goals_li}</ul></div>' if goals_li else "")
         + map_html
         + (f'<div class="tag-row" style="margin-top:12px;"><span class="k">提前备好：</span>{prereq_tags}</div>' if prereq_tags else "")
-        + (f'<div class="callout" style="margin-top:12px;"><strong>完成标志：</strong>{base.render_inline(str(data["completion_criteria"]))}</div>' if data.get("completion_criteria") else "")
+        + (f'<div class="callout intro-criteria">{criteria_html}</div>' if (criteria_html := base.render_completion_criteria(data.get("completion_criteria"), label="完成标志：")) else "")
     )
     intro_bubbles = _normalize_dialogue(data.get("intro_dialogue"))
     if not intro_bubbles:
@@ -1512,7 +1512,7 @@ def build_deck_cards(data: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
         '<span class="eval-chip is-alt">另解待核对 <strong id="eval-count-alt">0</strong></span>'
         '</div>'
         '<div class="review-time-box" id="review-time-box" hidden>'
-        '<div class="review-time-head"><strong>⏱ 有效总用时：<span id="review-time-total">0 秒</span></strong>'
+        '<div class="review-time-head"><strong>' + base.render_ui_icon("clock", 14) + ' <span>有效总用时：<span id="review-time-total">0 秒</span></span></strong>'
         '<span class="muted" style="font-size:0.78rem;">最耗时卡片 Top 3</span></div>'
         '<div class="review-time-list" id="review-time-list"></div>'
         '</div>'
@@ -1646,7 +1646,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     <div class="timer-control" id="timer-control">
       <div class="timer-pill-group">
         <button type="button" class="topbar-btn timer-toggle-btn" id="timer-toggle-btn" title="计时器（点击展开）" aria-haspopup="true" aria-expanded="false" aria-controls="timer-popover">
-          <span class="timer-icon" aria-hidden="true">⏱</span>
+          <span class="timer-icon" aria-hidden="true">{base.render_ui_icon("clock", 15)}</span>
           <span class="timer-readout" id="timer-readout" hidden>15:00</span>
           <span class="timer-dot" id="timer-dot" hidden aria-hidden="true"></span>
         </button>
@@ -1686,7 +1686,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     </div>
     <div class="settings-control" id="settings-control">
       <button type="button" class="topbar-btn settings-toggle-btn" id="settings-toggle-btn" title="偏好设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popover">
-        <span aria-hidden="true">⚙</span><span class="settings-btn-label">设置</span>
+        <span aria-hidden="true">{base.render_ui_icon("settings", 15)}</span><span class="settings-btn-label">设置</span>
       </button>
       <div class="settings-popover" id="settings-popover" role="dialog" aria-label="偏好设置" hidden>
         <div class="settings-head">
@@ -1752,7 +1752,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
             </div>
           </div>
           <details class="sound-style-details" id="sound-style-details">
-            <summary class="sound-style-summary">🎵 自定义音效</summary>
+            <summary class="sound-style-summary"><span class="summary-label-inline">{base.render_ui_icon("music", 14)}<span>自定义音效</span></span></summary>
             <div class="sound-style-list" id="sound-style-list">
               <div class="sound-style-row" data-sfx-row="nav">
                 <span class="sound-style-cat">翻页</span>
@@ -1825,8 +1825,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
         <section class="settings-section" aria-label="进度与快捷工具">
           <div class="settings-section-title">进度与快捷工具</div>
           <div class="settings-tool-grid">
-            <button type="button" class="sc-mini-btn" id="settings-shortcuts-btn">⌨ 快捷键 (?)</button>
-            <button type="button" class="sc-mini-btn" id="settings-print-btn">🖨 打印 / PDF</button>
+            <button type="button" class="sc-mini-btn" id="settings-shortcuts-btn">{base.render_ui_icon("keyboard", 14)}<span>快捷键 (?)</span></button>
+            <button type="button" class="sc-mini-btn" id="settings-print-btn">{base.render_ui_icon("print", 14)}<span>打印 / PDF</span></button>
           </div>
           <label class="settings-print-opt">
             <input type="checkbox" id="print-keep-cloze">
@@ -1954,7 +1954,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
 
 <section class="drawer-panel drawer-modal shortcuts-modal" id="shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-heading" hidden>
   <div class="drawer-head">
-    <h3 id="shortcuts-heading">⌨ 键盘快捷键速查</h3>
+    <h3 id="shortcuts-heading">{base.render_ui_icon("keyboard", 16)}<span>键盘快捷键速查</span></h3>
     <button type="button" class="sc-mini-btn" data-close-drawer>关闭 Esc</button>
   </div>
   <div class="drawer-body">

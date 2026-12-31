@@ -6,7 +6,7 @@
       document.documentElement.dataset.theme = next;
       try { localStorage.setItem('swipe-review:theme', next); } catch (_e) {}
       document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
-        btn.textContent = next === 'dark' ? '☀️' : '🌓';
+        if (!btn.querySelector('svg')) btn.textContent = next === 'dark' ? '☀️' : '🌓';
         btn.setAttribute('aria-label', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
         btn.setAttribute('title', next === 'dark' ? '切换到浅色主题' : '切换到深色主题');
       });

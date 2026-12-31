@@ -491,6 +491,14 @@ console.log('OK');
                     ("on-warn/warn", tok["on-warn"], tok["warn"]),
                     ("on-amber/amber", tok["on-amber"], tok["amber"]),
                 ]
+                for label, fg_key, bg_key in (
+                    ("muted/surface-soft", "muted", "surface-soft"),
+                    ("warn/warn-soft", "warn", "warn-soft"),
+                    ("amber/amber-soft", "amber", "amber-soft"),
+                ):
+                    fg, bg = tok.get(fg_key, ""), tok.get(bg_key, "")
+                    if fg.startswith("#") and len(fg) == 7 and bg.startswith("#") and len(bg) == 7:
+                        pairs.append((label, fg, bg))
                 for label, fg, bg in pairs:
                     ratio = contrast_ratio(fg, bg)
                     self.assertGreaterEqual(
@@ -498,6 +506,47 @@ console.log('OK');
                         4.5,
                         f"WCAG AA contrast failure on {pid}/{mode} {label} ({fg} on {bg}): {ratio:.2f}:1 < 4.5:1",
                     )
+
+    def test_impeccable_ui_polish_helpers_and_guards(self) -> None:
+        from _shared.palettes import render_theme_toggle_button, render_ui_icon
+
+        icon = render_ui_icon("palette", 16)
+        self.assertIn('<svg class="ui-icon ui-icon-palette"', icon)
+        self.assertIn('stroke="currentColor"', icon)
+        self.assertIn('aria-hidden="true"', icon)
+
+        toggle = render_theme_toggle_button()
+        self.assertIn("theme-icon-moon", toggle)
+        self.assertIn("theme-icon-sun", toggle)
+        self.assertIn("data-theme-toggle", toggle)
+
+        base_css = (ROOT / "scripts" / "assets" / "study_base.css").read_text(encoding="utf-8")
+        swipe_css = (ROOT / "scripts" / "assets" / "swipe_day.css").read_text(encoding="utf-8")
+        for name, css in (("study_base.css", base_css), ("swipe_day.css", swipe_css)):
+            self.assertNotIn("border-left: 4px", css, f"{name} should not use side-tab 4px left bars")
+            self.assertNotIn("border-left: 3px", css, f"{name} should not use side-tab 3px left bars")
+        self.assertIn(".sc-mini-btn.sc-mini-btn-danger:hover", swipe_css)
+        self.assertIn("border-color: var(--warn);", swipe_css)
+        homepage = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("hero-eyebrow", homepage)
+
+    def test_completion_criteria_list_renders_html_not_python_repr(self) -> None:
+        import render_swipe_day as swipe
+
+        lesson = {
+            "kind": "day",
+            "doc_id": "criteria-list-test",
+            "title": "完成标准列表兼容测试",
+            "completion_criteria": ["独立完成 2 道基础题", "复述核心公式的适用条件"],
+            "units": [{"id": "U1", "title": "单元一", "explanation": ["示例正文"]}],
+        }
+        classic_html = study.build_html("day", lesson)
+        swipe_html = swipe.render_day_swipe_html(lesson)
+        for label, out in (("classic", classic_html), ("swipe", swipe_html)):
+            self.assertNotIn("['独立完成", out, f"{label} leaked raw Python list repr")
+            self.assertIn('<ul class="criteria-list">', out, f"{label} missing criteria-list")
+            self.assertIn("<li>独立完成 2 道基础题</li>", out, f"{label} missing first item")
+            self.assertIn("<li>复述核心公式的适用条件</li>", out, f"{label} missing second item")
 
 
 if __name__ == "__main__":

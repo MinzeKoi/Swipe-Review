@@ -67,6 +67,8 @@ from _shared.palettes import (  # noqa: E402
     render_about_modal,
     render_brand_icon,
     render_palette_picker,
+    render_theme_toggle_button,
+    render_ui_icon,
 )
 INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]*)\)")
 STAR_RUN_RE = re.compile(r"\*+")
@@ -371,6 +373,24 @@ def as_paragraphs(value: Any) -> list[str]:
     if not text:
         return []
     return [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
+
+
+def render_completion_criteria(value: Any, *, label: str = "完成标准：") -> str:
+    """Format completion_criteria cleanly whether provided as a string or list of strings."""
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        items = [str(v).strip() for v in value if v is not None and str(v).strip()]
+        if not items:
+            return ""
+        if len(items) == 1:
+            return f"<strong>{html.escape(label)}</strong>{render_inline(items[0])}"
+        li_html = "".join(f"<li>{render_inline(it)}</li>" for it in items)
+        return f'<strong>{html.escape(label)}</strong><ul class="criteria-list">{li_html}</ul>'
+    text = str(value).strip()
+    if not text:
+        return ""
+    return f"<strong>{html.escape(label)}</strong>{render_inline(text)}"
 
 
 
@@ -1201,10 +1221,10 @@ def render_doc_nav(kind: str, data: dict[str, Any]) -> str:
     if not isinstance(links, dict):
         return ""
     nav_specs = [
-        ("knowledge", "📚 知识清单"),
-        ("plan", "🗓️ 备考计划"),
-        ("day", "📖 每日课程"),
-        ("errors", "📝 错题本"),
+        ("knowledge", f'{render_ui_icon("book", 14)}<span>知识清单</span>'),
+        ("plan", f'{render_ui_icon("calendar", 14)}<span>备考计划</span>'),
+        ("day", f'{render_ui_icon("layers", 14)}<span>每日课程</span>'),
+        ("errors", f'{render_ui_icon("note", 14)}<span>错题本</span>'),
     ]
     has_any = any(
         isinstance(links.get(k), str) and str(links.get(k)).strip()
@@ -1237,7 +1257,9 @@ def render_mini_timer() -> str:
         '<div class="mini-timer-control" data-mini-timer>'
         '<button type="button" class="btn-ghost theme-toggle-btn mini-timer-toggle" '
         'data-mini-timer-toggle aria-haspopup="true" aria-expanded="false" '
-        'aria-label="学习计时器" title="学习计时器">⏱<span class="mini-timer-readout" data-mini-timer-readout hidden>00:00</span></button>'
+        'aria-label="学习计时器" title="学习计时器">'
+        f'{render_ui_icon("clock", 15)}'
+        '<span class="mini-timer-readout" data-mini-timer-readout hidden>00:00</span></button>'
         '<div class="mini-timer-popover" data-mini-timer-popover role="dialog" aria-label="学习计时器" hidden>'
         '<div class="mini-timer-head">'
         '<span class="mini-timer-title">专注计时</span>'
@@ -1424,7 +1446,7 @@ def render_knowledge(data: dict[str, Any]) -> tuple[str, str]:
     <div class="toolbar-controls">
       {render_palette_picker()}
       {render_about_button()}
-      <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+      {render_theme_toggle_button()}
     </div>
   </div>
   <div class="filter-status-bar"><span class="filter-count" id="kp-match-count">显示 {len(items)} / {len(items)} 条</span></div>
@@ -1591,7 +1613,7 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
       {render_mini_timer()}
       {render_palette_picker()}
       {render_about_button()}
-      <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+      {render_theme_toggle_button()}
     </div>
   </div>
   <div class="filter-status-bar"><span class="filter-count" id="plan-match-count">显示 {len(days)} / {len(days)} 条</span></div>
@@ -1868,7 +1890,7 @@ def _render_classic_quick_check(qc: dict[str, Any], qid: str) -> str:
     expl_div = f'<div class="classic-qc-expl">{expl_html}</div>' if expl_html else ""
     return (
         f'<section class="classic-qc" data-qc-id="{esc_attr(qid)}" data-qc-mode="{esc_attr(qc_mode)}" data-qc-answer="{ans_attr}">'
-        f'<div class="classic-qc-head"><span class="pill pill-accent">⚡ 3 秒快检</span><h4>{render_inline(title)}</h4></div>'
+        f'<div class="classic-qc-head"><span class="pill pill-accent">{render_ui_icon("spark", 13)}<span>3 秒快检</span></span><h4>{render_inline(title)}</h4></div>'
         f'<div class="classic-qc-prompt">{prompt_html}</div>'
         f'{diag_html}'
         f'{control_html}'
@@ -2077,7 +2099,7 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
   <div class="callout">
     {f'<div><strong>今日目标：</strong><ul>{goals_li}</ul></div>' if goals_li else ""}
     {f'<div class="tag-row"><span class="k">前置知识：</span>{prereq_tags}</div>' if prereq_tags else ""}
-    {f'<div><strong>完成标准：</strong>{render_inline(str(data["completion_criteria"]))}</div>' if data.get("completion_criteria") else ""}
+    {f'<div>{render_completion_criteria(data["completion_criteria"], label="完成标准：")}</div>' if data.get("completion_criteria") else ""}
   </div>
   <div class="progress-wrap">
     <div class="progress-meta"><span>练习完成与自评</span><span id="day-progress-text">0 / 0</span></div>
@@ -2093,7 +2115,7 @@ def render_day(data: dict[str, Any]) -> tuple[str, str]:
     <button type="button" id="day-copy-btn" class="btn-primary">复制作答与错题反馈</button>
     {render_palette_picker()}
     {render_about_button()}
-    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+    {render_theme_toggle_button()}
   </div>
 </nav>
 <main class="stack">
@@ -2275,7 +2297,7 @@ def render_errors(data: dict[str, Any]) -> tuple[str, str]:
     {render_mini_timer()}
     {render_palette_picker()}
     {render_about_button()}
-    <button type="button" class="btn-ghost theme-toggle-btn" data-theme-toggle title="切换浅色/深色主题">🌓</button>
+    {render_theme_toggle_button()}
   </div>
   <div class="filter-status-bar"><span class="filter-count" id="err-match-count">显示 {len(items)} / {len(items)} 条</span></div>
 </section>
