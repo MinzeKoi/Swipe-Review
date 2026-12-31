@@ -1016,7 +1016,7 @@ def _render_svg_card(c: dict[str, Any], *, auto: bool, tokens: dict[str, Any]) -
 
     out = [
         f'<g aria-label="{safe(c["item"].get("title", ""))}">',
-        f'<rect x="{x}" y="{y}" width="{CARD_W}" height="{h}" rx="21" fill="{card_bg}" stroke="{card_border}" stroke-width="1.5" filter="url(#soft-shadow)"/>',
+        f'<rect x="{x}" y="{y}" width="{CARD_W}" height="{h}" rx="20" fill="{card_bg}" stroke="{card_border}" stroke-width="1.25" filter="url(#soft-shadow)"/>',
         f'<rect x="{x}" y="{y + 26}" width="5" height="{c["bar_h"]}" rx="2.5" fill="{acc_ref}"/>',
         text(x + CARD_PAD_X, y + 46, f"{c['index']:02d}", "number"),
         f'<rect x="{c["cat_x"]}" y="{y + 25}" width="{c["cat_w"]}" height="31" rx="15.5" fill="{tint_ref}"/>',
@@ -1131,13 +1131,13 @@ def make_svg(data: dict[str, Any], *, theme: str = "light", palette: str = "fore
     style_block = (
         "<defs>\n"
         '  <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="150%">\n'
-        f'    <feDropShadow class="shadow-drop" dx="0" dy="8" stdDeviation="12" flood-color="{tokens["shadow_color"]}" flood-opacity="{tokens["shadow_opacity"]}"/>\n'
+        f'    <feDropShadow class="shadow-drop" dx="0" dy="6" stdDeviation="10" flood-color="{tokens["shadow_color"]}" flood-opacity="{tokens["shadow_opacity"]}"/>\n'
         "  </filter>\n"
         "  <style>\n"
         f"{css_vars_block}"
         f'    text {{ font-family: "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; fill: {c_title}; }}\n'
         f"    .eyebrow {{ font-size: 17px; font-weight: 700; letter-spacing: 2px; fill: {c_eyebrow}; }}\n"
-        f"    .main-title {{ font-size: 50px; font-weight: 700; letter-spacing: 1px; fill: {c_title}; }}\n"
+        f"    .main-title {{ font-size: 50px; font-weight: 700; letter-spacing: -0.5px; fill: {c_title}; }}\n"
         f"    .subtitle {{ font-size: 22px; fill: {c_subtitle}; }}\n"
         f"    .status {{ font-size: 18px; font-weight: 700; fill: {c_status_text}; }}\n"
         f"    .number {{ font-size: 19px; font-weight: 700; fill: {c_number}; }}\n"

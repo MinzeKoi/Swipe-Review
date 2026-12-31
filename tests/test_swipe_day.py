@@ -1450,6 +1450,9 @@ console.log('OK');
             "callout-warn-bg",
             "amber",
             "amber-soft",
+            "info",
+            "info-soft",
+            "on-info",
             "pill-subtle-bg",
             "solution-summary",
             "cloze-bg",
@@ -3425,6 +3428,42 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
             proc = run_node_script(harness, "issues_34_35_37_39_check.js")
             self.assertIsNotNone(proc)
             self.assertEqual(proc.returncode, 0, f"Issues 34/35/37/39 JS test failed:\n{proc.stdout}\n{proc.stderr}")
+
+    def test_aesthetic_polish_layout_tokens_and_controls(self) -> None:
+        out = swipe.render_day_swipe_html(load_example("day-lesson.json"))
+        # 1. All 5 palettes expose semantic --info tokens
+        for pal in study.PALETTES:
+            for mode in ("light", "dark"):
+                for tok in ("info", "info-soft", "on-info"):
+                    self.assertIn(tok, pal[mode], f"Missing {tok} in {pal['id']}/{mode}")
+
+        # 2. Exercise 5th eval button keeps canonical data-eval with compact label and sits after workspace
+        self.assertIn('data-eval="与答案解法不一样/不确定对错" title="与答案解法不一样/不确定对错"', out)
+        self.assertIn('>另解待核对</button>', out)
+        ex_section = out.split('class="exercise-card card-split"', 1)[1].split('</article>', 1)[0]
+        self.assertLess(ex_section.index('class="scratch-wrap"'), ex_section.index('class="eval-group"'))
+
+        # 3. Intro omits redundant 导览 pill & places completion criteria in right pane; header drops duplicate 没懂?
+        intro_section = out.split('id="card-intro"', 1)[1].split('</section>', 1)[0]
+        self.assertNotIn('<span class="pill pill-subtle">导览</span>', intro_section)
+        intro_left, intro_right = intro_section.split('class="chat-pane', 1)
+        self.assertNotIn('class="callout intro-criteria"', intro_left)
+        self.assertIn('class="callout intro-criteria"', intro_right)
+        self.assertNotIn('class="sc-mini-btn card-stuck-inline"', out)
+
+        # 4. Hovering .deck-seg scales ::before instead of mutating layout height, and disabled idle controls collapse
+        seg_hover_rule = out.split('.deck-seg:hover::before {', 1)[1].split('}', 1)[0]
+        self.assertIn("scaleY(", seg_hover_rule)
+        self.assertNotIn("height:", seg_hover_rule)
+        self.assertNotIn(".deck-seg:hover { height:", out)
+        idle_off_rule = out.split('.idle-custom-controls.is-disabled {', 1)[1].split('}', 1)[0]
+        self.assertIn("display: none;", idle_off_rule)
+
+        # 5. Settings popover uses collapsible tools fold & 5-column swatch row + dock clearance for toast
+        self.assertIn('id="settings-tools-details"', out)
+        self.assertIn('grid-template-columns: repeat(5, minmax(0, 1fr));', out)
+        self.assertIn('body.swipe-deck-mode:not(.overview-mode) .swipe-toast {', out)
+        self.assertIn("nextBtn.classList.toggle('is-intro-secondary'", out)
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,23 +30,23 @@
       --surface-soft: #F1EFE9;
       --surface-card: #FCFBF8;
       --board-bg: #FCFBF8;
-      --board-dot: rgba(47, 82, 65, 0.11);
-      --border: #DFDDD4;
+      --board-dot: rgba(47, 82, 65, 0.085);
+      --border: #DDDAD0;
       --text: #222B26;
-      --muted: #66726B;
+      --muted: #56625B;
       --accent: #2F5241;
       --accent-strong: #234032;
       --accent-soft: #E6EFEA;
       --on-accent: #FFFFFF;
-      --warn: #A95A42;
+      --warn: #9A4E37;
       --warn-soft: #F8EAE5;
       --on-warn: #FFFFFF;
-      --amber: #9A6B2F;
+      --amber: #875B20;
       --amber-soft: #FAF1E2;
       --cloze-bg: #E6EFEA;
-      --cloze-border: #8EB09D;
-      --shadow: 0 2px 12px rgba(34, 43, 38, 0.05);
-      --shadow-hover: 0 14px 34px rgba(47, 82, 65, 0.12);
+      --cloze-border: #88AA97;
+      --shadow: 0 1px 2px rgba(34, 43, 38, 0.04), 0 4px 14px rgba(34, 43, 38, 0.05);
+      --shadow-hover: 0 2px 6px rgba(34, 43, 38, 0.05), 0 16px 36px -8px rgba(47, 82, 65, 0.14);
       --radius: 18px;
     }
 
@@ -302,7 +302,13 @@
       font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
+    ::selection { background: var(--accent-soft); color: var(--text); }
+    .ui-icon { display: inline-block; flex-shrink: 0; vertical-align: middle; }
+    .theme-icon-sun { display: none; }
+    :root[data-theme="dark"] .theme-icon-moon { display: none; }
+    :root[data-theme="dark"] .theme-icon-sun { display: inline-block; }
 
     a { color: inherit; text-decoration: none; }
 
@@ -486,29 +492,36 @@
       max-width: 760px;
     }
 
-    .hero-eyebrow {
+    .hero-meta-line {
+      margin: 14px 0 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 14px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .hero-meta-line span {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      margin-bottom: 10px;
     }
 
     .hero-dot {
-      width: 6px;
-      height: 6px;
+      width: 5px;
+      height: 5px;
       border-radius: 50%;
       background: var(--accent);
+      opacity: 0.75;
     }
 
     h1 {
       margin: 0 0 12px;
-      font-size: clamp(1.75rem, 3.4vw, 2.45rem);
-      line-height: 1.24;
-      letter-spacing: -0.02em;
+      font-size: clamp(1.82rem, 3.5vw, 2.55rem);
+      line-height: 1.22;
+      letter-spacing: -0.025em;
+      text-wrap: balance;
     }
 
     .hero-sub {
@@ -626,6 +639,22 @@
       font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
       font-size: 0.96rem;
       letter-spacing: 0.01em;
+    }
+    .preview-formula sub {
+      font-size: 0.76em;
+      vertical-align: -0.24em;
+      line-height: 0;
+    }
+    .preview-formula sub sub {
+      font-size: 0.82em;
+      vertical-align: -0.18em;
+      line-height: 0;
+    }
+    .preview-formula sub sup {
+      font-size: 0.8em;
+      vertical-align: 0.34em;
+      line-height: 0;
+      margin-left: 0.04em;
     }
 
     .mini-cloze {
@@ -766,17 +795,24 @@
     }
 
     .suite-icon {
-      font-size: 1.15rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
     }
 
     .suite-tag {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: var(--accent);
-      background: var(--accent-soft);
-      padding: 2px 8px;
-      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 0;
+      background: transparent;
     }
 
     .suite-title {
@@ -944,7 +980,7 @@
         <span>GitHub</span>
       </a>
       <div class="palette-control" data-palette-control>
-        <button type="button" class="btn-ghost btn-icon" data-palette-toggle aria-haspopup="true" aria-expanded="false" aria-label="选择护眼配色" title="选择护眼配色">🎨</button>
+        <button type="button" class="btn-ghost btn-icon" data-palette-toggle aria-haspopup="true" aria-expanded="false" aria-label="选择护眼配色" title="选择护眼配色"><svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-1 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/></svg></button>
         <div class="palette-popover" data-palette-popover role="group" aria-label="护眼配色方案" hidden>
           <div class="palette-popover-title">护眼配色（全站同步）</div>
           <div class="palette-option-list">
@@ -976,15 +1012,15 @@
           </div>
         </div>
       </div>
-      <button type="button" class="btn-ghost btn-icon" data-theme-toggle aria-label="切换深色主题" title="切换深色主题">🌓</button>
+      <button type="button" class="btn-ghost btn-icon" data-theme-toggle aria-label="切换深色主题" title="切换深色主题"><svg class="ui-icon theme-icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg><svg class="ui-icon theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button>
     </nav>
   </header>
 
   <main class="container">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-eyebrow"><span class="hero-dot" aria-hidden="true"></span>单文件零依赖 · 离线可打开 · 5 套护眼配色全站同步</div>
       <h1 id="hero-title">选一叠卡片，直接坐进安静的自习室</h1>
       <p class="hero-sub">把厚重的 PDF 和长讲义拆成左右露边的交互式 HTML 课程，并与知识清单、备考计划、错题本、总结导图串成闭环。</p>
+      <p class="hero-meta-line"><span><span class="hero-dot" aria-hidden="true"></span>单文件零依赖</span><span><span class="hero-dot" aria-hidden="true"></span>离线可打开</span><span><span class="hero-dot" aria-hidden="true"></span>5 套护眼配色全站同步</span></p>
     </section>
 
     <section aria-label="交互式卡片流课程示例">
@@ -996,13 +1032,13 @@
         <article class="demo-card">
           <div class="card-board-preview">
             <div class="card-top-row">
-              <span class="track-pill">📐 理科示例 · 高等数学</span>
+              <span class="track-pill"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16L4 4Z"/></svg>理科示例 · 高等数学</span>
               <span class="meta-count">8 类完整卡片 · 45 min</span>
             </div>
             <div class="preview-strip preview-formula" aria-hidden="true">
-              <span>lim<sub>x→x₀⁻</sub> f(x) =</span>
-              <span class="mini-cloze">点击揭晓</span>
-              <span>= A</span>
+              <span>lim<sub><i>x</i>→<i>x</i><sub>0</sub><sup>−</sup></sub> <i>f</i>(<i>x</i>) =</span>
+              <span class="mini-cloze">挖空预览</span>
+              <span>= <i>A</i></span>
             </div>
           </div>
           <div class="card-body">
@@ -1025,12 +1061,12 @@
         <article class="demo-card demo-card--humanities">
           <div class="card-board-preview">
             <div class="card-top-row">
-              <span class="track-pill">📖 文科示例 · 毛概导论</span>
+              <span class="track-pill"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>文科示例 · 毛概导论</span>
               <span class="meta-count">碎片速刷 · 15 min</span>
             </div>
             <div class="preview-strip" aria-hidden="true">
               <span>1938 六届六中全会最先提出</span>
-              <span class="mini-cloze">点击揭晓</span>
+              <span class="mini-cloze">挖空预览</span>
             </div>
           </div>
           <div class="card-body">
@@ -1060,7 +1096,7 @@
       <div class="suite-grid">
         <article class="suite-card">
           <div class="suite-head">
-            <span class="suite-icon" aria-hidden="true">📚</span>
+            <span class="suite-icon" aria-hidden="true"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></span>
             <span class="suite-tag">knowledge</span>
           </div>
           <h3 class="suite-title"><a href="./knowledge.html">知识清单</a></h3>
@@ -1073,7 +1109,7 @@
 
         <article class="suite-card">
           <div class="suite-head">
-            <span class="suite-icon" aria-hidden="true">🗓️</span>
+            <span class="suite-icon" aria-hidden="true"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
             <span class="suite-tag">plan</span>
           </div>
           <h3 class="suite-title"><a href="./plan.html">备考计划</a></h3>
@@ -1086,7 +1122,7 @@
 
         <article class="suite-card">
           <div class="suite-head">
-            <span class="suite-icon" aria-hidden="true">📝</span>
+            <span class="suite-icon" aria-hidden="true"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
             <span class="suite-tag">errors</span>
           </div>
           <h3 class="suite-title"><a href="./errors.html">错题本</a></h3>
@@ -1099,7 +1135,7 @@
 
         <article class="suite-card">
           <div class="suite-head">
-            <span class="suite-icon" aria-hidden="true">🗺️</span>
+            <span class="suite-icon" aria-hidden="true"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg></span>
             <span class="suite-tag">summary-map</span>
           </div>
           <h3 class="suite-title"><a href="./summary-map.html">复盘导图</a></h3>
@@ -1120,7 +1156,7 @@
     <div class="tips-row" aria-label="试用推荐操作">
       <span class="tips-label">试用推荐：</span>
       <span class="tip-pill">点挖空</span>
-      <span class="tip-pill">设置 ⚙ 可调 5 套护眼配色、音效音量与快捷键 ?</span>
+      <span class="tip-pill">设置可调 5 套护眼配色、音量与快捷键 ?</span>
       <span class="tip-pill">点 ? 没懂这句</span>
       <span class="tip-pill">手机横屏全屏模式</span>
     </div>
@@ -1136,7 +1172,7 @@
         document.documentElement.dataset.theme = next;
         try { localStorage.setItem('swipe-review:theme', next); } catch (_e) {}
         document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
-          btn.textContent = next === 'dark' ? '☀️' : '🌓';
+          if (!btn.querySelector('svg')) btn.textContent = next === 'dark' ? '☀️' : '🌓';
           const label = next === 'dark' ? '切换到浅色主题' : '切换到深色主题';
           btn.setAttribute('aria-label', label);
           btn.setAttribute('title', label);
