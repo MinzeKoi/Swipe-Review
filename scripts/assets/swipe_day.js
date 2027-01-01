@@ -23,6 +23,8 @@
     clozes: {},
     notes: {},
     timeSpent: {},
+    starred: {},
+    weakOnly: false,
   };
   const state = loadState(FALLBACK_STATE);
   if (!state.visited) state.visited = {};
@@ -36,6 +38,8 @@
   if (!state.clozes) state.clozes = {};
   if (!state.notes) state.notes = {};
   if (!state.timeSpent) state.timeSpent = {};
+  if (!state.starred || typeof state.starred !== 'object' || Array.isArray(state.starred)) state.starred = {};
+  state.weakOnly = Boolean(state.weakOnly);
 
   let storageWarningShown = false;
   function notifyStorageWriteIssue() {
@@ -68,7 +72,8 @@
 
   let currentIdx = Math.min(Math.max(parseInt(state.currentIdx || 0, 10) || 0, 0), Math.max(total - 1, 0));
   let isOverview = state.viewMode === 'overview';
-  let tocOnlyStuck = false;
+  let isWeakOnly = Boolean(state.weakOnly);
+  let tocFilterMode = 'all';
   let activeRescue = { cardId: null, stepNum: null, bubbleIdx: null, chips: [] };
 
   const counterEl = document.getElementById('topbar-counter');
@@ -92,6 +97,16 @@
   const overviewBtn = document.getElementById('toggle-overview-btn');
   const topStuckCount = document.getElementById('topbar-stuck-count');
   const tocStuckNum = document.getElementById('toc-stuck-num');
+  const tocWeakNum = document.getElementById('toc-weak-num');
+  const tocWeakToolbar = document.getElementById('toc-weak-toolbar');
+  const tocCopyWeakMdBtn = document.getElementById('toc-copy-weak-md-btn');
+  const weakFilterBtn = document.getElementById('toggle-weak-filter-btn');
+  const weakFilterLabel = document.getElementById('weak-filter-label');
+  const topWeakCount = document.getElementById('topbar-weak-count');
+  const weakReviewBar = document.getElementById('weak-review-bar');
+  const weakReviewStatus = document.getElementById('weak-review-status');
+  const copyWeakMdBtn = document.getElementById('copy-weak-md-btn');
+  const exitWeakFilterBtn = document.getElementById('exit-weak-filter-btn');
   const tocEmptyState = document.getElementById('toc-empty-state');
   const tocUnitGroups = [...document.querySelectorAll('.toc-unit-group')];
   const backdrop = document.getElementById('drawer-backdrop');
@@ -2130,10 +2145,11 @@
     const tocItem = tocItems.find(it => it.dataset.cardId === id) || null;
     const tocDot = tocItem ? tocItem.querySelector('.toc-dot') : null;
     const stuckBadge = card.querySelector(`[data-stuck-badge="${escSel(id)}"]`);
+    const starBtn = card.querySelector('.card-star-btn');
     const exEl = card.querySelector('.exercise-card');
     const exId = exEl ? exEl.dataset.exId : '';
     const evalBadge = exEl ? exEl.querySelector(`[data-eval-badge="${escSel(exId)}"]`) : null;
-    return { card, id, idx, seg, tocItem, tocDot, stuckBadge, exEl, exId, evalBadge };
+    return { card, id, idx, seg, tocItem, tocDot, stuckBadge, starBtn, exEl, exId, evalBadge };
   });
   const cardMetaById = new Map(cardMeta.map(m => [m.id, m]));
 
@@ -2212,51 +2228,263 @@
     return false;
   }
 
+  function isCardStarred(cardId) {
+    return Boolean(cardId && state.starred && state.starred[cardId]);
+  }
+
+  function getStarredIndices() {
+    const out = [];
+    for (let i = 0; i < cards.length; i += 1) {
+      const cid = cards[i].dataset.cardId;
+      if (isCardStarred(cid)) out.push(i);
+    }
+    return out;
+  }
+
+  function getActiveNavIndices() {
+    if (isWeakOnly) {
+      const starredIndices = getStarredIndices();
+      if (starredIndices.length > 0) return starredIndices;
+    }
+    return cards.map((_, i) => i);
+  }
+
+  function getAdjacentCardIdx(delta) {
+    const nav = getActiveNavIndices();
+    if (!nav.length) return -1;
+    const pos = nav.indexOf(currentIdx);
+    if (pos >= 0) {
+      const nextPos = pos + delta;
+      return (nextPos >= 0 && nextPos < nav.length) ? nav[nextPos] : -1;
+    }
+    if (delta > 0) {
+      const found = nav.find(i => i > currentIdx);
+      return found !== undefined ? found : nav[0];
+    }
+    for (let i = nav.length - 1; i >= 0; i -= 1) {
+      if (nav[i] < currentIdx) return nav[i];
+    }
+    return nav[nav.length - 1];
+  }
+
+  function stepCard(delta, animate = true, ev = null, silent = false) {
+    const targetIdx = getAdjacentCardIdx(delta);
+    if (targetIdx >= 0 && targetIdx !== currentIdx) {
+      goToCard(targetIdx, animate, ev, silent);
+      return true;
+    }
+    return false;
+  }
+
+  function buildWeakCardsMarkdown() {
+    const starredIndices = getStarredIndices();
+    const title = document.title ? document.title.replace(/\s*·\s*Swipe-Review.*$/, '') : '本节课程';
+    if (!starredIndices.length) {
+      return `# 薄弱卡复盘清单 · ${title}\n\n目前还没有标星薄弱卡。`;
+    }
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    const lines = [
+      `# 薄弱卡复盘清单 · ${title}`,
+      `> 共 ${starredIndices.length} 张薄弱卡 · 导出时间：${stamp}`,
+      '',
+    ];
+    starredIndices.forEach((idx, order) => {
+      const card = cards[idx];
+      const id = card.dataset.cardId;
+      const info = CTX[id] || {};
+      const unitTitle = info.unitTitle || '';
+      const cardTitle = info.title || id;
+      const kindLabel = info.kindLabel || card.dataset.cardKind || '';
+      const prefix = unitTitle ? `${unitTitle}｜${cardTitle}` : cardTitle;
+      lines.push(`${order + 1}. **${pad2(idx + 1)} · ${prefix}**${kindLabel ? `（${kindLabel}）` : ''}`);
+      if (info.rawText) {
+        const cleanRaw = stripClozeDelimiters(info.rawText).replace(/\s+/g, ' ').trim();
+        const snippet = cleanRaw.length > 180 ? `${cleanRaw.slice(0, 180)}…` : cleanRaw;
+        if (snippet) lines.push(`   - 核心内容：${snippet}`);
+      }
+      const noteText = state.notes && typeof state.notes[id] === 'string' ? state.notes[id].trim() : '';
+      if (noteText) {
+        lines.push(`   - 我的速记：${noteText.replace(/\n+/g, ' / ')}`);
+      }
+      const flags = [];
+      if (isCardWrong(id)) flags.push('快检/练习有错');
+      if (state.stuck && state.stuck[id]) flags.push('待追问');
+      if (flags.length) {
+        lines.push(`   - 状态标记：${flags.join(' · ')}`);
+      }
+    });
+    return lines.join('\n');
+  }
+  window.buildSwipeWeakCardsMarkdown = buildWeakCardsMarkdown;
+
+  function setWeakFilterMode(enabled, ev = null) {
+    const next = Boolean(enabled);
+    const starredIndices = getStarredIndices();
+    if (next && starredIndices.length === 0) {
+      isWeakOnly = false;
+      state.weakOnly = false;
+      document.body.classList.remove('weak-filter-mode');
+      saveState(state);
+      refreshIndicators();
+      if (typeof window.showSwipeToast === 'function') {
+        window.showSwipeToast('还没有标星薄弱卡：按 S 或点卡片右上角「☆ 标星」标记');
+      }
+      return false;
+    }
+    isWeakOnly = next;
+    state.weakOnly = isWeakOnly;
+    document.body.classList.toggle('weak-filter-mode', isWeakOnly);
+    saveState(state);
+    if (isWeakOnly && starredIndices.length > 0 && !starredIndices.includes(currentIdx)) {
+      goToCard(starredIndices[0], true, ev, true);
+    } else {
+      refreshIndicators();
+      if (!isOverview) requestAnimationFrame(() => centerCard(currentIdx, false));
+    }
+    playSfx('tap', ev);
+    return isWeakOnly;
+  }
+
+  function toggleCardStar(cardId, ev = null) {
+    const meta = cardMetaById.get(cardId);
+    if (!meta) return false;
+    const kind = meta.card.dataset.cardKind;
+    if (kind === 'intro' || kind === 'review') {
+      if (typeof window.showSwipeToast === 'function') {
+        window.showSwipeToast('封面卡与复盘卡不支持标星，请在知识点/例题/练习卡上按 S 标星');
+      }
+      return false;
+    }
+    const nextVal = !isCardStarred(cardId);
+    if (nextVal) state.starred[cardId] = true;
+    else delete state.starred[cardId];
+    playSfx('tap', ev);
+
+    if (!nextVal && isWeakOnly) {
+      const remaining = getStarredIndices();
+      if (remaining.length === 0) {
+        isWeakOnly = false;
+        state.weakOnly = false;
+        document.body.classList.remove('weak-filter-mode');
+        saveState(state);
+        refreshIndicators();
+        if (typeof window.showSwipeToast === 'function') {
+          window.showSwipeToast('已取消最后一张薄弱卡，已切回全部卡片');
+        }
+        return false;
+      }
+      if (meta.idx === currentIdx) {
+        const nextIdx = remaining.find(i => i > meta.idx) ?? remaining[remaining.length - 1];
+        saveState(state);
+        goToCard(nextIdx, true, ev, true);
+        return false;
+      }
+    }
+    saveState(state);
+    refreshIndicators();
+    return nextVal;
+  }
+
   function refreshIndicators() {
     const stuckIds = Object.keys(state.stuck).filter(id => Boolean(state.stuck[id]));
     const stuckCount = stuckIds.length;
+    const starredIndices = getStarredIndices();
+    const starredCount = starredIndices.length;
 
-    if (counterEl) counterEl.textContent = `${pad2(currentIdx + 1)} / ${pad2(total)}`;
+    if (isWeakOnly && starredCount === 0) {
+      isWeakOnly = false;
+      state.weakOnly = false;
+    }
+    document.body.classList.toggle('weak-filter-mode', isWeakOnly);
+
+    const navIndices = getActiveNavIndices();
+    const navPos = navIndices.indexOf(currentIdx);
+
+    if (counterEl) {
+      if (isWeakOnly && starredCount > 0) {
+        const posDisplay = navPos >= 0 ? navPos + 1 : 1;
+        counterEl.textContent = `薄弱 ${pad2(posDisplay)} / ${pad2(starredCount)}`;
+      } else {
+        counterEl.textContent = `${pad2(currentIdx + 1)} / ${pad2(total)}`;
+      }
+    }
     if (topStuckCount) {
       topStuckCount.textContent = String(stuckCount);
       topStuckCount.hidden = stuckCount === 0;
     }
+    if (topWeakCount) {
+      topWeakCount.textContent = String(starredCount);
+      topWeakCount.hidden = starredCount === 0;
+    }
+    if (weakFilterBtn) {
+      weakFilterBtn.classList.toggle('active', isWeakOnly);
+      weakFilterBtn.setAttribute('aria-pressed', isWeakOnly ? 'true' : 'false');
+    }
+    if (weakFilterLabel) {
+      weakFilterLabel.textContent = isWeakOnly ? '仅看薄弱卡' : '薄弱卡';
+    }
+    if (weakReviewBar) {
+      weakReviewBar.hidden = !isWeakOnly;
+    }
+    if (weakReviewStatus && isWeakOnly && starredCount > 0) {
+      const posDisplay = navPos >= 0 ? navPos + 1 : 1;
+      weakReviewStatus.textContent = `★ 薄弱卡专项复盘 · 第 ${posDisplay} / ${starredCount} 张`;
+    }
     if (tocStuckNum) tocStuckNum.textContent = String(stuckCount);
+    if (tocWeakNum) tocWeakNum.textContent = String(starredCount);
+    if (tocWeakToolbar) tocWeakToolbar.hidden = starredCount === 0;
 
     cardMeta.forEach(meta => {
-      const { card, id, idx, seg, tocItem, tocDot, stuckBadge } = meta;
+      const { card, id, idx, seg, tocItem, tocDot, stuckBadge, starBtn } = meta;
       const active = idx === currentIdx;
       const dist = Math.abs(idx - currentIdx);
       const isStuck = Boolean(state.stuck[id]);
+      const isStarred = isCardStarred(id);
       const isWrong = isCardWrong(id);
       const isVisited = Boolean(state.visited[id]);
+      const filteredOut = isWeakOnly && !isStarred;
 
       card.classList.toggle('is-active', active);
       card.classList.toggle('is-inactive', !active);
       card.classList.toggle('is-far', dist > 1);
       card.classList.toggle('is-card-stuck', isStuck);
-      const hiddenFromTree = !active && !isOverview;
+      card.classList.toggle('is-card-starred', isStarred);
+      card.classList.toggle('is-weak-dimmed', filteredOut && !isOverview);
+      card.classList.toggle('is-weak-hidden', filteredOut && isOverview);
+      const hiddenFromTree = filteredOut || (!active && !isOverview);
       card.inert = hiddenFromTree;
       card.setAttribute('aria-hidden', hiddenFromTree ? 'true' : 'false');
       if (stuckBadge) stuckBadge.hidden = !isStuck;
+      if (starBtn) {
+        starBtn.classList.toggle('is-starred', isStarred);
+        starBtn.setAttribute('aria-pressed', isStarred ? 'true' : 'false');
+        starBtn.textContent = isStarred ? '★ 薄弱卡' : '☆ 标星';
+      }
 
       if (seg) {
         seg.classList.toggle('is-current', active);
         seg.classList.toggle('is-visited', isVisited);
         seg.classList.toggle('is-stuck', isStuck);
-        seg.classList.toggle('is-wrong', !isStuck && isWrong);
+        seg.classList.toggle('is-starred', isStarred);
+        seg.classList.toggle('is-wrong', !isStuck && !isStarred && isWrong);
+        seg.classList.toggle('is-weak-dimmed', filteredOut);
         if (active) seg.setAttribute('aria-current', 'step');
         else seg.removeAttribute('aria-current');
       }
 
       if (tocItem) {
         tocItem.classList.toggle('is-current', active);
+        tocItem.classList.toggle('is-starred', isStarred);
         if (tocDot) {
           tocDot.classList.toggle('is-stuck', isStuck);
-          tocDot.classList.toggle('is-wrong', !isStuck && isWrong);
-          tocDot.classList.toggle('is-visited', !isStuck && !isWrong && isVisited);
+          tocDot.classList.toggle('is-starred', !isStuck && isStarred);
+          tocDot.classList.toggle('is-wrong', !isStuck && !isStarred && isWrong);
+          tocDot.classList.toggle('is-visited', !isStuck && !isStarred && !isWrong && isVisited);
         }
-        tocItem.hidden = tocOnlyStuck && !isStuck;
+        if (tocFilterMode === 'stuck') tocItem.hidden = !isStuck;
+        else if (tocFilterMode === 'weak') tocItem.hidden = !isStarred;
+        else tocItem.hidden = false;
       }
     });
 
@@ -2265,18 +2493,38 @@
       group.hidden = !hasVisible;
     });
     if (tocEmptyState) {
-      tocEmptyState.hidden = !(tocOnlyStuck && stuckCount === 0);
+      if (tocFilterMode === 'stuck' && stuckCount === 0) {
+        tocEmptyState.textContent = '太棒了，目前没有标为「没听懂」的卡片';
+        tocEmptyState.hidden = false;
+      } else if (tocFilterMode === 'weak' && starredCount === 0) {
+        tocEmptyState.textContent = '目前还没有标星薄弱卡（按 S 或点卡片右上角 ☆ 标记）';
+        tocEmptyState.hidden = false;
+      } else {
+        tocEmptyState.hidden = true;
+      }
     }
 
-    if (prevBtn) prevBtn.disabled = currentIdx === 0;
-    if (zenPrevBtn) zenPrevBtn.disabled = currentIdx === 0;
-    if (zenNextBtn) zenNextBtn.disabled = currentIdx >= total - 1;
-    if (focusPrevBtn) focusPrevBtn.disabled = currentIdx === 0;
-    if (focusNextBtn) focusNextBtn.disabled = currentIdx >= total - 1;
+    const atStart = navPos <= 0;
+    const atEnd = navPos < 0 || navPos >= navIndices.length - 1;
+    if (isWeakOnly) {
+      if (prevBtn) prevBtn.disabled = atStart;
+      if (zenPrevBtn) zenPrevBtn.disabled = atStart;
+      if (zenNextBtn) zenNextBtn.disabled = atEnd;
+      if (focusPrevBtn) focusPrevBtn.disabled = atStart;
+      if (focusNextBtn) focusNextBtn.disabled = atEnd;
+    } else {
+      if (prevBtn) prevBtn.disabled = currentIdx === 0;
+      if (zenPrevBtn) zenPrevBtn.disabled = currentIdx === 0;
+      if (zenNextBtn) zenNextBtn.disabled = currentIdx >= total - 1;
+      if (focusPrevBtn) focusPrevBtn.disabled = currentIdx === 0;
+      if (focusNextBtn) focusNextBtn.disabled = currentIdx >= total - 1;
+    }
     if (nextBtn) {
-      const isIntroStart = currentIdx === 0 && total > 1;
+      const isIntroStart = !isWeakOnly && currentIdx === 0 && total > 1;
       nextBtn.classList.toggle('is-intro-secondary', isIntroStart);
-      if (isIntroStart) nextBtn.textContent = '开始刷卡 →';
+      if (isWeakOnly) {
+        nextBtn.textContent = atEnd ? '复制薄弱卡清单' : '下一张薄弱卡 →';
+      } else if (isIntroStart) nextBtn.textContent = '开始刷卡 →';
       else if (currentIdx >= total - 1) nextBtn.textContent = '复制今日反馈';
       else nextBtn.textContent = '下一张 →';
     }
@@ -2498,37 +2746,68 @@
     });
   });
 
-  document.getElementById('toc-filter-all').addEventListener('click', e => {
-    tocOnlyStuck = false;
-    e.currentTarget.classList.add('active');
-    e.currentTarget.setAttribute('aria-pressed', 'true');
-    const stuckFilter = document.getElementById('toc-filter-stuck');
-    if (stuckFilter) {
-      stuckFilter.classList.remove('active');
-      stuckFilter.setAttribute('aria-pressed', 'false');
-    }
+  function setTocFilter(mode) {
+    tocFilterMode = mode;
+    [
+      ['toc-filter-all', 'all'],
+      ['toc-filter-weak', 'weak'],
+      ['toc-filter-stuck', 'stuck'],
+    ].forEach(([elId, m]) => {
+      const btn = document.getElementById(elId);
+      if (!btn) return;
+      const isAct = m === mode;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+    });
     refreshIndicators();
-  });
-  document.getElementById('toc-filter-stuck').addEventListener('click', e => {
-    tocOnlyStuck = true;
-    e.currentTarget.classList.add('active');
-    e.currentTarget.setAttribute('aria-pressed', 'true');
-    const allFilter = document.getElementById('toc-filter-all');
-    if (allFilter) {
-      allFilter.classList.remove('active');
-      allFilter.setAttribute('aria-pressed', 'false');
-    }
-    refreshIndicators();
-  });
+  }
+  const tocFilterAllBtn = document.getElementById('toc-filter-all');
+  const tocFilterWeakBtn = document.getElementById('toc-filter-weak');
+  const tocFilterStuckBtn = document.getElementById('toc-filter-stuck');
+  if (tocFilterAllBtn) tocFilterAllBtn.addEventListener('click', () => setTocFilter('all'));
+  if (tocFilterWeakBtn) tocFilterWeakBtn.addEventListener('click', () => setTocFilter('weak'));
+  if (tocFilterStuckBtn) tocFilterStuckBtn.addEventListener('click', () => setTocFilter('stuck'));
 
-  if (prevBtn) prevBtn.addEventListener('click', ev => goToCard(currentIdx - 1, true, ev));
+  cardMeta.forEach(meta => {
+    if (meta.starBtn) {
+      meta.starBtn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        toggleCardStar(meta.id, ev);
+      });
+    }
+  });
+  if (weakFilterBtn) {
+    weakFilterBtn.addEventListener('click', ev => setWeakFilterMode(!isWeakOnly, ev));
+  }
+  if (exitWeakFilterBtn) {
+    exitWeakFilterBtn.addEventListener('click', ev => setWeakFilterMode(false, ev));
+  }
+  if (copyWeakMdBtn) {
+    copyWeakMdBtn.addEventListener('click', ev => {
+      playSfx('success', ev);
+      copyText(buildWeakCardsMarkdown(), copyWeakMdBtn, 'weak-cards-review.md');
+    });
+  }
+  if (tocCopyWeakMdBtn) {
+    tocCopyWeakMdBtn.addEventListener('click', ev => {
+      playSfx('success', ev);
+      copyText(buildWeakCardsMarkdown(), tocCopyWeakMdBtn, 'weak-cards-review.md');
+    });
+  }
+
+  if (prevBtn) prevBtn.addEventListener('click', ev => stepCard(-1, true, ev));
   if (nextBtn) {
     nextBtn.addEventListener('click', ev => {
-      if (currentIdx >= total - 1) {
+      if (isWeakOnly) {
+        if (!stepCard(1, true, ev)) {
+          playSfx('success', ev);
+          copyText(buildWeakCardsMarkdown(), nextBtn, 'weak-cards-review.md');
+        }
+      } else if (currentIdx >= total - 1) {
         playSfx('success', ev);
         copyFullFeedback(nextBtn);
       } else {
-        goToCard(currentIdx + 1, true, ev);
+        stepCard(1, true, ev);
       }
     });
   }
@@ -3793,6 +4072,16 @@
       });
     }
 
+    const starredIds = getStarredIndices().map(i => cards[i].dataset.cardId);
+    if (starredIds.length) {
+      lines.push('', '【本节标星薄弱卡】');
+      starredIds.forEach(id => {
+        const info = CTX[id];
+        if (!info) return;
+        lines.push(`- ${info.unitTitle}｜${info.title}`);
+      });
+    }
+
     const noteEntries = Object.entries(state.notes || {}).filter(([id, txt]) => CTX[id] && typeof txt === 'string' && txt.trim());
     if (noteEntries.length) {
       lines.push('', '【本节课堂速记】');
@@ -3890,6 +4179,10 @@
     dialogueControllers.forEach(ctrl => { if (ctrl.syncFromState) ctrl.syncFromState(); });
     restoreSavedClozesOrDefault();
     syncCardNotesFromState();
+    if (!state.starred || typeof state.starred !== 'object' || Array.isArray(state.starred)) state.starred = {};
+    isWeakOnly = Boolean(state.weakOnly) && getStarredIndices().length > 0;
+    state.weakOnly = isWeakOnly;
+    document.body.classList.toggle('weak-filter-mode', isWeakOnly);
     if (jumpToSavedIdx) {
       const targetIdx = Math.min(Math.max(parseInt(state.currentIdx || 0, 10) || 0, 0), Math.max(total - 1, 0));
       currentIdx = targetIdx;
@@ -4046,9 +4339,11 @@
     const threshold = Math.min(56, Math.max(36, (viewport ? viewport.clientWidth : 360) * 0.16));
     const shouldSwitch = Math.abs(dx) > threshold || (Math.abs(dx) > 22 && velocity > 0.35);
     if (shouldSwitch) {
-      if (dx < 0 && currentIdx < total - 1) goToCard(currentIdx + 1);
-      else if (dx > 0 && currentIdx > 0) goToCard(currentIdx - 1);
-      else centerCard(currentIdx, true);
+      if (dx < 0) {
+        if (!stepCard(1, true)) centerCard(currentIdx, true);
+      } else if (dx > 0) {
+        if (!stepCard(-1, true)) centerCard(currentIdx, true);
+      } else centerCard(currentIdx, true);
     } else {
       centerCard(currentIdx, true);
     }
@@ -4059,10 +4354,19 @@
     setTimeout(() => { justDragged = false; }, 250);
   }
 
+  function cancelActiveTouchDrag() {
+    const wasDragging = dragging && touchState && touchState.locked === 'x';
+    touchState = null;
+    dragging = false;
+    dragDx = 0;
+    track.classList.remove('is-dragging');
+    if (wasDragging && !isOverview) centerCard(currentIdx, true);
+  }
+
   // Dedicated Touch Events for mobile portrait & landscape reliability
   viewport.addEventListener('touchstart', ev => {
     if (isOverview || !ev.touches || ev.touches.length !== 1) {
-      touchState = null;
+      cancelActiveTouchDrag();
       return;
     }
     const target = ev.target;
@@ -4263,6 +4567,7 @@
     }
     if (
       isTyping
+      || (typeof window !== 'undefined' && typeof window.isSwipeCopyFallbackOpen === 'function' && window.isSwipeCopyFallbackOpen())
       || (typeof window !== 'undefined' && typeof window.isSwipeAboutOpen === 'function' && window.isSwipeAboutOpen())
       || (timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement)))
       || (settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement)))
@@ -4292,10 +4597,10 @@
 
     if (ev.key === 'ArrowRight' && !isOverview) {
       ev.preventDefault();
-      goToCard(currentIdx + 1);
+      stepCard(1);
     } else if (ev.key === 'ArrowLeft' && !isOverview) {
       ev.preventDefault();
-      goToCard(currentIdx - 1);
+      stepCard(-1);
     } else if (ev.key === ' ' && !isOverview) {
       const ae = document.activeElement;
       if (ae && ae.matches && ae.matches(SPACE_INTERACTIVE_SEL)) return;
@@ -4323,7 +4628,7 @@
         ctrl.advance();
         return;
       }
-      if (currentIdx < total - 1) goToCard(currentIdx + 1);
+      stepCard(1);
     } else if (!isOverview && !ev.ctrlKey && !ev.metaKey && !ev.altKey && (/^[1-4]$/.test(ev.key) || /^[a-dA-D]$/.test(ev.key))) {
       const card = cards[currentIdx];
       if (card && card.dataset.cardKind === 'quick_check') {
@@ -4349,6 +4654,15 @@
       ev.preventDefault();
       playSfx('tap');
       setOverviewMode(!isOverview);
+    } else if ((ev.key === 's' || ev.key === 'S') && !isOverview && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const card = cards[currentIdx];
+      if (card) {
+        ev.preventDefault();
+        toggleCardStar(card.dataset.cardId, ev);
+      }
+    } else if ((ev.key === 'w' || ev.key === 'W') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      setWeakFilterMode(!isWeakOnly, ev);
     } else if ((ev.key === 'f' || ev.key === 'F') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
       ev.preventDefault();
       playSfx('tap');
@@ -4539,22 +4853,22 @@
   }
   if (zenPrevBtn) {
     zenPrevBtn.addEventListener('click', ev => {
-      if (currentIdx > 0) goToCard(currentIdx - 1, true, ev);
+      stepCard(-1, true, ev);
     });
   }
   if (zenNextBtn) {
     zenNextBtn.addEventListener('click', ev => {
-      if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+      stepCard(1, true, ev);
     });
   }
   if (focusPrevBtn) {
     focusPrevBtn.addEventListener('click', ev => {
-      if (currentIdx > 0) goToCard(currentIdx - 1, true, ev);
+      stepCard(-1, true, ev);
     });
   }
   if (focusNextBtn) {
     focusNextBtn.addEventListener('click', ev => {
-      if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+      stepCard(1, true, ev);
     });
   }
   if (focusExitBtn) {
@@ -4599,7 +4913,7 @@
   if (typeof window.onSwipeStorageSync === 'function') {
     window.onSwipeStorageSync(() => {
       const fresh = loadState(FALLBACK_STATE);
-      ['visited', 'stuck', 'quizAnswers', 'evals', 'drafts', 'modes', 'beats', 'steps', 'clozes', 'notes', 'timeSpent'].forEach(k => {
+      ['visited', 'stuck', 'quizAnswers', 'evals', 'drafts', 'modes', 'beats', 'steps', 'clozes', 'notes', 'timeSpent', 'starred', 'weakOnly'].forEach(k => {
         state[k] = fresh[k];
       });
       applyHydratedStateToUi(false);
@@ -4607,6 +4921,14 @@
   }
 
   // Initial render
+  const initialStarred = getStarredIndices();
+  if (isWeakOnly && initialStarred.length > 0 && !initialStarred.includes(currentIdx)) {
+    currentIdx = initialStarred[0];
+    state.currentIdx = currentIdx;
+  } else if (isWeakOnly && initialStarred.length === 0) {
+    isWeakOnly = false;
+    state.weakOnly = false;
+  }
   if (cards[currentIdx]) state.visited[cards[currentIdx].dataset.cardId] = true;
   saveState(state);
   setOverviewMode(isOverview);

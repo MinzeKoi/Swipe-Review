@@ -3465,5 +3465,139 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
         self.assertIn('body.swipe-deck-mode:not(.overview-mode) .swipe-toast {', out)
         self.assertIn("nextBtn.classList.toggle('is-intro-secondary'", out)
 
+    def test_copy_fallback_modal_isolation_multitouch_cancel_and_overflow_wrap(self) -> None:
+        data = {
+            "kind": "day",
+            "title": "A" * 160,
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "超长标题测试",
+                    "explanation": [
+                        {
+                            "title": "SuperLongUnbrokenIdentifier_" + "X" * 120,
+                            "board": ["https://example.com/" + "a" * 120],
+                            "dialogue": [{"role": "teacher", "text": "B" * 140}],
+                        }
+                    ],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        # CSS overflow-wrap guards for long unbroken titles/URLs/bubbles
+        self.assertIn("overflow-wrap: anywhere;", out)
+        self.assertIn("window.isSwipeCopyFallbackOpen = function()", out)
+        self.assertIn("window.closeSwipeCopyFallbackModal = function()", out)
+        self.assertIn("function cancelActiveTouchDrag()", out)
+
+        # Node behavioral check for cancelActiveTouchDrag and Escape/shortcut priority
+        if shutil.which("node"):
+            fn_cancel = re.search(r"function cancelActiveTouchDrag\(\) \{[\s\S]*?\n  \}", out)
+            self.assertIsNotNone(fn_cancel)
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "let touchState = { id: 1, locked: 'x' };",
+                "let dragging = true;",
+                "let dragDx = -80;",
+                "let isOverview = false;",
+                "let currentIdx = 2;",
+                "let recentered = null;",
+                "const classes = new Set(['is-dragging']);",
+                "const track = { classList: { remove: c => classes.delete(c) } };",
+                "function centerCard(idx, anim) { recentered = { idx, anim }; }",
+                fn_cancel.group(0),
+                "cancelActiveTouchDrag();",
+                "assert.strictEqual(touchState, null);",
+                "assert.strictEqual(dragging, false);",
+                "assert.strictEqual(dragDx, 0);",
+                "assert.strictEqual(classes.has('is-dragging'), false);",
+                "assert.deepStrictEqual(recentered, { idx: 2, anim: true });",
+                "console.log('OK');",
+            ])
+            proc = run_node_script(harness, "multitouch_cancel_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Multi-touch cancel JS test failed:\n{proc.stdout}\n{proc.stderr}")
+
+
+class TestWeakCardStudyUxAndEscaping(unittest.TestCase):
+    def test_weak_card_controls_escaping_and_v12_schema_compat(self) -> None:
+        legacy_payload = {
+            "title": '高数 <script>alert(1)</script> & 极限',
+            "date": "2027-01-02",
+            "units": [
+                {
+                    "id": 'u1" onclick="x()',
+                    "title": "单元一：极限直觉",
+                    "explanation": ["传统列表字符串兼容路径：==$x \\to 0$=="],
+                    "quick_check": {
+                        "question": "极限存在要求什么？",
+                        "options": ["左极限等于右极限", "函数在该点有定义"],
+                        "answer": 0,
+                        "explain": "左右极限存在且相等。",
+                    },
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(legacy_payload)
+        check_inline_js(out)
+
+        # Controls rendered cleanly
+        for marker in (
+            'id="toggle-weak-filter-btn"',
+            'id="topbar-weak-count"',
+            'id="weak-review-bar"',
+            'id="copy-weak-md-btn"',
+            'id="exit-weak-filter-btn"',
+            'id="toc-filter-weak"',
+            'id="toc-weak-num"',
+            'id="toc-copy-weak-md-btn"',
+            'class="sc-mini-btn card-star-btn"',
+            '<kbd>S</kbd>',
+            '<kbd>W</kbd>',
+        ):
+            self.assertIn(marker, out, f"Missing weak-card UX marker: {marker}")
+
+        # Title HTML-escaped properly
+        self.assertNotIn("<script>alert(1)</script>", out)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", out)
+
+        # Intro and review cards must NOT have star buttons
+        intro_idx = out.index('data-card-kind="intro"')
+        first_learning_idx = out.index('data-card-kind="concept"')
+        self.assertNotIn("card-star-btn", out[intro_idx:first_learning_idx])
+        review_idx = out.index('data-card-kind="review"')
+        self.assertNotIn("card-star-btn", out[review_idx:review_idx + 1500])
+
+    def test_course_fingerprint_storage_key_isolation(self) -> None:
+        a = {
+            "title": "线性代数 · 特征值",
+            "units": [{"title": "U1", "explanation": ["内容 A"]}],
+        }
+        b = {
+            "title": "概率论 · 条件期望",
+            "units": [{"title": "U1", "explanation": ["内容 B"]}],
+        }
+        html_a = swipe.render_day_swipe_html(a)
+        html_b = swipe.render_day_swipe_html(b)
+        m_a = re.search(r'const STORAGE_KEY = ("[^"]+");', html_a)
+        m_b = re.search(r'const STORAGE_KEY = ("[^"]+");', html_b)
+        self.assertIsNotNone(m_a)
+        self.assertIsNotNone(m_b)
+        assert m_a is not None and m_b is not None
+        self.assertNotEqual(m_a.group(1), m_b.group(1))
+        self.assertIn("swipe-review:day:", m_a.group(1))
+
+    def test_weak_card_markdown_export_and_copy_fallback_guard_syntax(self) -> None:
+        out = swipe.render_day_swipe_html(
+            json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        )
+        check_inline_js(out)
+        self.assertIn("window.buildSwipeWeakCardsMarkdown = buildWeakCardsMarkdown;", out)
+        self.assertIn("window.isSwipeCopyFallbackOpen()", out)
+        self.assertIn("【本节标星薄弱卡】", out)
+
+
 if __name__ == "__main__":
     unittest.main()

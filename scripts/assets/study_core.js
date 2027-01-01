@@ -264,6 +264,18 @@
         },
       };
     })();
+    window.isSwipeCopyFallbackOpen = function() {
+      const modal = typeof document !== 'undefined' ? document.getElementById('copy-fallback-modal') : null;
+      return Boolean(modal && !modal.hidden);
+    };
+    window.closeSwipeCopyFallbackModal = function() {
+      if (typeof document === 'undefined') return;
+      const modal = document.getElementById('copy-fallback-modal');
+      const backdrop = document.getElementById('copy-fallback-backdrop');
+      if (modal) modal.hidden = true;
+      if (backdrop) backdrop.hidden = true;
+      if (modal && window.SwipeFocusTrap) window.SwipeFocusTrap.deactivate(modal);
+    };
     window.openSwipeCopyFallbackModal = function(text, filename) {
       if (typeof document === 'undefined' || !document.body) return;
       let backdrop = document.getElementById('copy-fallback-backdrop');
@@ -303,11 +315,12 @@
         modal.querySelector('[data-copy-fallback-close]').addEventListener('click', closeModal);
         backdrop.addEventListener('click', closeModal);
         document.addEventListener('keydown', ev => {
-          if (ev.key === 'Escape' && !modal.hidden) {
+          if (ev.key === 'Escape' && !ev.defaultPrevented && !modal.hidden) {
             ev.preventDefault();
+            ev.stopImmediatePropagation();
             closeModal();
           }
-        });
+        }, true);
         modal.querySelector('#copy-fallback-retry-btn').addEventListener('click', () => {
           const ta = modal.querySelector('#copy-fallback-textarea');
           if (!ta) return;
