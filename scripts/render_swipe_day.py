@@ -260,6 +260,11 @@ def _render_card_head(
         )
     if kind != "intro" and kind != "review":
         tools.append(
+            f'<button type="button" class="sc-mini-btn card-star-btn" '
+            f'data-star-card="{base.esc_attr(card["id"])}" '
+            f'aria-pressed="false" title="标星为薄弱卡（快捷键 S）">☆ 标星</button>'
+        )
+        tools.append(
             f'<button type="button" class="sc-mini-btn card-stuck-inline" '
             f'data-card-id="{base.esc_attr(card["id"])}">没懂?</button>'
         )
@@ -1633,6 +1638,7 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   </div>
   <div class="topbar-actions">
     <button type="button" class="topbar-btn" id="open-toc-btn">目录 <span class="stuck-pill-count" id="topbar-stuck-count" hidden>0</span></button>
+    <button type="button" class="topbar-btn weak-filter-btn" id="toggle-weak-filter-btn" aria-pressed="false" title="切换仅看薄弱卡复盘模式（快捷键 W）"><span class="weak-star-glyph" aria-hidden="true">★</span><span class="weak-filter-label" id="weak-filter-label">薄弱卡</span><span class="weak-pill-count" id="topbar-weak-count" hidden>0</span></button>
     <button type="button" class="topbar-btn" id="toggle-overview-btn">展开全部</button>
     <button type="button" class="topbar-btn fullscreen-toggle-btn" id="fullscreen-toggle-btn" title="进入全屏专注模式（快捷键 F）" aria-label="进入全屏专注模式" aria-pressed="false">
       <svg class="fs-icon fs-icon-enter" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1860,6 +1866,14 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
   {"".join(segs_dom)}
 </nav>
 
+<div class="weak-review-bar" id="weak-review-bar" role="region" aria-label="薄弱卡专项复盘" hidden>
+  <span class="weak-review-status" id="weak-review-status">★ 薄弱卡专项复盘</span>
+  <div class="weak-review-actions">
+    <button type="button" class="sc-mini-btn weak-copy-btn" id="copy-weak-md-btn">📋 复制薄弱卡清单</button>
+    <button type="button" class="sc-mini-btn" id="exit-weak-filter-btn">全部卡片</button>
+  </div>
+</div>
+
 <main class="deck-viewport" id="deck-viewport" aria-label="课程卡片流">
   <div class="deck-track" id="deck-track">
     {"".join(cards_dom)}
@@ -1908,7 +1922,11 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
     {toc_doc_nav}
     <div class="drawer-filter-row">
       <button type="button" class="chip active" id="toc-filter-all" aria-pressed="true">全部</button>
+      <button type="button" class="chip" id="toc-filter-weak" aria-pressed="false">仅看薄弱卡 (<span id="toc-weak-num">0</span>)</button>
       <button type="button" class="chip" id="toc-filter-stuck" aria-pressed="false">仅看没听懂 (<span id="toc-stuck-num">0</span>)</button>
+    </div>
+    <div class="toc-weak-toolbar" id="toc-weak-toolbar" hidden>
+      <button type="button" class="sc-mini-btn toc-copy-weak-btn" id="toc-copy-weak-md-btn">📋 复制薄弱卡复盘清单 (Markdown)</button>
     </div>
     <div id="toc-list">{"".join(toc_html_parts)}</div>
     <div class="toc-empty-state" id="toc-empty-state" hidden>太棒了，目前没有标为「没听懂」的卡片</div>
@@ -1963,6 +1981,8 @@ def render_day_swipe(data: dict[str, Any]) -> tuple[str, str]:
       <div class="shortcut-row"><span class="shortcut-keys"><kbd>Space</kbd></span><span class="shortcut-desc">揭晓下一个挖空 / 继续听讲 / 切下一张</span></div>
       <div class="shortcut-row"><span class="shortcut-keys"><kbd>Shift</kbd> + <kbd>Space</kbd></span><span class="shortcut-desc">撤回上一步讲解或例题推导</span></div>
       <div class="shortcut-row"><span class="shortcut-keys"><kbd>1</kbd>–<kbd>4</kbd> 或 <kbd>A</kbd>–<kbd>D</kbd></span><span class="shortcut-desc">在单选快检卡上直接选择对应选项</span></div>
+      <div class="shortcut-row"><span class="shortcut-keys"><kbd>S</kbd></span><span class="shortcut-desc">标星 / 取消当前卡片为薄弱卡</span></div>
+      <div class="shortcut-row"><span class="shortcut-keys"><kbd>W</kbd></span><span class="shortcut-desc">切换「全部卡片 / 仅看薄弱卡」复盘模式</span></div>
       <div class="shortcut-row"><span class="shortcut-keys"><kbd>U</kbd></span><span class="shortcut-desc">打开当前卡片的「没听懂」救援抽屉</span></div>
       <div class="shortcut-row"><span class="shortcut-keys"><kbd>T</kbd></span><span class="shortcut-desc">展开 / 收起课程目录抽屉</span></div>
       <div class="shortcut-row"><span class="shortcut-keys"><kbd>O</kbd></span><span class="shortcut-desc">切换「展开全部（便于截图）」模式</span></div>

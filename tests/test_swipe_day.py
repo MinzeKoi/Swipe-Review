@@ -3428,3 +3428,82 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWeakCardStudyUxAndEscaping(unittest.TestCase):
+    def test_weak_card_controls_escaping_and_v12_schema_compat(self) -> None:
+        legacy_payload = {
+            "title": '高数 <script>alert(1)</script> & 极限',
+            "date": "2027-01-02",
+            "units": [
+                {
+                    "id": 'u1" onclick="x()',
+                    "title": "单元一：极限直觉",
+                    "explanation": ["传统列表字符串兼容路径：==$x \\to 0$=="],
+                    "quick_check": {
+                        "question": "极限存在要求什么？",
+                        "options": ["左极限等于右极限", "函数在该点有定义"],
+                        "answer": 0,
+                        "explain": "左右极限存在且相等。",
+                    },
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(legacy_payload)
+        check_inline_js(out)
+
+        # Controls rendered cleanly
+        for marker in (
+            'id="toggle-weak-filter-btn"',
+            'id="topbar-weak-count"',
+            'id="weak-review-bar"',
+            'id="copy-weak-md-btn"',
+            'id="exit-weak-filter-btn"',
+            'id="toc-filter-weak"',
+            'id="toc-weak-num"',
+            'id="toc-copy-weak-md-btn"',
+            'class="sc-mini-btn card-star-btn"',
+            '<kbd>S</kbd>',
+            '<kbd>W</kbd>',
+        ):
+            self.assertIn(marker, out, f"Missing weak-card UX marker: {marker}")
+
+        # Title HTML-escaped properly
+        self.assertNotIn("<script>alert(1)</script>", out)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", out)
+
+        # Intro and review cards must NOT have star buttons
+        intro_idx = out.index('data-card-kind="intro"')
+        first_learning_idx = out.index('data-card-kind="concept"')
+        self.assertNotIn("card-star-btn", out[intro_idx:first_learning_idx])
+        review_idx = out.index('data-card-kind="review"')
+        self.assertNotIn("card-star-btn", out[review_idx:review_idx + 1500])
+
+    def test_course_fingerprint_storage_key_isolation(self) -> None:
+        a = {
+            "title": "线性代数 · 特征值",
+            "units": [{"title": "U1", "explanation": ["内容 A"]}],
+        }
+        b = {
+            "title": "概率论 · 条件期望",
+            "units": [{"title": "U1", "explanation": ["内容 B"]}],
+        }
+        html_a = swipe.render_day_swipe_html(a)
+        html_b = swipe.render_day_swipe_html(b)
+        m_a = re.search(r'const STORAGE_KEY = ("[^"]+");', html_a)
+        m_b = re.search(r'const STORAGE_KEY = ("[^"]+");', html_b)
+        self.assertIsNotNone(m_a)
+        self.assertIsNotNone(m_b)
+        assert m_a is not None and m_b is not None
+        self.assertNotEqual(m_a.group(1), m_b.group(1))
+        self.assertIn("swipe-review:day:", m_a.group(1))
+
+    def test_weak_card_markdown_export_and_copy_fallback_guard_syntax(self) -> None:
+        out = swipe.render_day_swipe_html(
+            json.loads((ROOT / "examples" / "day-lesson.json").read_text(encoding="utf-8"))
+        )
+        check_inline_js(out)
+        self.assertIn("window.buildSwipeWeakCardsMarkdown = buildWeakCardsMarkdown;", out)
+        self.assertIn("const copyFallbackEl = document.getElementById('copy-fallback-modal');", out)
+        self.assertIn("if (copyFallbackEl && !copyFallbackEl.hidden) return;", out)
+        self.assertIn("【本节标星薄弱卡】", out)
