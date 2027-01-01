@@ -79,6 +79,7 @@ body.swipe-deck-mode.overview-mode {
   flex-shrink: 0;
 }
 .topbar-title {
+  min-width: 0;
   font-size: 0.96rem;
   font-weight: 700;
   white-space: nowrap;
@@ -1591,10 +1592,12 @@ body.overview-mode .mobile-pane-bar {
   margin: 0 0 12px;
   font-size: 1.2rem;
   line-height: 1.42;
+  overflow-wrap: anywhere;
 }
 .sc-body {
   font-size: 0.96rem;
   line-height: 1.8;
+  overflow-wrap: anywhere;
 }
 .sc-body p { margin: 0 0 10px; }
 .sc-body p:last-child { margin-bottom: 0; }
@@ -1612,6 +1615,7 @@ body.overview-mode .mobile-pane-bar {
   border: 1px solid var(--border);
   box-shadow: 0 1px 4px rgba(34, 43, 38, 0.04);
   line-height: 1.78;
+  overflow-wrap: anywhere;
 }
 .board-block-label {
   font-size: 0.75rem;
@@ -1722,6 +1726,7 @@ body.overview-mode .mobile-pane-bar {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
   font-size: 0.94rem;
   line-height: 1.72;
+  overflow-wrap: anywhere;
 }
 .chat-bubble p { margin: 0 0 7px; }
 .chat-bubble p:last-child { margin-bottom: 0; }

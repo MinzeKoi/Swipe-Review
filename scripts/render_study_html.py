@@ -68,7 +68,28 @@ from _shared.palettes import (  # noqa: E402
     render_brand_icon,
     render_palette_picker,
 )
-INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]*)\)")
+INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\(\s*((?:[^()\s]|\([^()]*\))*)\s*\)")
+_SAFE_HREF_SCHEMES = frozenset({"http", "https", "mailto", "tel"})
+_CONTROL_AND_SPACE_RE = re.compile(r"[\x00-\x20\x7f]+")
+
+
+def sanitize_href(raw_href: Any) -> str:
+    """Return a safe href or empty string for dangerous URL schemes (javascript:, data:, vbscript:, etc.)."""
+    if raw_href is None:
+        return ""
+    href = str(raw_href).strip()
+    if not href:
+        return ""
+    if href.startswith("//"):
+        return ""
+    # Strip control characters and spaces before inspecting scheme (defends against java\tscript: etc.)
+    compact = _CONTROL_AND_SPACE_RE.sub("", href)
+    head = re.split(r"[/?#]", compact, maxsplit=1)[0]
+    if ":" in head:
+        scheme = head.split(":", 1)[0].lower()
+        if scheme not in _SAFE_HREF_SCHEMES:
+            return ""
+    return href
 STAR_RUN_RE = re.compile(r"\*+")
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
 ORDERED_RE = re.compile(r"^(\d+)(?:\.\s+|．\s*)(.*)$")
@@ -508,9 +529,12 @@ def _render_inline(text: str, *, allow_cloze: bool) -> str:
 
     def protect_link(match: re.Match[str]) -> str:
         raw_href = _restore_slots(match.group(2), slots, slot_re, raw=True)
-        href = html.escape(raw_href, quote=True)
+        safe_href = sanitize_href(raw_href)
         label = _restore_slots(_apply_emphasis(match.group(1)), slots, slot_re)
         raw_link = _restore_slots(match.group(0), slots, slot_re, raw=True)
+        if not safe_href:
+            return stash(label, raw_link)
+        href = html.escape(safe_href, quote=True)
         return stash(f'<a href="{href}" target="_blank" rel="noopener">{label}</a>', raw_link)
 
     protected = INLINE_LINK_RE.sub(protect_link, protected)
@@ -1189,9 +1213,9 @@ def _make_search_text(*parts: Any) -> str:
 def _get_knowledge_href(data: dict[str, Any]) -> str:
     links = data.get("links")
     if isinstance(links, dict) and links.get("knowledge"):
-        return str(links["knowledge"]).strip()
+        return sanitize_href(links["knowledge"])
     if data.get("knowledge_href"):
-        return str(data["knowledge_href"]).strip()
+        return sanitize_href(data["knowledge_href"])
     return ""
 
 
@@ -1207,7 +1231,7 @@ def render_doc_nav(kind: str, data: dict[str, Any]) -> str:
         ("errors", "📝 错题本"),
     ]
     has_any = any(
-        isinstance(links.get(k), str) and str(links.get(k)).strip()
+        isinstance(links.get(k), str) and sanitize_href(links.get(k))
         for k in ("knowledge", "plan", "day", "errors", "prev_day", "next_day")
     )
     if not has_any:
@@ -1215,14 +1239,14 @@ def render_doc_nav(kind: str, data: dict[str, Any]) -> str:
 
     pills: list[str] = []
     for k, label in nav_specs:
-        href = str(links.get(k) or "").strip()
+        href = sanitize_href(links.get(k))
         if k == kind:
             pills.append(f'<span class="doc-nav-pill is-active" aria-current="page">{label}</span>')
         elif href:
             pills.append(f'<a class="doc-nav-pill" href="{esc_attr(href)}">{label}</a>')
 
-    prev_day = str(links.get("prev_day") or "").strip()
-    next_day = str(links.get("next_day") or "").strip()
+    prev_day = sanitize_href(links.get("prev_day"))
+    next_day = sanitize_href(links.get("next_day"))
     if prev_day:
         pills.append(f'<a class="doc-nav-pill doc-nav-step" href="{esc_attr(prev_day)}">← 上一课</a>')
     if next_day:
@@ -1519,7 +1543,7 @@ def render_plan(data: dict[str, Any]) -> tuple[str, str]:
                 f'<label class="check-item"><input type="checkbox" class="plan-check" data-task-id="{esc_attr(tid)}">'
                 f'<span>{render_inline(str(t))}</span></label>'
             )
-        day_href = str(d.get("href") or d.get("lesson_href") or "").strip()
+        day_href = sanitize_href(d.get("href") or d.get("lesson_href") or "")
         day_title_html = render_inline(str(d.get("title") or ""))
         if day_href:
             day_heading_html = f'<h3><a class="day-title-link" href="{esc_attr(day_href)}">{day_title_html}</a></h3>'

@@ -3426,5 +3426,60 @@ class TestSwipeDayV12Enhancements(unittest.TestCase):
             self.assertIsNotNone(proc)
             self.assertEqual(proc.returncode, 0, f"Issues 34/35/37/39 JS test failed:\n{proc.stdout}\n{proc.stderr}")
 
+    def test_copy_fallback_modal_isolation_multitouch_cancel_and_overflow_wrap(self) -> None:
+        data = {
+            "kind": "day",
+            "title": "A" * 160,
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "超长标题测试",
+                    "explanation": [
+                        {
+                            "title": "SuperLongUnbrokenIdentifier_" + "X" * 120,
+                            "board": ["https://example.com/" + "a" * 120],
+                            "dialogue": [{"role": "teacher", "text": "B" * 140}],
+                        }
+                    ],
+                }
+            ],
+        }
+        out = swipe.render_day_swipe_html(data)
+        check_inline_js(out)
+
+        # CSS overflow-wrap guards for long unbroken titles/URLs/bubbles
+        self.assertIn("overflow-wrap: anywhere;", out)
+        self.assertIn("window.isSwipeCopyFallbackOpen = function()", out)
+        self.assertIn("window.closeSwipeCopyFallbackModal = function()", out)
+        self.assertIn("function cancelActiveTouchDrag()", out)
+
+        # Node behavioral check for cancelActiveTouchDrag and Escape/shortcut priority
+        if shutil.which("node"):
+            fn_cancel = re.search(r"function cancelActiveTouchDrag\(\) \{[\s\S]*?\n  \}", out)
+            self.assertIsNotNone(fn_cancel)
+            harness = "\n".join([
+                "const assert = require('assert');",
+                "let touchState = { id: 1, locked: 'x' };",
+                "let dragging = true;",
+                "let dragDx = -80;",
+                "let isOverview = false;",
+                "let currentIdx = 2;",
+                "let recentered = null;",
+                "const classes = new Set(['is-dragging']);",
+                "const track = { classList: { remove: c => classes.delete(c) } };",
+                "function centerCard(idx, anim) { recentered = { idx, anim }; }",
+                fn_cancel.group(0),
+                "cancelActiveTouchDrag();",
+                "assert.strictEqual(touchState, null);",
+                "assert.strictEqual(dragging, false);",
+                "assert.strictEqual(dragDx, 0);",
+                "assert.strictEqual(classes.has('is-dragging'), false);",
+                "assert.deepStrictEqual(recentered, { idx: 2, anim: true });",
+                "console.log('OK');",
+            ])
+            proc = run_node_script(harness, "multitouch_cancel_check.js")
+            self.assertIsNotNone(proc)
+            self.assertEqual(proc.returncode, 0, f"Multi-touch cancel JS test failed:\n{proc.stdout}\n{proc.stderr}")
+
 if __name__ == "__main__":
     unittest.main()

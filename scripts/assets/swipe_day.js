@@ -4057,10 +4057,19 @@
     setTimeout(() => { justDragged = false; }, 250);
   }
 
+  function cancelActiveTouchDrag() {
+    const wasDragging = dragging && touchState && touchState.locked === 'x';
+    touchState = null;
+    dragging = false;
+    dragDx = 0;
+    track.classList.remove('is-dragging');
+    if (wasDragging && !isOverview) centerCard(currentIdx, true);
+  }
+
   // Dedicated Touch Events for mobile portrait & landscape reliability
   viewport.addEventListener('touchstart', ev => {
     if (isOverview || !ev.touches || ev.touches.length !== 1) {
-      touchState = null;
+      cancelActiveTouchDrag();
       return;
     }
     const target = ev.target;
@@ -4261,6 +4270,7 @@
     }
     if (
       isTyping
+      || (typeof window !== 'undefined' && typeof window.isSwipeCopyFallbackOpen === 'function' && window.isSwipeCopyFallbackOpen())
       || (typeof window !== 'undefined' && typeof window.isSwipeAboutOpen === 'function' && window.isSwipeAboutOpen())
       || (timerPopover && (!timerPopover.hidden || timerPopover.contains(document.activeElement)))
       || (settingsPopover && (!settingsPopover.hidden || settingsPopover.contains(document.activeElement)))

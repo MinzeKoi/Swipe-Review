@@ -3312,7 +3312,13 @@ def main(argv: list[str] | None = None) -> int:
         fixes: list[str] = []
         diff_text = ""
         if suffix == ".json":
-            orig_text = path.read_text(encoding="utf-8")
+            try:
+                orig_text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                issue = LintIssue(severity="error", rule="file-read-error", location=str(path), message=f"文件读取或 UTF-8 解码失败：{exc}")
+                all_reports.append({"path": str(path), "fixes": [], "issues": [issue.to_dict()], "katex_status": "not-run"})
+                has_error = True
+                continue
             try:
                 data = json.loads(orig_text)
             except json.JSONDecodeError as exc:
@@ -3337,7 +3343,13 @@ def main(argv: list[str] | None = None) -> int:
                         path.write_text(new_text, encoding="utf-8")
             issues = lint_json_data(data, kind=args.kind, check_katex=not args.no_katex, katex_path=args.katex_path)
         else:
-            raw_html = path.read_text(encoding="utf-8")
+            try:
+                raw_html = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                issue = LintIssue(severity="error", rule="file-read-error", location=str(path), message=f"文件读取或 UTF-8 解码失败：{exc}")
+                all_reports.append({"path": str(path), "fixes": [], "issues": [issue.to_dict()], "katex_status": "not-run"})
+                has_error = True
+                continue
             issues = lint_html(raw_html, check_katex=not args.no_katex, katex_path=args.katex_path)
 
         katex_status = get_last_katex_status()

@@ -100,6 +100,7 @@ def _truncate_preserve_math(text: str, max_len: int = 140) -> str:
 def _render_knowledge_chips(raw_ids: Any, knowledge_href: str, *, compact: bool = False) -> str:
     if not raw_ids:
         return ""
+    safe_href = base.sanitize_href(knowledge_href)
     items = raw_ids if isinstance(raw_ids, list) else [raw_ids]
     chips: list[str] = []
     cls = "sc-kp-chip" if compact else "mini-tag"
@@ -107,9 +108,9 @@ def _render_knowledge_chips(raw_ids: Any, knowledge_href: str, *, compact: bool 
         kid = str(item or "").strip()
         if not kid:
             continue
-        if knowledge_href:
+        if safe_href:
             chips.append(
-                f'<a class="{cls} mini-tag-link" href="{base.esc_attr(knowledge_href)}#kp-{base.esc_attr(kid)}">'
+                f'<a class="{cls} mini-tag-link" href="{base.esc_attr(safe_href)}#kp-{base.esc_attr(kid)}">'
                 f'{html.escape(kid)}</a>'
             )
         else:
