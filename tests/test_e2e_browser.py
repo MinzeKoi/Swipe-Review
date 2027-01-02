@@ -10,10 +10,9 @@ shortcuts modal, and graceful degradation when localStorage throws.
 
 from __future__ import annotations
 
-import functools
+import http.client
 import http.server
 import json
-import os
 import shutil
 import socket
 import subprocess
@@ -32,7 +31,7 @@ if str(TESTS_DIR) not in sys.path:
 if str(ROOT_DIR / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
-import render_swipe_day  # noqa: E402
+import render_swipe_day
 
 
 def _find_browser() -> str | None:
@@ -49,6 +48,7 @@ def _node_supports_websocket() -> bool:
         return False
     res = subprocess.run(
         [node, "-e", "process.exit(typeof WebSocket === 'function' ? 0 : 1)"],
+        check=False,
         capture_output=True,
         timeout=5,
     )
@@ -208,16 +208,106 @@ async function run() {
   await evalJs(`(() => {
     document.getElementById('toggle-weak-filter-btn')?.click();
   })()`);
-  await sleep(100);
+  await sleep(120);
 
-  const weakModeState = await evalJs(`(() => {
+  const weakModeState = await evalJs(`(async () => {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const counter1 = document.getElementById('topbar-counter')?.textContent?.trim() || '';
-    const barHidden = Boolean(document.getElementById('weak-review-bar')?.hidden);
+    const bar = document.getElementById('weak-review-bar');
+    const barHidden = Boolean(bar?.hidden);
     const weakCount = document.getElementById('topbar-weak-count')?.textContent?.trim() || '';
     const md = typeof window.buildSwipeWeakCardsMarkdown === 'function' ? window.buildSwipeWeakCardsMarkdown() : '';
+    const activeHead = document.querySelector('.swipe-card.is-active .sc-head');
+    const starBtn = document.querySelector('.swipe-card.is-active .card-star-btn');
+    const barRect = bar?.getBoundingClientRect();
+    const headRect = activeHead?.getBoundingClientRect();
+    const starRect = starBtn?.getBoundingClientRect();
+    const hitEl = starRect ? document.elementFromPoint(starRect.left + starRect.width / 2, starRect.top + starRect.height / 2) : null;
+    const desktopBarClear = Boolean(barRect && headRect && barRect.bottom <= headRect.top + 0.5);
+    const desktopBarFits = Boolean(barRect && barRect.left >= 0 && barRect.right <= window.innerWidth + 0.5);
+    const desktopStarUnoccluded = Boolean(starBtn && hitEl && (hitEl === starBtn || starBtn.contains(hitEl)));
+
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     const counter2 = document.getElementById('topbar-counter')?.textContent?.trim() || '';
-    return { counter1, counter2, barHidden, weakCount, md };
+
+    // Wheel past last weak card stays on weak card (P1 #1)
+    const vp = document.getElementById('deck-viewport');
+    vp?.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true, cancelable: true }));
+    const counterAfterWheelEnd = document.getElementById('topbar-counter')?.textContent?.trim() || '';
+
+    // Overview toggle while weak mode is active hides non-starred cards (P1 #2)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', bubbles: true }));
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const allCards = [...document.querySelectorAll('.swipe-card')];
+    const nonStarredCards = allCards.filter(c => !c.classList.contains('is-card-starred'));
+    const starredCards = allCards.filter(c => c.classList.contains('is-card-starred'));
+    const overviewNonStarredHidden = nonStarredCards.length > 0 && nonStarredCards.every(c =>
+      c.classList.contains('is-weak-hidden') && getComputedStyle(c).display === 'none' && c.inert && c.getAttribute('aria-hidden') === 'true'
+    );
+    const overviewStarredVisible = starredCards.length === 2 && starredCards.every(c =>
+      !c.classList.contains('is-weak-hidden') && getComputedStyle(c).display !== 'none' && !c.inert && c.getAttribute('aria-hidden') === 'false'
+    );
+    const ovBarRect = bar?.getBoundingClientRect();
+    const ovFirstStarredRect = starredCards[0]?.getBoundingClientRect();
+    const overviewBarClear = Boolean(ovBarRect && ovFirstStarredRect && ovBarRect.bottom <= ovFirstStarredRect.top + 0.5);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', bubbles: true }));
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const deckNonStarredDimmed = nonStarredCards.length > 0 && nonStarredCards.every(c =>
+      c.classList.contains('is-weak-dimmed') && !c.classList.contains('is-weak-hidden') && c.inert && c.getAttribute('aria-hidden') === 'true'
+    );
+
+    // Direct jump to non-starred segment exits weak mode cleanly (P1 #1)
+    const nonStarredIdx = Number(nonStarredCards[0]?.dataset.cardIdx ?? -1);
+    const nonStarredSeg = document.querySelector('.deck-seg[data-seg-idx="' + nonStarredIdx + '"]');
+    if (nonStarredSeg) nonStarredSeg.click();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const afterNonStarSeg = {
+      weakPressed: document.getElementById('toggle-weak-filter-btn')?.getAttribute('aria-pressed') || '',
+      barHidden: Boolean(bar?.hidden),
+      bodyWeakClass: document.body.classList.contains('weak-filter-mode'),
+      activeIdx: Number(document.querySelector('.swipe-card.is-active')?.dataset.cardIdx ?? -1),
+      targetIdx: nonStarredIdx,
+      activeInert: Boolean(document.querySelector('.swipe-card.is-active')?.inert),
+      activeAriaHidden: document.querySelector('.swipe-card.is-active')?.getAttribute('aria-hidden') || '',
+      activeDimmed: Boolean(document.querySelector('.swipe-card.is-active')?.classList.contains('is-weak-dimmed')),
+    };
+
+    // Re-enter weak mode and advance to 2nd weak card for reload persistence check
+    document.getElementById('toggle-weak-filter-btn')?.click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+
+    // Modal guard on wheel (P2 #2): About modal blocks horizontal wheel flip
+    const beforeModalWheelIdx = Number(document.querySelector('.swipe-card.is-active')?.dataset.cardIdx ?? -1);
+    const aboutBtn = document.getElementById('about-topbar-btn');
+    let aboutWheelBlocked = true;
+    if (aboutBtn) {
+      aboutBtn.click();
+      await new Promise(r => setTimeout(r, 450));
+      vp?.dispatchEvent(new WheelEvent('wheel', { deltaX: -120, deltaY: 0, bubbles: true, cancelable: true }));
+      const duringModalIdx = Number(document.querySelector('.swipe-card.is-active')?.dataset.cardIdx ?? -1);
+      aboutWheelBlocked = duringModalIdx === beforeModalWheelIdx;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }
+
+    return {
+      counter1,
+      counter2,
+      counterAfterWheelEnd,
+      barHidden,
+      weakCount,
+      md,
+      desktopBarClear,
+      desktopBarBottom: barRect?.bottom ?? -1,
+      desktopHeadTop: headRect?.top ?? -1,
+      desktopBarFits,
+      desktopStarUnoccluded,
+      overviewNonStarredHidden,
+      overviewStarredVisible,
+      overviewBarClear,
+      deckNonStarredDimmed,
+      afterNonStarSeg,
+      aboutWheelBlocked,
+    };
   })()`);
 
   // 5. Reload page to verify localStorage persistence (currentIdx, starred, weakOnly, quickCheck)
@@ -284,7 +374,7 @@ async function run() {
     mobile: true,
   });
   await sleep(200);
-  const mobileMetrics = await evalJs(`(() => {
+  const mobileMetrics = await evalJs(`(async () => {
     const docEl = document.documentElement;
     // Simulate horizontal touch swipe left on deck viewport
     const vp = document.getElementById('deck-viewport');
@@ -301,12 +391,42 @@ async function run() {
     const modalRect = document.getElementById('shortcuts-modal')?.getBoundingClientRect();
     const modalFits = modalRect ? (modalRect.left >= -1 && modalRect.right <= window.innerWidth + 1) : false;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    // Star 2 cards on mobile and verify weak-review-bar does not overlap header or star button (P1 #3)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+    document.getElementById('toggle-weak-filter-btn')?.click();
+    await new Promise(r => setTimeout(r, 420));
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const bar = document.getElementById('weak-review-bar');
+    const activeHead = document.querySelector('.swipe-card.is-active .sc-head');
+    const starBtn = document.querySelector('.swipe-card.is-active .card-star-btn');
+    const barRect = bar?.getBoundingClientRect();
+    const headRect = activeHead?.getBoundingClientRect();
+    const starRect = starBtn?.getBoundingClientRect();
+    const hitEl = starRect ? document.elementFromPoint(starRect.left + starRect.width / 2, starRect.top + starRect.height / 2) : null;
+    const mobileBarClear = Boolean(barRect && headRect && barRect.bottom <= headRect.top + 0.5);
+    const mobileBarFits = Boolean(barRect && barRect.left >= 0 && barRect.right <= window.innerWidth + 0.5);
+    const mobileStarUnoccluded = Boolean(starBtn && hitEl && (hitEl === starBtn || starBtn.contains(hitEl)));
+    const mobileWeakScrollWidth = docEl.scrollWidth;
+    if (hitEl && (hitEl === starBtn || starBtn?.contains(hitEl))) hitEl.click();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const mobileWeakCountAfterUnstar = document.getElementById('topbar-weak-count')?.textContent?.trim() || '';
+
     return {
       innerWidth: window.innerWidth,
       scrollWidth: docEl.scrollWidth,
+      mobileWeakScrollWidth,
       modalFits,
       beforeSwipeIdx,
       afterSwipeIdx,
+      mobileBarClear,
+      mobileBarBottom: barRect?.bottom ?? -1,
+      mobileHeadTop: headRect?.top ?? -1,
+      mobileBarFits,
+      mobileStarUnoccluded,
+      mobileWeakCountAfterUnstar,
     };
   })()`);
 
@@ -377,9 +497,6 @@ class TestSwipeDayBrowserE2E(unittest.TestCase):
             runner_js.write_text(NODE_CDP_RUNNER, encoding="utf-8")
 
             http_port = _free_port()
-            handler = functools.partial(
-                http.server.SimpleHTTPRequestHandler, directory=str(tmp_path)
-            )
 
             class QuietServer(http.server.ThreadingHTTPServer):
                 allow_reuse_address = True
@@ -389,7 +506,7 @@ class TestSwipeDayBrowserE2E(unittest.TestCase):
                 def __init__(self, *args, **kwargs):
                     super().__init__(*args, directory=str(tmp_path), **kwargs)
 
-                def log_message(self, format, *args):  # noqa: A002
+                def log_message(self, format, *args):
                     pass
 
             httpd = QuietServer(("127.0.0.1", http_port), SilentHandler)
@@ -429,13 +546,14 @@ class TestSwipeDayBrowserE2E(unittest.TestCase):
                                 break
                         if ws_url:
                             break
-                    except Exception:
+                    except (OSError, http.client.HTTPException, ValueError):
                         time.sleep(0.15)
                 self.assertIsNotNone(ws_url, "Failed to connect to headless Chrome CDP")
 
                 page_url = f"http://127.0.0.1:{http_port}/lesson.html"
                 proc = subprocess.run(
                     ["node", str(runner_js), ws_url, page_url],
+                    check=False,
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -469,14 +587,33 @@ class TestSwipeDayBrowserE2E(unittest.TestCase):
                 self.assertTrue(res["qcResult"]["found"])
                 self.assertTrue(res["qcResult"]["answered"])
 
-                # 5. Weak-card filter mode & Markdown export
+                # 5. Weak-card filter mode, clearance, overview sync & Markdown export
                 wm = res["weakModeState"]
                 self.assertFalse(wm["barHidden"])
                 self.assertEqual(wm["weakCount"], "2")
                 self.assertEqual(wm["counter1"], "薄弱 01 / 02")
                 self.assertEqual(wm["counter2"], "薄弱 02 / 02")
+                self.assertEqual(wm["counterAfterWheelEnd"], "薄弱 02 / 02")
                 self.assertIn("# 薄弱卡复盘清单", wm["md"])
                 self.assertIn("共 2 张薄弱卡", wm["md"])
+                self.assertTrue(
+                    wm["desktopBarClear"],
+                    f"Desktop weak bar overlaps header: bottom={wm['desktopBarBottom']} > headTop={wm['desktopHeadTop']}",
+                )
+                self.assertTrue(wm["desktopBarFits"])
+                self.assertTrue(wm["desktopStarUnoccluded"])
+                self.assertTrue(wm["overviewNonStarredHidden"])
+                self.assertTrue(wm["overviewStarredVisible"])
+                self.assertTrue(wm["overviewBarClear"])
+                self.assertTrue(wm["deckNonStarredDimmed"])
+                self.assertEqual(wm["afterNonStarSeg"]["weakPressed"], "false")
+                self.assertTrue(wm["afterNonStarSeg"]["barHidden"])
+                self.assertFalse(wm["afterNonStarSeg"]["bodyWeakClass"])
+                self.assertEqual(wm["afterNonStarSeg"]["activeIdx"], wm["afterNonStarSeg"]["targetIdx"])
+                self.assertFalse(wm["afterNonStarSeg"]["activeInert"])
+                self.assertEqual(wm["afterNonStarSeg"]["activeAriaHidden"], "false")
+                self.assertFalse(wm["afterNonStarSeg"]["activeDimmed"])
+                self.assertTrue(wm["aboutWheelBlocked"])
 
                 # 6. Reload persistence
                 ar = res["afterReload"]
@@ -501,12 +638,20 @@ class TestSwipeDayBrowserE2E(unittest.TestCase):
                 self.assertTrue(rst["barHidden"])
                 self.assertTrue(rst["counterText"].startswith("01 /"))
 
-                # 9. Mobile viewport (375x812): zero horizontal overflow & modal fits
+                # 9. Mobile viewport (375x812): zero horizontal overflow, modal fits & weak bar clears header/star
                 mm = res["mobileMetrics"]
                 self.assertLessEqual(mm["scrollWidth"], mm["innerWidth"])
+                self.assertLessEqual(mm["mobileWeakScrollWidth"], mm["innerWidth"])
                 self.assertTrue(mm["modalFits"])
                 self.assertEqual(mm["beforeSwipeIdx"], 0)
                 self.assertEqual(mm["afterSwipeIdx"], 1)
+                self.assertTrue(
+                    mm["mobileBarClear"],
+                    f"Mobile weak bar overlaps header: bottom={mm['mobileBarBottom']} > headTop={mm['mobileHeadTop']}",
+                )
+                self.assertTrue(mm["mobileBarFits"])
+                self.assertTrue(mm["mobileStarUnoccluded"])
+                self.assertEqual(mm["mobileWeakCountAfterUnstar"], "1")
 
                 # 10. Graceful degradation when localStorage throws SecurityError
                 dc = res["degradedCheck"]

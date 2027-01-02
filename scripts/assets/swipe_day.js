@@ -2386,6 +2386,24 @@
     return nextVal;
   }
 
+  function syncWeakBarOffset() {
+    if (typeof document === 'undefined' || !document.body || !document.body.style) return;
+    if (!weakReviewBar || !isWeakOnly || weakReviewBar.hidden) {
+      if (typeof document.body.style.removeProperty === 'function') {
+        document.body.style.removeProperty('--weak-bar-offset');
+      }
+      return;
+    }
+    if (typeof weakReviewBar.getBoundingClientRect !== 'function' || typeof document.body.style.setProperty !== 'function') return;
+    const h = weakReviewBar.getBoundingClientRect().height;
+    if (h > 0) {
+      const nextOffset = `${Math.ceil(h + 12)}px`;
+      if (typeof document.body.style.getPropertyValue !== 'function' || document.body.style.getPropertyValue('--weak-bar-offset') !== nextOffset) {
+        document.body.style.setProperty('--weak-bar-offset', nextOffset);
+      }
+    }
+  }
+
   function refreshIndicators() {
     const stuckIds = Object.keys(state.stuck).filter(id => Boolean(state.stuck[id]));
     const stuckCount = stuckIds.length;
@@ -2431,6 +2449,7 @@
       const posDisplay = navPos >= 0 ? navPos + 1 : 1;
       weakReviewStatus.textContent = `★ 薄弱卡专项复盘 · 第 ${posDisplay} / ${starredCount} 张`;
     }
+    syncWeakBarOffset();
     if (tocStuckNum) tocStuckNum.textContent = String(stuckCount);
     if (tocWeakNum) tocWeakNum.textContent = String(starredCount);
     if (tocWeakToolbar) tocWeakToolbar.hidden = starredCount === 0;
@@ -2668,6 +2687,15 @@
     if (!total) return;
     const prevIdx = currentIdx;
     const nextIdx = Math.min(Math.max(idx, 0), total - 1);
+    const targetCard = cards[nextIdx];
+    if (isWeakOnly && targetCard && !isCardStarred(targetCard.dataset.cardId)) {
+      isWeakOnly = false;
+      state.weakOnly = false;
+      document.body.classList.remove('weak-filter-mode');
+      if (typeof window !== 'undefined' && typeof window.showSwipeToast === 'function') {
+        window.showSwipeToast('已跳转至非薄弱卡，已自动退出「仅看薄弱卡」模式');
+      }
+    }
     currentIdx = nextIdx;
     state.currentIdx = currentIdx;
     state.visited[cards[currentIdx].dataset.cardId] = true;
@@ -2712,13 +2740,7 @@
     if (typeof settingsMobileOverviewBtn !== 'undefined' && settingsMobileOverviewBtn) {
       settingsMobileOverviewBtn.textContent = isOverview ? '返回滑卡流' : '展开全部';
     }
-    cards.forEach((card, idx) => {
-      const hiddenFromTree = !isOverview && idx !== currentIdx;
-      card.inert = hiddenFromTree;
-      if (typeof card.setAttribute === 'function') {
-        card.setAttribute('aria-hidden', hiddenFromTree ? 'true' : 'false');
-      }
-    });
+    if (typeof refreshIndicators === 'function') refreshIndicators();
     dialogueControllers.forEach(ctrl => { if (ctrl.syncView) ctrl.syncView(); });
     if (!isOverview) requestAnimationFrame(() => { centerCard(currentIdx, false); if (typeof window !== 'undefined' && typeof window.fitDisplayFormulas === 'function' && cards[currentIdx]) window.fitDisplayFormulas(cards[currentIdx]); });
     else if (typeof window !== 'undefined' && typeof window.fitDisplayFormulas === 'function') requestAnimationFrame(() => window.fitDisplayFormulas(document));
@@ -3340,7 +3362,7 @@
     if (doneHintBtn) {
       doneHintBtn.addEventListener('click', ev => {
         ev.stopPropagation();
-        if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+        stepCard(1, true, ev);
       });
     }
     if (expandBtn) {
@@ -3458,7 +3480,7 @@
     if (doneB) {
       doneB.addEventListener('click', ev => {
         ev.stopPropagation();
-        if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+        stepCard(1, true, ev);
       });
     }
     if (allB) {
@@ -3728,7 +3750,7 @@
     if (qcNextBtn) {
       qcNextBtn.addEventListener('click', ev => {
         ev.stopPropagation();
-        if (currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
+        stepCard(1, true, ev);
       });
     }
   });
@@ -4501,7 +4523,13 @@
   let lastWheelFlipAt = 0;
   viewport.addEventListener('wheel', ev => {
     if (isOverview || ev.ctrlKey) return;
-    if ((deckDrawer && !deckDrawer.hidden) || (rescueDrawer && !rescueDrawer.hidden) || (shortcutsModal && !shortcutsModal.hidden)) return;
+    if (
+      (deckDrawer && !deckDrawer.hidden)
+      || (rescueDrawer && !rescueDrawer.hidden)
+      || (shortcutsModal && !shortcutsModal.hidden)
+      || (typeof window !== 'undefined' && typeof window.isSwipeCopyFallbackOpen === 'function' && window.isSwipeCopyFallbackOpen())
+      || (typeof window !== 'undefined' && typeof window.isSwipeAboutOpen === 'function' && window.isSwipeAboutOpen())
+    ) return;
     if (Math.abs(ev.deltaX) <= Math.abs(ev.deltaY) * 1.25 || Math.abs(ev.deltaX) <= 28) return;
     const target = ev.target;
     const scrollHost = target && target.closest ? target.closest('.katex-display, table, .table-wrap, .code-block-wrap, .custom-widget, pre') : null;
@@ -4511,8 +4539,8 @@
     if (now - lastWheelFlipAt < 420) return;
     lastWheelFlipAt = now;
     ev.preventDefault();
-    if (ev.deltaX > 0 && currentIdx < total - 1) goToCard(currentIdx + 1, true, ev);
-    else if (ev.deltaX < 0 && currentIdx > 0) goToCard(currentIdx - 1, true, ev);
+    if (ev.deltaX > 0) stepCard(1, true, ev);
+    else if (ev.deltaX < 0) stepCard(-1, true, ev);
   }, { passive: false });
 
   // Guard against accidental clicks firing right after a swipe gesture
@@ -4672,11 +4700,13 @@
 
   let resizeSettleTimer = null;
   function scheduleResizeCenter() {
+    syncWeakBarOffset();
     if (isOverview) return;
     centerCard(currentIdx, false);
     if (resizeSettleTimer) clearTimeout(resizeSettleTimer);
     resizeSettleTimer = setTimeout(() => {
       resizeSettleTimer = null;
+      syncWeakBarOffset();
       if (!isOverview) centerCard(currentIdx, false);
     }, 90);
   }
@@ -4684,6 +4714,7 @@
   if (typeof ResizeObserver === 'function' && viewport) {
     let resizeRafId = null;
     const viewportObserver = new ResizeObserver(() => {
+      syncWeakBarOffset();
       if (isOverview || resizeRafId !== null) return;
       resizeRafId = requestAnimationFrame(() => {
         resizeRafId = null;
@@ -4691,9 +4722,13 @@
       });
     });
     viewportObserver.observe(viewport);
+    if (weakReviewBar) viewportObserver.observe(weakReviewBar);
   }
   window.addEventListener('orientationchange', () => {
-    setTimeout(() => { if (!isOverview) centerCard(currentIdx, false); }, 120);
+    setTimeout(() => {
+      syncWeakBarOffset();
+      if (!isOverview) centerCard(currentIdx, false);
+    }, 120);
   });
   viewport.addEventListener('scroll', () => {
     if (!isOverview && viewport.scrollLeft !== 0) viewport.scrollLeft = 0;

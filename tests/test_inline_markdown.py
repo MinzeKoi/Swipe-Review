@@ -867,6 +867,9 @@ console.log('OK');
             "[xss](data:text/html,<script>alert(1)</script>)",
             "[xss](vbscript:msgbox(1))",
             "[xss](//evil.example/phish)",
+            r"[xss](\\evil.example/phish)",
+            r"[xss](/\evil.example/phish)",
+            r"[xss](\/evil.example/phish)",
         ):
             out_bad = study.render_inline(bad_md)
             self.assertNotIn("<a ", out_bad, f"Unsafe link should not emit <a>: {bad_md} -> {out_bad}")
@@ -874,6 +877,16 @@ console.log('OK');
             self.assertNotIn("vbscript:", out_bad.lower())
             self.assertNotIn("data:text/html", out_bad.lower())
             self.assertIn("xss", out_bad)
+
+        for bad_href in (
+            "//evil.com",
+            r"\\evil.com",
+            r"/\evil.com",
+            r"\/evil.com",
+            "/\t/evil.com",
+            "  \\ /evil.com",
+        ):
+            self.assertEqual(study.sanitize_href(bad_href), "", f"Unsafe href should be rejected: {bad_href!r}")
 
     def test_doc_nav_and_knowledge_links_sanitize_unsafe_hrefs(self) -> None:
         unsafe_day = {

@@ -82,10 +82,10 @@ def sanitize_href(raw_href: Any) -> str:
     href = str(raw_href).strip()
     if not href:
         return ""
-    if href.startswith("//"):
-        return ""
-    # Strip control characters and spaces before inspecting scheme (defends against java\tscript: etc.)
+    # Strip control characters and spaces before inspecting prefix/scheme (defends against java\tscript:, /\t/, \\evil.com, etc.)
     compact = _CONTROL_AND_SPACE_RE.sub("", href)
+    if compact.replace("\\", "/").startswith("//"):
+        return ""
     head = re.split(r"[/?#]", compact, maxsplit=1)[0]
     if ":" in head:
         scheme = head.split(":", 1)[0].lower()

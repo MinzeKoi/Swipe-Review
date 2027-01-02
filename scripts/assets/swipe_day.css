@@ -1,6 +1,7 @@
 :root {
   --topbar-h: 58px;
   --segbar-h: 20px;
+  --weak-bar-offset: 0px;
   --dock-h: 64px;
   --viewport-max-w: 1640px;
   --peek-inset: 144px;
@@ -3483,6 +3484,7 @@ html.swipe-focus-mode body:not(.overview-mode) .focus-exit-pill {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  width: max-content;
   max-width: min(680px, calc(100vw - 24px));
   padding: 6px 12px;
   border-radius: 999px;
@@ -3513,6 +3515,19 @@ html.swipe-focus-mode body:not(.overview-mode) .focus-exit-pill {
   color: var(--amber);
   background: var(--amber-soft);
 }
+body.weak-filter-mode {
+  --weak-bar-offset: 50px;
+}
+body.weak-filter-mode:not(.overview-mode) .deck-viewport {
+  top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--segbar-h) + var(--weak-bar-offset));
+  height: calc(var(--stage-h) - var(--weak-bar-offset) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+body.overview-mode.weak-filter-mode .weak-review-bar {
+  top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 6px);
+}
+body.overview-mode.weak-filter-mode .deck-viewport {
+  margin-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--weak-bar-offset));
+}
 body.weak-filter-mode:not(.overview-mode) .swipe-card.is-weak-dimmed {
   opacity: 0.16;
   pointer-events: none;
@@ -3528,6 +3543,9 @@ body.overview-mode .swipe-card.is-weak-hidden {
   max-height: calc(min(84vh, 620px) - 58px);
 }
 @media (max-width: 640px) {
+  body.weak-filter-mode {
+    --weak-bar-offset: 88px;
+  }
   .weak-filter-label {
     display: none;
   }
