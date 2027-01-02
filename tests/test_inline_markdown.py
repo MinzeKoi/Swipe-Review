@@ -844,5 +844,86 @@ console.log('OK');
         self.assertEqual(out_n4.count("</li>"), 4)
 
 
+    def test_inline_link_sanitizes_unsafe_schemes_and_supports_balanced_parens(self) -> None:
+        # Balanced parentheses in Wikipedia-style URLs stay intact
+        wiki = "[函数](https://en.wikipedia.org/wiki/Function_(mathematics))"
+        out_wiki = study.render_inline(wiki)
+        self.assertIn(
+            '<a href="https://en.wikipedia.org/wiki/Function_(mathematics)" '
+            'target="_blank" rel="noopener">函数</a>',
+            out_wiki,
+        )
+        self.assertFalse(out_wiki.endswith(")"))
+
+        # Safe relative, anchor, mailto, tel links are preserved
+        for safe_url in ("./day1.html", "../knowledge.html#kp-1", "#sec-2", "mailto:study@example.com", "tel:+123456"):
+            self.assertEqual(study.sanitize_href(safe_url), safe_url)
+
+        # Dangerous schemes (including mixed case, leading whitespace, control chars, protocol-relative) are neutralized
+        for bad_md in (
+            "[xss](javascript:alert(1))",
+            "[xss](  JaVaScRiPt:alert(1))",
+            "[xss](java\tscript:alert(1))",
+            "[xss](data:text/html,<script>alert(1)</script>)",
+            "[xss](vbscript:msgbox(1))",
+            "[xss](//evil.example/phish)",
+            r"[xss](\\evil.example/phish)",
+            r"[xss](/\evil.example/phish)",
+            r"[xss](\/evil.example/phish)",
+        ):
+            out_bad = study.render_inline(bad_md)
+            self.assertNotIn("<a ", out_bad, f"Unsafe link should not emit <a>: {bad_md} -> {out_bad}")
+            self.assertNotIn("javascript:", out_bad.lower())
+            self.assertNotIn("vbscript:", out_bad.lower())
+            self.assertNotIn("data:text/html", out_bad.lower())
+            self.assertIn("xss", out_bad)
+
+        for bad_href in (
+            "//evil.com",
+            r"\\evil.com",
+            r"/\evil.com",
+            r"\/evil.com",
+            "/\t/evil.com",
+            "  \\ /evil.com",
+        ):
+            self.assertEqual(study.sanitize_href(bad_href), "", f"Unsafe href should be rejected: {bad_href!r}")
+
+    def test_doc_nav_and_knowledge_links_sanitize_unsafe_hrefs(self) -> None:
+        unsafe_day = {
+            "kind": "day",
+            "title": "安全测试课",
+            "links": {
+                "knowledge": "javascript:alert(1)",
+                "plan": "./plan.html",
+                "prev_day": "data:text/html,boom",
+                "next_day": "./day2.html",
+            },
+            "units": [
+                {
+                    "id": "U1",
+                    "title": "单元一",
+                    "knowledge_ids": ["KP1"],
+                    "explanation": ["内容"],
+                }
+            ],
+        }
+        out_swipe = swipe.render_day_swipe_html(unsafe_day)
+        self.assertNotIn("javascript:alert", out_swipe)
+        self.assertNotIn("data:text/html", out_swipe)
+        self.assertIn('href="./plan.html"', out_swipe)
+        self.assertIn('href="./day2.html"', out_swipe)
+
+        unsafe_plan = {
+            "kind": "plan",
+            "title": "安全计划",
+            "links": {"knowledge": "javascript:evil()"},
+            "days": [{"id": "D1", "title": "Day 1", "href": "javascript:evil()", "knowledge_ids": ["KP1"]}],
+        }
+        out_plan = study.build_html("plan", unsafe_plan)
+        self.assertNotIn("javascript:evil", out_plan)
+        self.assertNotIn('class="day-open-link"', out_plan)
+        check_inline_js(out_swipe)
+        check_inline_js(out_plan)
+
 if __name__ == "__main__":
     unittest.main()

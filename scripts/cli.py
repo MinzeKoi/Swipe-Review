@@ -119,25 +119,38 @@ def _cmd_map(args: argparse.Namespace) -> int:
 
     try:
         data = json.loads(args.source.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"Failed to load {args.source}: {exc}", file=sys.stderr)
         return 1
 
-    svg = render_summary_map.make_svg(data, theme=args.theme, palette=args.palette)
+    if not isinstance(data, dict):
+        print(f"Failed to render {args.source}: summary-map root must be a JSON object", file=sys.stderr)
+        return 1
+
+    try:
+        svg = render_summary_map.make_svg(data, theme=args.theme, palette=args.palette)
+    except (ValueError, TypeError) as exc:
+        print(f"Failed to render {args.source}: {exc}", file=sys.stderr)
+        return 1
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(svg, encoding="utf-8")
     print(f"Rendered {args.output} (summary-map · {args.theme}/{args.palette})")
 
     if args.png is not None:
         png_path = args.output.with_suffix(".png") if args.png == "__AUTO__" else Path(args.png)
-        render_summary_map.make_png(
-            data,
-            png_path,
-            args.font,
-            args.bold_font,
-            theme=args.theme,
-            palette=args.palette,
-        )
+        try:
+            render_summary_map.make_png(
+                data,
+                png_path,
+                args.font,
+                args.bold_font,
+                theme=args.theme,
+                palette=args.palette,
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"Failed to render PNG for {args.source}: {exc}", file=sys.stderr)
+            return 1
         print(f"Rendered {png_path} (summary-map PNG)")
     return 0
 
@@ -213,7 +226,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         try:
             raw = src.read_text(encoding="utf-8")
             data = json.loads(raw)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"[FAIL] {rel}: 无法解析 JSON ({exc})", file=sys.stderr)
             fail_count += 1
             continue

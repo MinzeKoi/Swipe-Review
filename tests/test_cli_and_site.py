@@ -376,5 +376,65 @@ class TestCliPackagingAndSite(unittest.TestCase):
         check_inline_js(out_err)
 
 
+    def test_cli_and_linter_handle_invalid_utf8_and_malformed_map_without_traceback(self) -> None:
+        cli_py = str(SCRIPTS_DIR / "cli.py")
+        lint_py = str(SCRIPTS_DIR / "lint_study.py")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bad_utf8 = root / "corrupt.json"
+            bad_utf8.write_bytes(b"\xff\xfe\x00\x01")
+            arr_json = root / "array.json"
+            arr_json.write_text("[]", encoding="utf-8")
+            valid_day = root / "valid.json"
+            valid_day.write_text(
+                json.dumps({"kind": "day", "title": "正常课", "units": [{"id": "U1", "title": "一", "explanation": ["ok"]}]}),
+                encoding="utf-8",
+            )
+            out_html = root / "out.html"
+            out_svg = root / "out.svg"
+
+            # render invalid UTF-8: clean exit code 1, no Traceback
+            p_render = subprocess.run(
+                [sys.executable, cli_py, "render", str(bad_utf8), str(out_html), "--kind", "day"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_render.returncode, 1)
+            self.assertNotIn("Traceback", p_render.stderr)
+
+            # lint invalid UTF-8 (with --json): structured error, no Traceback
+            p_lint = subprocess.run(
+                [sys.executable, lint_py, "--json", str(bad_utf8)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_lint.returncode, 1)
+            self.assertNotIn("Traceback", p_lint.stderr)
+            report = json.loads(p_lint.stdout)
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["files"][0]["issues"][0]["rule"], "file-read-error")
+
+            # map invalid UTF-8 and non-object JSON: clean exit code 1, no Traceback
+            for target in (bad_utf8, arr_json):
+                p_map = subprocess.run(
+                    [sys.executable, cli_py, "map", str(target), str(out_svg)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(p_map.returncode, 1)
+                self.assertNotIn("Traceback", p_map.stderr)
+
+            # build directory containing corrupt UTF-8 + valid day: does not crash, still renders valid.html
+            dist_dir = root / "dist"
+            p_build = subprocess.run(
+                [sys.executable, cli_py, "build", str(root), "--out-dir", str(dist_dir), "--no-katex"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_build.returncode, 1)
+            self.assertNotIn("Traceback", p_build.stderr)
+            self.assertTrue((dist_dir / "valid.html").is_file())
+            self.assertIn("成功 1 / 失败 1", p_build.stdout)
+
 if __name__ == "__main__":
     unittest.main()

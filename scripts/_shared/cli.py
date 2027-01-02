@@ -25,7 +25,7 @@ def run_render_pipeline(
     """Load JSON, optionally auto-fix & lint, render HTML, lint output, and write file."""
     try:
         raw_text = source.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise SystemExit(f"Failed to read source file {source}: {exc}") from exc
 
     try:
